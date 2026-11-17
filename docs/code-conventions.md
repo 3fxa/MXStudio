@@ -31,7 +31,7 @@ SGLang Explainer 的画面遵循 HyperFrames 的帧契约及其 pr-to-video 工�
 
 ## 当前限制与注意事项
 
-控制台技术栈尚未选定。当前未保留项目自动测试或上游校验的命令脚本；上游来源、文件大小与Git blob SHA仍记录在 `vendor/sources.lock.json`。没有设置 ESLint/Prettier或自动格式检查，编辑器规则用于保持基本一致。
+控制台采用原生HTML/CSS/JavaScript与Node.js本机服务。`console/` 内提供语法、上游完整性和行为检查，命令见 [开发入口](../console/README.md#验证)；上游来源、文件大小与Git blob SHA记录在 `vendor/sources.lock.json`。没有设置 ESLint/Prettier或自动格式检查，编辑器规则用于保持基本一致。
 
 SGLang 的 `check_frames.mjs` 包含 SGLang 品牌尾页要求，不能把它直接当成所有 AI Infra 视频的验收标准。改编品牌时，分开适用的技术检查与上游特有要求，并记录仍未验证的部分。
 
