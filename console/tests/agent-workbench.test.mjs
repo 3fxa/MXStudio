@@ -147,5 +147,5 @@ test('Codex process adapter handles JSONL, real output files, cancellation and m
   cancellable.launch(cancelled); store.cancel(cancelled.task_id); await cancellable.stop(cancelled.task_id);
   assert.equal(cancellable.jobs.size,0); assert.equal(store.get(cancelled.task_id).status,'cancelled');
   const prompt = makePrompt(task,repositoryRoot,store.workspace(task.task_id));
-  assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/未经网页确认不导出/);
+  assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/正式目录 narration、episodes、resources/);
 });

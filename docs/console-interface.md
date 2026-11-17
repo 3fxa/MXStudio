@@ -1,44 +1,38 @@
 # 控制台输入输出
 
-控制台代码集中在 [console](../console/README.md)。现有网页已迁入九步导航、口播编辑、反馈、多平台/画幅、发布包及数据复盘演示，并接入本机Motion Showreel预览。真实AI执行、GitLink状态回填、平台发布和统计仍待实现。
+启动见 [console](../console/README.md)，九步内容见 [制作流程](workflow.md)。当前服务有两个页面，状态与能力分别如下。
 
-## 资料入口
+| 入口 | 输入与输出 | 状态保存 |
+| --- | --- | --- |
+| `/` 真实任务页 | 任务原文、平台、画幅 → Codex 当前阶段候选、附件和进展；支持确认与返修 | 本机数据目录，候选与确认持久化 |
+| `/index.html` 演示页 | 九步原型、口播只读载入、示例 Motion 动画、演示发布与统计 | 当前浏览器 localStorage；可下载记录 |
 
-| 内容 | 正式位置 |
+## 真实任务接口
+
+创建任务使用 `request`、`platforms`、`formats` 和 `provider: codex`。视频编号、课程材料和对应 Issue 可以写在 request 中。
+
+服务提供任务创建/启动、SSE 进展、候选确认、返修、取消、附件下载及 Motion 只读窗口。执行器接收当前阶段、确认历史、反馈和 workspace，按对应 Skill 返回 `kind / summary / content / choices / artifacts`。
+
+完整路由、字段、认证与错误处理统一在 [Agent 工作台 API](agent-workbench-api.md)，不在此重复维护。
+
+## 原型与仓库资料接口
+
+| 请求 | 用途 |
 | --- | --- |
-| 任务、选题、计划、确认与发布结果 | GitLink Issue |
-| 口播 | `narration/<视频ID>.md` |
-| 视频 | `episodes/<视频ID>-v1.mp4` 或视频索引中的共享链接 |
-| 素材与复用经验 | `resources/` |
-| 制作工程 | 工具工作目录，入口记录在Issue |
+| `GET /api/repository` | 列出 narration 的 Markdown 原稿、相对路径和 SHA-256 |
+| `GET /api/repository/file?path=narration/ep-001.md` | 只读获取原稿 |
+| `GET /repository/docs/workflow.md` | 查看允许范围内的仓库 Markdown |
+| `GET /__workbench/runtime?...` | 为原型的任务和输入版本创建示例 Motion 工程 |
+| `/__motion-runtime/<id>/…` | 代理原型的 Motion 编辑器与下载 |
 
-## 已实现的本机接口
+原型中改稿不会覆盖仓库原件，修改主题、口播、风格或画幅会使下游演示状态失效。示例工程与真实任务的 `workspace/motion/` 分开。
 
-Node服务仅绑定127.0.0.1，校验Host和Origin，不提供远程登录或团队数据服务。
+## 文件交接
 
-| 请求 | 行为 |
-| --- | --- |
-| `GET /api/repository` | 列出 `narration/` 的Markdown原稿与相对路径、SHA-256，排除README |
-| `GET /api/repository/file?path=narration/ep-001.md` | 只读返回原稿与版本，JSON包含 `schema_version`、`path`、`sha256`、`content` |
-| `GET /repository/docs/workflow.md` | 以纯文本查看允许范围内的仓库Markdown资料 |
-| `GET /__workbench/runtime?...` | 为任务、输入版本、主题、风格与画幅创建独立Motion预览工程，返回同源代理入口 |
-| `/__motion-runtime/<id>/…` | 代理仓库固定的原生Motion编辑器API、素材和下载 |
+正式口播放 narration，视频放 episodes，复用材料放 resources。真实执行的草稿、封面和工程先在任务 workspace；成员验收后归档，并在 Issue 留工程入口及确认版本。
 
-文档范围仅限根README/CONTRIBUTING/LICENSE以及 `docs/`、`narration/`、`episodes/`、`resources/` 下的Markdown。拒绝路径穿越、符号链接及超大文件；没有通用文件写入接口。
+[Motion 请求](examples/video-job/motion-request.json) 与 [SGLang 请求](examples/video-job/sglang-request.json) 是独立样片输入示例，当前创建任务 API 不直接消费这两份格式。
 
-本机工程生成在被Git忽略的 `console/.runtime/`。前端JSON下载和浏览器状态包含 `schema_version`，使用snake_case；字段包括 `task_id`、`input_version`、`revision`、`publish_platforms`、`output_formats` 和具体输出规格。上游Motion接口保留原生session协议，以CSRF token保护写操作。
+## 当前限制
 
-## 输入版本与演示状态
-
-- 页面载入原稿时记录路径与SHA-256；页面改稿标为本地草稿，不覆盖 `narration/`。
-- 主题、口播、风格或画幅变化会使受影响下游演示状态失效；任务与输入版本隔离本机工程，旧结果不会回填到新工作区。
-- 视频意见附版本、画幅、关键帧及时间位置。浏览器中的“确认”只作演示，不写GitLink正式批准记录。
-- 浏览器状态与意见不在团队间同步，交接时下载记录并人工关联Issue。
-
-## 待接通的执行请求
-
-一次真实制作仍需视频编号、任务链接、输入稿件与版本、所选工具、风格与画幅、工作目录和输出位置。执行结果应返回视频与可编辑工程入口、实际检查和错误信息；修改意见附对应视频版本及时间点。
-
-[Motion请求](examples/video-job/motion-request.json)与[SGLang请求](examples/video-job/sglang-request.json)仍是样片输入格式参考，当前控制台不会消费它们执行正式任务。正式 `narration_path` 指向独立口播稿，`brief_path` 指向工具工作目录内说明；路径按仓库或明确的运行目录解释。
-
-后续接入AI执行器、TTS、发布及数据源时，需继续核对任务身份、输入哈希、失败重试与过期结果。发布操作遵循具体授权，凭据不写入请求或仓库。文件存在、界面进度完成和模拟发布不能作为正式交付证据；验收后按 [制作流程](workflow.md) 更新Issue和视频索引。
+本机确认不会自动写入 GitLink，原型确认仅为演示。服务仅供本机使用，自动 MP4 导出、平台发布和统计采集尚未接通；不能把进度、预览或示例数据当作已交付成片与发布回执。大视频通过可访问共享链接交接，凭据不写入请求或仓库。

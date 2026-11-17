@@ -1,20 +1,27 @@
 # 科普曦曦控制台
 
-从课程输入、选题到预览修改、发布包与数据复盘的九步网页工作台。此版迁入已有原型，使用仓库固定的 Motion Showreel 编辑器与本机预览服务。
+从课程输入到发布交接的九步本机工作台。首页由 Codex CLI 真实执行当前阶段 Skill，返回候选后等待网页确认；视频阶段使用固定版本 Motion Showreel 实时预览。
 
 ## 启动
 
-需要 Node.js ≥22、npm。在仓库根目录执行：
+需要 Node.js ≥22、npm 和已安装登录的 Codex CLI。在仓库根目录首次安装依赖：
 
 ```bash
 cd console
 npm ci
-npm start
 ```
 
-打开终端显示的完整本机链接，按 Ctrl+C 停止。端口冲突时可设置 `XIXI_PORT`（例如 `XIXI_PORT=4175 npm start`）。服务仅监听本机，不作为团队服务器。
+回到仓库根目录启动：
 
-前端无需构建。`public/` 也能单独用于静态预览，但仓库文件读取与本机导出需要这里的 Node 服务。
+```sh
+cd ..
+node .agents/skills/xixi-workbench/scripts/start.mjs --check
+node .agents/skills/xixi-workbench/scripts/start.mjs --open
+```
+
+启动器自动打开浏览器，也可使用终端显示的完整本机链接，按 Ctrl+C 停止。端口冲突时加 `--port 4175`。服务仅监听本机。
+
+前端无需构建，真实任务页需要 Node 服务；单独打开静态文件不能执行任务。
 
 ## macOS 与 Windows 启动权限
 
@@ -43,7 +50,7 @@ node .agents/skills/xixi-workbench/scripts/start.mjs --open --permissions full-a
 
 ## Agent 接入
 
-本机首页现为真实任务入口：由 Codex CLI 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。原型仍可从 `/index.html` 打开，下方演示功能说明仅适用于该页面。
+本机首页由 Codex CLI 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。后台按阶段传入 `.agents/skills/` 中对应 Skill，具体交付与文件位置见 [九步流程](../docs/workflow.md)。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。原型仍可从 `/index.html` 打开，下方演示功能说明仅适用于该页面。
 
 启动时请使用终端显示的完整链接（含临时令牌）。仅本机可访问，不直接提供公网任务执行。可通过仓库 `.agents/skills/xixi-workbench/scripts/start.mjs --open` 启动，打包脚本生成包含运行时的可分发Skill。
 
@@ -56,15 +63,15 @@ node .agents/skills/xixi-workbench/scripts/start.mjs --open --permissions full-a
 - 从“项目资料”查看仓库说明、流程、视频索引与复用材料。
 - 每个任务和输入版本使用不同的本机工作目录；风格、口播、画幅变化后，下游演示状态失效。反馈与下载记录包含任务、输入版本及画幅。
 
-## 演示与真实交付的边界
+## 原型演示说明
 
-课程解析、AI选题/撰稿、制作进度、草稿箱、平台发布和统计数据仍是演示。口播编辑尚未驱动示例动画或合成配音；点击“审核通过”仅改变浏览器中的演示状态，不会写入GitLink的正式确认。
+仅 /index.html 中的课程解析、AI选题/撰稿、制作进度、草稿箱、平台发布和统计数据是演示。口播编辑尚未驱动示例动画或合成配音；点击“审核通过”仅改变浏览器中的演示状态，不会写入GitLink的正式确认。
 
 正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1)。
 
 本地演示进度与意见保存在当前浏览器，不能在团队间同步。可下载JSON后人工交接；项目自有JSON使用 `schema_version` 与snake_case。Motion Showreel原生API和session保留其上游字段，不改写契约。
 
-## 预览与导出
+## 原型预览与导出
 
 本机服务默认使用 `../vendor/skills/motion-showreel/` 固定版本；不读取 `~/.codex`，不自动运行上游setup，不修改vendor。适配代码和编辑器副本在本目录。
 
@@ -81,7 +88,7 @@ npm test
 
 `check`检查控制台JavaScript语法，并核对155个上游文件与 `vendor/sources.lock.json` 的字节数和Git blob SHA。
 
-测试覆盖确定性场景与三种画幅、原生编辑器接口、非审核阶段禁用导出、session保存与CSRF、任务/输入版本隔离，以及仓库原稿的哈希与路径读取范围。接口测试不导出MP4，也不证明真实AI或平台服务可用。
+测试覆盖真实任务的阶段确认、版本、附件快照、SSE、进程执行与权限参数、阶段 Skill 打包，以及原型场景、三种画幅、编辑器接口和仓库只读文件。接口测试不导出MP4，也不证明真实AI或平台服务可用。
 
 浏览器交互与截图需另做实际检查。没有真实口播稿时，载入列表应明确显示为空，不用示例冒充正式稿。
 
@@ -90,7 +97,9 @@ npm test
 | 位置 | 内容 |
 | --- | --- |
 | `public/` | 网页、Motion编辑器适配与无声场景 |
-| `scripts/serve-workbench.mjs` | 本机服务与原生Motion代理 |
+| `scripts/serve-workbench.mjs` | 本机服务与原型 Motion 代理 |
+| `scripts/agent-api.mjs`、`agent-store.mjs` | 真实任务接口、状态与候选快照 |
+| `scripts/codex-runner.mjs` | 阶段 Skill 路由、CLI 执行与结果回传 |
 | `scripts/repository-files.mjs` | 仓库文档只读入口 |
 | `scripts/check.mjs`、`tests/` | 语法、上游完整性与行为测试 |
 | `package.json`、`package-lock.json` | 独立、可复现的依赖 |

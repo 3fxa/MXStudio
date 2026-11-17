@@ -23,12 +23,12 @@ Apple Silicon上的mlx-whisper、模型下载以及可选MFA/Praat音调环境�
 
 - Motion的原生TTS面向用户提供稿件；本项目可使用Agent起草、用户确认的稿件，记录实际来源与确认版本。
 - SGLang偏完整PR讲解和固定品牌；本项目围绕1–3分钟单知识点，选用适合的机制表达、配音与字幕方法。
-- 制作交接通过稿件、工程和结果清单衔接，接口见 [设计草案](console-interface.md)。
+- 制作交接通过稿件、工程和结果清单衔接，接口见 [输入输出说明](console-interface.md)。
 
 原始依据见vendor中的SKILL、setup、package和render文件，固定版本见 [来源清单](../vendor/sources.lock.json)。
 
 ## 当前状态与注意事项
 
-2026-11-17已核对两份Skill下载完整性。console已独立安装npm依赖并实测本机预览与6项行为测试，未运行上游setup、正式TTS、MP4逐帧渲染或平台发布。上游的155个原件不包含传递依赖；console另外提供了示例场景需要的字体子集。
+2026-11-17已核对两份Skill下载完整性。console已独立安装npm依赖，并完成本机预览、Codex单阶段执行和相应行为测试，未运行上游setup、正式TTS、MP4逐帧渲染或平台发布。上游的155个原件不包含传递依赖；console另外提供了示例场景需要的字体子集。
 
 初次整理时的进程PATH未找到ffmpeg/ffprobe；本次console整合环境已能执行ffmpeg 8.1.2。仅有工具不代表完整导出通过；原生PowerShell兼容性、可选ASR和音调环境仍未实测。

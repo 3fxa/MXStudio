@@ -6,6 +6,17 @@
 
 **课程输入 → 选题 → 研究与计划 → 口播稿 → 视觉风格 → 视频制作 → 预览与修改 → 发布包 → 发布与沉淀**
 
+## 打开本机工作台
+
+安装依赖后，在仓库根目录运行：
+
+```sh
+node .agents/skills/xixi-workbench/scripts/start.mjs --check
+node .agents/skills/xixi-workbench/scripts/start.mjs --open
+```
+
+需要 Node.js ≥22 和已登录的 Codex CLI。首次依赖安装、macOS / Windows 权限差异见 [启动说明](console/README.md)。首页是真实任务入口，按当前阶段生成候选，网页确认后继续；原型保留在 `/index.html`。
+
 ## 团队日常入口
 
 | 要做什么 | 入口 |
@@ -29,6 +40,7 @@
 
 | 工作 | 入口 |
 | --- | --- |
+| 启动或排查本机工作台 | [xixi-workbench](.agents/skills/xixi-workbench/SKILL.md) |
 | 01课程输入、02选题 | [course-to-topics](.agents/skills/course-to-topics/SKILL.md) |
 | 03研究与计划、04口播稿 | [topic-to-script](.agents/skills/topic-to-script/SKILL.md) |
 | 05视觉风格、06制作、07返修 | [script-to-video](.agents/skills/script-to-video/SKILL.md) |
@@ -40,8 +52,8 @@
 
 ## 当前进度与说明
 
-- 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
-- 控制台已有可本机启动的九步网页演示，支持多平台/画幅选择、口播只读载入与Motion预览；[启动与验证](console/README.md)。AI生成、平台发布与统计接入仍待实现。
-- 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
+- 已建立共享仓库与工作安排 Issue，包含五个制作 Skill、一个启动 Skill 和两份固定上游视频 Skill。
+- 控制台已接入 Codex 单阶段执行、实时进展、候选附件、网页确认与返修；阶段 Skill 与流程保持对应。运行中的草稿先在任务 workspace，验收后由交付负责人归档。
+- 自动 MP4 导出、平台发布与统计、Issue 同步及跨机器共享尚未接通。暂无正式口播和已验收成片；功能测试及原型示例不计入视频成果。
 - 设计文档保留为需求快照，分工与进度统一在RFC和对应Issue中维护。
 - 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。

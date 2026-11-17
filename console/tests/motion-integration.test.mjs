@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { spawn } from "node:child_process";
@@ -37,17 +38,22 @@ test("scene output is independent of call order, and style/topic changes affect 
 });
 
 test("local workbench proxies the original editor and keeps export disabled until review", async (t) => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "xixi-motion-test-"));
   const child = spawn(process.execPath, ["scripts/serve-workbench.mjs"], {
     cwd: root,
-    env: { ...process.env, XIXI_PORT: "0" },
+    env: { ...process.env, XIXI_PORT: "0", XIXI_DATA_DIR: dataRoot },
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
   t.after(async () => {
-    child.kill("SIGTERM");
-    await Promise.race([
-      once(child, "exit"),
-      new Promise((r) => setTimeout(r, 3000)),
-    ]);
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      await exited;
+    }
+    assert.equal(path.dirname(path.resolve(dataRoot)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(dataRoot).startsWith("xixi-motion-test-"));
+    fs.rmSync(dataRoot, { recursive: true, force: true });
   });
   const origin = await new Promise((resolve, reject) => {
     let out = "";
@@ -63,7 +69,8 @@ test("local workbench proxies the original editor and keeps export disabled unti
         resolve(m[0]);
       }
     });
-    child.once("error", reject);
+    child.once("error", error => { clearTimeout(timer); reject(error); });
+    child.once("exit", code => { clearTimeout(timer); reject(Error(`Test server exited: ${code}`)); });
   });
   const load = async (s) => {
     const r = await fetch(origin + s);
@@ -75,7 +82,7 @@ test("local workbench proxies the original editor and keeps export disabled unti
   assert.equal(repository.schema_version, 1);
   assert.ok(Array.isArray(repository.narration));
   const guide = await load("/api/repository/file?path=docs/workflow.md");
-  assert.match(guide.content, /九步创作主线/);
+  assert.equal(guide.content, fs.readFileSync(path.join(root, "../docs/workflow.md"), "utf8"));
   assert.match(guide.sha256, /^[a-f0-9]{64}$/);
   assert.equal(
     (await fetch(origin + "/api/repository/file?path=../AGENTS.md")).status,

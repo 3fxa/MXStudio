@@ -22,7 +22,7 @@ node console/scripts/package-skill.mjs /tmp/xixi-skill-package/xixi-workbench
 node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 ```
 
-将完整 `xixi-workbench` 目录放入使用者的 Codex skills 目录（例如 `~/.codex/skills/`），重新加载 Skill 后调用 `$xixi-workbench`。也可直接运行包内 `scripts/start.mjs --open`。需要视频预览依赖时，在包内 `runtime/console/` 执行 `npm ci`；浏览器、ffmpeg与TTS另按固定版本 Motion Showreel 的说明配置。打包只复制白名单源码，不带个人登录、任务、node_modules 或运行缓存。
+将完整 `xixi-workbench` 目录放入使用者的 Codex skills 目录（例如 `~/.codex/skills/`），重新加载 Skill 后调用 `$xixi-workbench`。也可直接运行包内 `scripts/start.mjs --open`。需要视频预览依赖时，在包内 `runtime/console/` 执行 `npm ci`；浏览器、ffmpeg与TTS另按固定版本 Motion Showreel 的说明配置。打包包含启动器、运行时、AGENTS.md、制作流程和五个阶段 Skill 及其 references；只复制白名单源码，不带个人登录、任务、node_modules 或运行缓存。
 
 ## 协议
 
@@ -63,7 +63,7 @@ node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 
 ## Codex 与其他执行器
 
-`codex-runner.mjs` 以参数数组启动 `codex -a never exec --sandbox <模式> --json --output-schema … --output-last-message … -`，输入经stdin。workspace 对应 workspace-write，full-access 对应 danger-full-access；不自动降级或放宽，不通过shell拼接命令。Windows 优先寻找 codex.exe，npm 的 codex.cmd 则解析到同目录包内 bin/codex.js，由 Node 启动；可用 XIXI_CODEX_BIN 显式指定 exe 或 JS 入口。当前只配置Codex；Claude Code尚未实现。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
+`codex-runner.mjs` 以参数数组启动 `codex -a never exec --sandbox <模式> --json --output-schema … --output-last-message … -`，输入经stdin。workspace 对应 workspace-write，full-access 对应 danger-full-access；不自动降级或放宽，不通过shell拼接命令。Windows 优先寻找 codex.exe，npm 的 codex.cmd 则解析到同目录包内 bin/codex.js，由 Node 启动；可用 XIXI_CODEX_BIN 显式指定 exe 或 JS 入口。当前只配置Codex；Claude Code尚未实现。每阶段独立进程，提示中带当前任务、已确认候选、选项、反馈、仓库根目录与本阶段 Skill 的完整路径，并要求读取 AGENTS.md 和 workflow.md。01–02、03–04、05–06、07、08–09 分别路由至课程、口播、视频、审查、发布 Skill；07 返修另读视频 Skill。它不接管当前桌面聊天。
 
 `GET /api/agent/session` 的 provider 增加 `execution`：platform、system、permissions、sandbox、approval、label、hint。页面据此显示实际执行模式；审批 never 表示后台不等待命令权限弹窗，内容阶段仍须网页确认。完整权限是当前OS账号的权限，不是管理员提权。
 
@@ -85,7 +85,7 @@ node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 
 候选记录生成时最新motion_revision，工作台可传视频版本反馈。当前候选哈希覆盖文本及附件快照，不作为整个Motion工程不可变签名；视频文件正式验收须另外按交付版本核验。
 
-任务和事件在同一JSON中原子替换保存，一份数据目录只允许一个服务。重启后running标记interrupted，不自动重放可能产生副作用的执行；等用户重试。取消终止管理的进程组，30分钟超时停止。仍须检查已写出的文件和任何外部结果；不会声称撤销已经发生的副作用。
+每个任务复用同一 workspace，每轮执行使用新的 run_id；正式文件由交付负责人从确认候选归档。任务和事件在同一JSON中原子替换保存，一份数据目录只允许一个服务。重启后running标记interrupted，不自动重放可能产生副作用的执行；等用户重试。取消终止管理的进程组，30分钟超时停止。仍须检查已写出的文件和任何外部结果；不会声称撤销已经发生的副作用。
 
 工作台确认是本机事实记录，尚未同步到GitLink Issue，不等于团队正式批准。数据复盘、平台发布、跨机器共享、Claude适配、自动导出仍未实现。
 
