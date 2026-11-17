@@ -1,0 +1,17 @@
+# 控制台第三方来源
+
+## Motion Showreel
+
+`public/motion/editor/` 中的编辑器来自仓库固定的 [ConardLi/garden-skills@9578a34](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills/motion-showreel/assets/editor)。MIT许可原文见 [vendor/licenses/garden-skills-LICENSE](../vendor/licenses/garden-skills-LICENSE)。
+
+`vendor/` 原件不变；本目录中的副本适配相对资源路径、同源接口、关键帧与播放时间通信、静态预览及无声音轨状态。后台直接使用vendor中的 `scripts/editor.mjs`。适配摘要见 `public/motion/editor/NOTICE.txt`。
+
+## Noto Sans CJK
+
+场景使用的 `public/motion/scene/xixi-sans.woff` 是 [Noto Sans CJK SC Regular](https://github.com/notofonts/noto-cjk) 字体的子集，用于离线中文预览。OFL许可随附于 [FONT-LICENSE.txt](public/motion/scene/FONT-LICENSE.txt)。字体子集仅包含示例场景需要的字形；正式稿件制作需按实际用字准备字体。
+
+## npm依赖
+
+Playwright与Tone.js按 `package-lock.json` 安装到console自己的 `node_modules/`，不写入vendor目录。没有复制SGLang、HyperFrames或其他未接通管线的产物。
+
+现有网页原型的自有代码、代码动画与本次项目适配按项目MIT许可维护；这不替代上述第三方许可。

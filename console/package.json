@@ -1,0 +1,18 @@
+{
+  "name": "xixi-ai-infra-console",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve-workbench.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.55.0",
+    "tone": "15.1.22"
+  },
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  }
+}

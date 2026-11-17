@@ -4,7 +4,7 @@
 
 | 能力 | 运行依赖与入口 | 当前状态 |
 | --- | --- | --- |
-| Motion Showreel | Node≥18、Playwright、Tone.js、Chromium/Chrome/Edge、ffmpeg/ffprobe；安装入口 `scripts/setup.sh`，模板入口 `scripts/scaffold.sh`，预览 `scripts/editor.mjs`，渲染 `scripts/render.mjs` | 文件齐全；依赖与实际渲染尚未接通验证 |
+| Motion Showreel | Node≥18、Playwright、Tone.js、Chromium/Chrome/Edge、ffmpeg/ffprobe；安装入口 `scripts/setup.sh`，模板入口 `scripts/scaffold.sh`，预览 `scripts/editor.mjs`，渲染 `scripts/render.mjs` | 文件齐全；console已接通原生编辑器预览与接口，MP4渲染仍未实测 |
 | SGLang Explainer Video | Node≥22、Bash、Python venv、Chrome/Chromium、ffmpeg/ffprobe、在线 edge-tts、字体；安装入口 `scripts/setup_env.sh` | 文件齐全；另需 HyperFrames 与运行环境，尚未执行安装 |
 
 ## 依赖与安装
@@ -29,6 +29,6 @@ Apple Silicon上的mlx-whisper、模型下载以及可选MFA/Praat音调环境�
 
 ## 当前状态与注意事项
 
-2026-11-17已核对两份Skill下载完整性，尚未执行安装、TTS、渲染或发布。传递依赖与字体不包含在已下载的155个文件中，控制台也尚未实现。
+2026-11-17已核对两份Skill下载完整性。console已独立安装npm依赖并实测本机预览与6项行为测试，未运行上游setup、正式TTS、MP4逐帧渲染或平台发布。上游的155个原件不包含传递依赖；console另外提供了示例场景需要的字体子集。
 
-当次进程PATH未找到ffmpeg/ffprobe；这不代表电脑其他位置没有安装。原生PowerShell兼容性、可选ASR和音调环境均需实测，未运行项保留为未验证。
+初次整理时的进程PATH未找到ffmpeg/ffprobe；本次console整合环境已能执行ffmpeg 8.1.2。仅有工具不代表完整导出通过；原生PowerShell兼容性、可选ASR和音调环境仍未实测。

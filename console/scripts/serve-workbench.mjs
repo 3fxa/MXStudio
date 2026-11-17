@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// Same-origin bridge to the unmodified Motion Showreel Node editor backend.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
+  dist = path.join(root, "public");
+const repositoryRoot = path.resolve(root, "..");
+const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
+await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
+const { formats } = globalThis.XixiMotion;
+const runtimes = new Map(),
+  pending = new Map();
+const mime = {
+  ".html": "text/html;charset=utf-8",
+  ".js": "text/javascript;charset=utf-8",
+  ".css": "text/css;charset=utf-8",
+  ".json": "application/json;charset=utf-8",
+  ".png": "image/png",
+  ".woff": "font/woff",
+  ".svg": "image/svg+xml",
+};
+const json = (res, status, data) => {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(data));
+};
+async function runtime(
+  topic,
+  style,
+  stage,
+  aspect = "portrait",
+  revision = 1,
+  task = "demo",
+) {
+  if (
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    revision > 1000000000 ||
+    !/^[a-z0-9-]{1,64}$/.test(task)
+  )
+    throw Error("Invalid input version");
+  if (!Object.hasOwn(formats, aspect)) throw Error("Invalid output format");
+  if (
+    !["technical", "paper", "editorial"].includes(style) ||
+    ![0, 1, 2].includes(topic) ||
+    ![5, 6, 7].includes(stage)
+  )
+    throw Error("Invalid project selection");
+  const id = `${topic}-${style}-${aspect}-${stage}-${revision}-${task}`;
+  if (runtimes.has(id)) return { id, ...runtimes.get(id) };
+  if (!pending.has(id))
+    pending.set(
+      id,
+      (async () => {
+        const { createEditorServer } = await import(
+          pathToFileURL(path.join(skill, "scripts/editor.mjs")).href
+        );
+        const dir = path.join(
+          root,
+          ".runtime",
+          `${task}-${revision}-${topic}-${style}-${aspect}`,
+        );
+        fs.mkdirSync(dir, { recursive: true });
+        for (const name of [
+          "index.html",
+          "scene.js",
+          "core.js",
+          "timeline.js",
+          "xixi-sans.woff",
+        ])
+          fs.copyFileSync(
+            path.join(dist, "motion/scene", name),
+            path.join(dir, name),
+          );
+        fs.writeFileSync(
+          path.join(dir, "runtime-settings.js"),
+          `window.XixiRuntime = ${JSON.stringify({ topic, style, aspect })};\n`,
+        );
+        fs.writeFileSync(
+          path.join(dir, "timeline.js"),
+          fs
+            .readFileSync(path.join(dir, "timeline.js"), "utf8")
+            .replace(
+              /SIZE\s*=\s*['"][0-9]+x[0-9]+['"]/,
+              `SIZE='${formats[aspect].width}x${formats[aspect].height}'`,
+            ),
+        );
+        fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+        const result = await createEditorServer(dir, {
+          size: `${formats[aspect].width}x${formats[aspect].height}`,
+          fps: 30,
+          allowExport: stage === 7,
+          readOnly: stage !== 7,
+        });
+        runtimes.set(id, result);
+        return result;
+      })(),
+    );
+  try {
+    return { id, ...(await pending.get(id)) };
+  } catch (e) {
+    pending.delete(id);
+    throw e;
+  }
+}
+const server = http.createServer(async (req, res) => {
+  try {
+    const port = server.address().port,
+      allowed = [`127.0.0.1:${port}`, `localhost:${port}`];
+    if (!allowed.includes(req.headers.host))
+      return json(res, 403, { error: "Invalid host" });
+    if (
+      req.headers.origin &&
+      !allowed.some((h) => req.headers.origin === `http://${h}`)
+    )
+      return json(res, 403, { error: "Invalid origin" });
+    const url = new URL(req.url, "http://localhost");
+    if (req.method === "GET" && url.pathname === "/api/repository")
+      return json(res, 200, repositoryIndex(repositoryRoot));
+    if (
+      req.method === "GET" &&
+      (url.pathname === "/api/repository/file" ||
+        url.pathname.startsWith("/repository/"))
+    ) {
+      try {
+        const relative =
+          url.pathname === "/api/repository/file"
+            ? url.searchParams.get("path") || ""
+            : decodeURIComponent(url.pathname.slice("/repository/".length));
+        const file = readRepositoryFile(repositoryRoot, relative);
+        if (url.pathname === "/api/repository/file")
+          return json(res, 200, file);
+        res.writeHead(200, {
+          "Content-Type": "text/plain;charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(file.content);
+        return;
+      } catch {
+        return json(res, 404, {
+          schema_version: 1,
+          error_message: "Document not available",
+        });
+      }
+    }
+    if (url.pathname === "/__workbench/runtime" && req.method === "GET") {
+      try {
+        const r = await runtime(
+          Number(url.searchParams.get("topic")),
+          url.searchParams.get("style"),
+          Number(url.searchParams.get("stage")),
+          url.searchParams.get("aspect") || "portrait",
+          Number(url.searchParams.get("revision") || 1),
+          url.searchParams.get("task") || "demo",
+        );
+        return json(res, 200, {
+          schema_version: 1,
+          base: `/__motion-runtime/${r.id}`,
+        });
+      } catch (error) {
+        return json(res, 400, {
+          schema_version: 1,
+          error_message: error.message,
+        });
+      }
+    }
+    const match =
+      /^\/__motion-runtime\/([0-2]-(?:technical|paper|editorial)-(?:portrait|landscape|square)-[567]-[0-9]+-[a-z0-9-]+)(\/.*)$/.exec(
+        url.pathname,
+      );
+    if (match) {
+      const editor = runtimes.get(match[1]);
+      if (!editor) return json(res, 404, { error: "Editor not ready" });
+      const target = new URL(editor.url),
+        headers = { ...req.headers, host: target.host };
+      delete headers.origin;
+      const upstream = http.request(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          path: match[2] + url.search,
+          method: req.method,
+          headers,
+        },
+        (r) => {
+          res.writeHead(r.statusCode, r.headers);
+          r.pipe(res);
+        },
+      );
+      upstream.on("error", (e) => {
+        if (!res.headersSent) json(res, 502, { error: e.message });
+        else res.destroy();
+      });
+      req.pipe(upstream);
+      return;
+    }
+    if (!["GET", "HEAD"].includes(req.method))
+      return json(res, 405, { error: "Unsupported method" });
+    const rel = decodeURIComponent(
+        url.pathname === "/" ? "/index.html" : url.pathname,
+      ),
+      file = path.resolve(dist, "." + rel),
+      base = fs.realpathSync(dist);
+    if (
+      !file.startsWith(dist + path.sep) ||
+      !fs.existsSync(file) ||
+      !fs.statSync(file).isFile() ||
+      !fs.realpathSync(file).startsWith(base + path.sep)
+    )
+      return json(res, 404, { error: "Not found" });
+    res.writeHead(200, {
+      "Content-Type": mime[path.extname(file)] || "application/octet-stream",
+      "Cache-Control": "no-store",
+    });
+    if (req.method === "HEAD") res.end();
+    else fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    if (!res.headersSent) json(res, 500, { error: e.message });
+    else res.destroy();
+  }
+});
+const port = Number(process.env.XIXI_PORT || 4173);
+server.listen(port, "127.0.0.1", () =>
+  console.log(
+    `科普曦曦工作台：http://127.0.0.1:${server.address().port}\nMotion Showreel：${skill}\n在第 7 步预览确认后，可在编辑器中点击「导出视频」。`,
+  ),
+);
+async function close() {
+  await Promise.all([...runtimes.values()].map((e) => e.close()));
+  server.closeAllConnections();
+  server.close(() => process.exit(0));
+}
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, close);

@@ -1,0 +1,20 @@
+Motion Showreel editor integration
+
+Editor interface, timeline, transport, viewport and editing logic are reused from
+vendor/skills/motion-showreel/assets/editor/ at the version pinned in vendor/sources.lock.json.
+Its MIT license is provided at vendor/licenses/garden-skills-LICENSE.
+
+Integration changes: relative asset URLs, browser/local transport adapter,
+workbench time-position events, and a display name.
+
+Online: deterministic scene preview and browser-local session storage; MP4 export
+is disabled. No narration or audio tracks are included in this example project.
+
+Local: scripts/serve-workbench.mjs connects the same editor to the original
+vendor/skills/motion-showreel/scripts/editor.mjs backend. The export pipeline is unchanged.
+Export remains disabled in style/production stages and available in final review.
+
+No mascot is included in this version.
+
+The workbench now selects portrait, landscape and square project sizes.
+Preview sessions and local export projects are isolated by aspect ratio.
