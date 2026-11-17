@@ -1,0 +1,804 @@
+{
+  "schema_version": 1,
+  "retrieved_on": "2026-11-17",
+  "scope": "Skill directories only; external runtime dependencies are not included",
+  "sources": [
+    {
+      "id": "motion-showreel",
+      "repository": "https://github.com/ConardLi/garden-skills",
+      "commit": "9578a34edf3c359da23d8a632b72790834961d11",
+      "source_directory": "skills/motion-showreel",
+      "local_directory": "vendor/skills/motion-showreel",
+      "license_file": "vendor/licenses/garden-skills-LICENSE",
+      "license_observation": "repository MIT license copied separately",
+      "files": [
+        {
+          "path": "README.md",
+          "git_blob_sha": "37430742851cde0bebcdd026f7945db0ddb36359",
+          "bytes": 21213
+        },
+        {
+          "path": "README.zh-CN.md",
+          "git_blob_sha": "df4ccc9a24179e05f8054c63aa4f569407104ddc",
+          "bytes": 21157
+        },
+        {
+          "path": "SKILL.md",
+          "git_blob_sha": "2ad5ceeee55f41f2a55f32a0219f71e656ccc4af",
+          "bytes": 32386
+        },
+        {
+          "path": "assets/editor/editor.css",
+          "git_blob_sha": "b3180b827b87d85c2451d876eb2cc7bee85ded4d",
+          "bytes": 20545
+        },
+        {
+          "path": "assets/editor/editor.js",
+          "git_blob_sha": "c6aae5acf9bddb0df9071d54f168dcd851fcf933",
+          "bytes": 28650
+        },
+        {
+          "path": "assets/editor/index.html",
+          "git_blob_sha": "876a71ab69012df9ef7816973d1a810c6ed9742e",
+          "bytes": 6861
+        },
+        {
+          "path": "assets/editor/progress.js",
+          "git_blob_sha": "861a27ae9867045e11fd8a85b12b96c8530e6b32",
+          "bytes": 12105
+        },
+        {
+          "path": "assets/editor/viewport.css",
+          "git_blob_sha": "4e75d31cee8d855ae3aa22dea56b9841f67d7b0b",
+          "bytes": 340
+        },
+        {
+          "path": "assets/editor/viewport.js",
+          "git_blob_sha": "884765467e5abf20589ec888d804c3bd737cb43f",
+          "bytes": 10309
+        },
+        {
+          "path": "assets/starter/build.sh",
+          "git_blob_sha": "201c3e05eb41f9081712b1e9cc0b80443f586c95",
+          "bytes": 5286
+        },
+        {
+          "path": "assets/starter/index.html",
+          "git_blob_sha": "9e5d6d36a65aae98d7792e25f21ba8e4d0ec0934",
+          "bytes": 4783
+        },
+        {
+          "path": "assets/starter/motion.js",
+          "git_blob_sha": "513d6743cd28407dc0938d4289b6f927b02b36c2",
+          "bytes": 13717
+        },
+        {
+          "path": "assets/starter/narration.js",
+          "git_blob_sha": "18f1e7918470d1bd0c3a42eb252814b9b159df60",
+          "bytes": 7311
+        },
+        {
+          "path": "assets/starter/package.json",
+          "git_blob_sha": "a19b1123678af1a284756867458bca0d0162a2b6",
+          "bytes": 64
+        },
+        {
+          "path": "assets/starter/preview.js",
+          "git_blob_sha": "99984237f3e5d57fab7774181a03460a0102e79e",
+          "bytes": 12572
+        },
+        {
+          "path": "assets/starter/score.layer.mjs",
+          "git_blob_sha": "8b66a77f57faccd4c80af1332b7694b39fd109f4",
+          "bytes": 1402
+        },
+        {
+          "path": "assets/starter/score.mjs",
+          "git_blob_sha": "ffa01a376f174be1c8c9caba5e40ee2a22c9700f",
+          "bytes": 2404
+        },
+        {
+          "path": "assets/starter/score.tone.js",
+          "git_blob_sha": "15c94c206e0058036d32eaeeb22b7111b2da7cc5",
+          "bytes": 2791
+        },
+        {
+          "path": "assets/starter/timeline.js",
+          "git_blob_sha": "e3f6f8aaae4e7f756d814816fd226035d99a7f25",
+          "bytes": 1805
+        },
+        {
+          "path": "manifest.json",
+          "git_blob_sha": "2d907277aa7fd2f1ec95dc8441525639a5429547",
+          "bytes": 797
+        },
+        {
+          "path": "references/brief-template.md",
+          "git_blob_sha": "4f0415a9d3775187c25f7b26e0122570f9cffc8c",
+          "bytes": 9534
+        },
+        {
+          "path": "references/craft.md",
+          "git_blob_sha": "24aab9e34d67b5d28a1f0f5a5e63670ebf91cec8",
+          "bytes": 22521
+        },
+        {
+          "path": "references/editor.md",
+          "git_blob_sha": "96c669f9951ac82b9ee8e29cca994e69f9a3b3c8",
+          "bytes": 7300
+        },
+        {
+          "path": "references/formats.md",
+          "git_blob_sha": "5d4032859fdfab5f177851b6c92bfe43ffd7a638",
+          "bytes": 9162
+        },
+        {
+          "path": "references/long-form.md",
+          "git_blob_sha": "ddb9982dc5452efdb595829074d90db3cdacc9b1",
+          "bytes": 6190
+        },
+        {
+          "path": "references/narration.md",
+          "git_blob_sha": "d163c4512f796f2de9f349a7d2d0d7c7e35f116d",
+          "bytes": 12666
+        },
+        {
+          "path": "references/progress.md",
+          "git_blob_sha": "ee8f626af92e384de03345732417bfa601c56983",
+          "bytes": 11143
+        },
+        {
+          "path": "references/recipes.md",
+          "git_blob_sha": "42e8d9249520e1c8e5f3e8d850c3d00be15f1772",
+          "bytes": 17295
+        },
+        {
+          "path": "references/review.md",
+          "git_blob_sha": "d98bf9f42634c769192be5849c70342dbc3d00d0",
+          "bytes": 15015
+        },
+        {
+          "path": "references/sound.md",
+          "git_blob_sha": "d6b866064a2efdf8cff90c4ac37b57e6576f89e2",
+          "bytes": 28109
+        },
+        {
+          "path": "references/stack.md",
+          "git_blob_sha": "231433f47cf8475b1fcfdb82407581e89d05db3b",
+          "bytes": 13558
+        },
+        {
+          "path": "references/styles/INDEX.md",
+          "git_blob_sha": "67c3fa3d0da0e09b4ff73541a56fcc62bb2839dc",
+          "bytes": 10177
+        },
+        {
+          "path": "references/styles/_template.md",
+          "git_blob_sha": "b9332521a55061cdc5759b307472b2c704e93c8d",
+          "bytes": 3503
+        },
+        {
+          "path": "references/styles/art-deco.md",
+          "git_blob_sha": "624b9dc7599c6afd8e600bdbddb12616dfcba9b9",
+          "bytes": 8276
+        },
+        {
+          "path": "references/styles/blueprint.md",
+          "git_blob_sha": "16eecfdc092935d96fea1d54cbd67471135cc0a2",
+          "bytes": 8335
+        },
+        {
+          "path": "references/styles/cel-anime-80s.md",
+          "git_blob_sha": "a82a5a422a629bc256420108be7060282b50240f",
+          "bytes": 8448
+        },
+        {
+          "path": "references/styles/cinematic-title.md",
+          "git_blob_sha": "2020d950f0b5a5a07d3f5fc552dbe8a60e6996d4",
+          "bytes": 6112
+        },
+        {
+          "path": "references/styles/comic-pop.md",
+          "git_blob_sha": "c2e90d376663995ab17f54b4c893695b557fbc1d",
+          "bytes": 7807
+        },
+        {
+          "path": "references/styles/concept-morph.md",
+          "git_blob_sha": "9374c651bf01150ef2c10850931459489f24e2b9",
+          "bytes": 7563
+        },
+        {
+          "path": "references/styles/copperplate-engraving.md",
+          "git_blob_sha": "7d607c69d107bc5f81caaa442e4ff0856315a65d",
+          "bytes": 9703
+        },
+        {
+          "path": "references/styles/crayon-storybook.md",
+          "git_blob_sha": "f4712ecd4d421586693d6d519cdf13850f521dd3",
+          "bytes": 5772
+        },
+        {
+          "path": "references/styles/crt-vhs.md",
+          "git_blob_sha": "f0c52155e3eb29adb2a783bfd6fe9d85774b162c",
+          "bytes": 6179
+        },
+        {
+          "path": "references/styles/dark-keynote.md",
+          "git_blob_sha": "247a1a3ffa64b66d059cdba98ce31883e0030ec7",
+          "bytes": 6087
+        },
+        {
+          "path": "references/styles/data-motion.md",
+          "git_blob_sha": "ba7c6422f31254f20c3d62a3bed7158a2c620d43",
+          "bytes": 6485
+        },
+        {
+          "path": "references/styles/editorial-collage.md",
+          "git_blob_sha": "0dbffd5032e5a1d05d5c37f08c5e3d7241ac14dc",
+          "bytes": 5712
+        },
+        {
+          "path": "references/styles/flat-vector.md",
+          "git_blob_sha": "57b00750fd3ed4a1d503ad7ffedf665a95e275ff",
+          "bytes": 7336
+        },
+        {
+          "path": "references/styles/generative-geometry.md",
+          "git_blob_sha": "78e981111a44cd92f631107352a1c7f528dbf934",
+          "bytes": 5515
+        },
+        {
+          "path": "references/styles/glass-material.md",
+          "git_blob_sha": "3023f3e6d1f491f1c473d5ce13086d3abfb0ac02",
+          "bytes": 7255
+        },
+        {
+          "path": "references/styles/glitch-digital.md",
+          "git_blob_sha": "824e4673f3c63dbe6b805aa1df6759e139a880cc",
+          "bytes": 7824
+        },
+        {
+          "path": "references/styles/guochao.md",
+          "git_blob_sha": "1ed444fa9008c68d3bc79ce63e426800427d43a6",
+          "bytes": 7791
+        },
+        {
+          "path": "references/styles/hologram-hud.md",
+          "git_blob_sha": "5b15138f3013ca858e34bcc234464fa7ebeda58f",
+          "bytes": 8390
+        },
+        {
+          "path": "references/styles/illuminated-manuscript.md",
+          "git_blob_sha": "6aa98a0240d224fd49d39a2d37f79656182c6445",
+          "bytes": 7850
+        },
+        {
+          "path": "references/styles/ink-wash.md",
+          "git_blob_sha": "39552c9bcbc6839810eecea19b3e76b44bd2468f",
+          "bytes": 5830
+        },
+        {
+          "path": "references/styles/isometric-infographic.md",
+          "git_blob_sha": "5864521674cfe5f5f0f48fe1c87941b2189a6a01",
+          "bytes": 5887
+        },
+        {
+          "path": "references/styles/kinetic-brutalist.md",
+          "git_blob_sha": "c8cf7a4a5d93c44b8bfe161cb75440969bb5f46c",
+          "bytes": 6001
+        },
+        {
+          "path": "references/styles/liquid-shader.md",
+          "git_blob_sha": "1fa788f0f269f01e333ebb38d5d54cb42cd3d129",
+          "bytes": 5864
+        },
+        {
+          "path": "references/styles/minimal-ui.md",
+          "git_blob_sha": "de256a8387c4a9bdeef3a971cf5f7511015671bb",
+          "bytes": 6263
+        },
+        {
+          "path": "references/styles/mixed-media-era.md",
+          "git_blob_sha": "cd4928b2f8da25c895db4e8f22ef4b5cb84e11c7",
+          "bytes": 9223
+        },
+        {
+          "path": "references/styles/one-line.md",
+          "git_blob_sha": "2fbc6d09ad0593e4d69ea7ee92f6d88220b2aefa",
+          "bytes": 8221
+        },
+        {
+          "path": "references/styles/painterly.md",
+          "git_blob_sha": "a9bb4b33e5338c6f1d98f523a5f9698d501c5ec7",
+          "bytes": 7553
+        },
+        {
+          "path": "references/styles/paper-cut.md",
+          "git_blob_sha": "9777904e4c18d465aca9a04827b43b1511168ea0",
+          "bytes": 5684
+        },
+        {
+          "path": "references/styles/particle-field.md",
+          "git_blob_sha": "d19cb7ca528f3971a7ee719731acb63f97160cb4",
+          "bytes": 5826
+        },
+        {
+          "path": "references/styles/pixel-diorama.md",
+          "git_blob_sha": "5f2ecd6e70633e875584e089e5cad98ae5f60351",
+          "bytes": 8637
+        },
+        {
+          "path": "references/styles/pixel-game.md",
+          "git_blob_sha": "f213ab5693adb74c792f6f24f7681ae9fabb6f28",
+          "bytes": 6147
+        },
+        {
+          "path": "references/styles/risograph-print.md",
+          "git_blob_sha": "b2ecb02be3e5dba2fb1ccc59de1b2dd77838290b",
+          "bytes": 6050
+        },
+        {
+          "path": "references/styles/rubber-hose.md",
+          "git_blob_sha": "8690907157203d0e73ec8c1a68d6e08af53af3c9",
+          "bytes": 8634
+        },
+        {
+          "path": "references/styles/shadow-puppet.md",
+          "git_blob_sha": "6b9ae4817dbfc19ea88459b493fc372c0e88baeb",
+          "bytes": 8496
+        },
+        {
+          "path": "references/styles/soft-3d-toy.md",
+          "git_blob_sha": "fb9a6a1ade93809f12f878daa7c900be5b196c5f",
+          "bytes": 5682
+        },
+        {
+          "path": "references/styles/soft-organic.md",
+          "git_blob_sha": "a19d03dcff1dd1b044873a1f725c3a875e678119",
+          "bytes": 7175
+        },
+        {
+          "path": "references/styles/stained-glass.md",
+          "git_blob_sha": "ad545ffc7b1452911d233f5a65445eb01207aa3a",
+          "bytes": 8635
+        },
+        {
+          "path": "references/styles/swiss-editorial.md",
+          "git_blob_sha": "73293cc0de6d8fcffa603cc62887bd34dfe59381",
+          "bytes": 6974
+        },
+        {
+          "path": "references/styles/synthwave-neon.md",
+          "git_blob_sha": "664f65630fc8b56768d51a345f5356d4c684f324",
+          "bytes": 8710
+        },
+        {
+          "path": "references/styles/terminal-ascii.md",
+          "git_blob_sha": "a8451a3ab03b57c2e7432c799bd50bf8afd55535",
+          "bytes": 5759
+        },
+        {
+          "path": "references/styles/tilt-shift-miniature.md",
+          "git_blob_sha": "eccb7a30b903376d001c01700c200c92acff8100",
+          "bytes": 8390
+        },
+        {
+          "path": "references/styles/ukiyo-e.md",
+          "git_blob_sha": "6878a7690960802233ddca8ec83cb96b5b543118",
+          "bytes": 8180
+        },
+        {
+          "path": "references/styles/whiteboard-explainer.md",
+          "git_blob_sha": "a952ac4401ac18947d15e1f549957af6ca039861",
+          "bytes": 7906
+        },
+        {
+          "path": "scripts/audio.mjs",
+          "git_blob_sha": "d8a445816bad308b8a9d2f47a42ea140a02a1fe5",
+          "bytes": 22028
+        },
+        {
+          "path": "scripts/build-long.mjs",
+          "git_blob_sha": "a7e8933676685d7c3b70f817e91e213a72f6666b",
+          "bytes": 17565
+        },
+        {
+          "path": "scripts/check-env.mjs",
+          "git_blob_sha": "3cbe7ac6f98e22db5904293e3efb2f629012f86c",
+          "bytes": 2302
+        },
+        {
+          "path": "scripts/editor.mjs",
+          "git_blob_sha": "c1271dd820ccf75302d246bad588a1421f2c9f17",
+          "bytes": 11822
+        },
+        {
+          "path": "scripts/inspect.mjs",
+          "git_blob_sha": "01488edc32a1974d084bb15138e0be8192c3b682",
+          "bytes": 23952
+        },
+        {
+          "path": "scripts/lib/browser.mjs",
+          "git_blob_sha": "50f29a249c88fcf73d6db4c952d64e160ee59022",
+          "bytes": 8319
+        },
+        {
+          "path": "scripts/lib/editor-media.mjs",
+          "git_blob_sha": "cc99293e8581b0399254f804ab2851070139eecb",
+          "bytes": 10233
+        },
+        {
+          "path": "scripts/lib/editor-model.mjs",
+          "git_blob_sha": "8b4e7ee6e4f7066bc2d8f24ff9844ba06bc790df",
+          "bytes": 8648
+        },
+        {
+          "path": "scripts/lib/editor-progress.mjs",
+          "git_blob_sha": "2b5a7bd6e07e029959d16b56ec627e4e2fe1cf4a",
+          "bytes": 17841
+        },
+        {
+          "path": "scripts/lib/fft.mjs",
+          "git_blob_sha": "313b282b2cda9847be12e45867b04aa816aad70b",
+          "bytes": 1508
+        },
+        {
+          "path": "scripts/lib/frames.mjs",
+          "git_blob_sha": "56ac0291a2e30e26e0ea01357598a5e0e08993d7",
+          "bytes": 10214
+        },
+        {
+          "path": "scripts/lib/narration-providers.mjs",
+          "git_blob_sha": "19cf7257e702f39d420383791995d5f0dd16f262",
+          "bytes": 8325
+        },
+        {
+          "path": "scripts/lib/narration.mjs",
+          "git_blob_sha": "2ab49a44103d948554bacf204e6c70ae3ef6a407",
+          "bytes": 22669
+        },
+        {
+          "path": "scripts/lib/project.mjs",
+          "git_blob_sha": "6fce16ba31a6a05bd18a935a7bd71de1cadb6573",
+          "bytes": 2721
+        },
+        {
+          "path": "scripts/lib/synth.mjs",
+          "git_blob_sha": "46d1c5e1715c8b29f61aeb06f0e57100c10eaba4",
+          "bytes": 41387
+        },
+        {
+          "path": "scripts/lib/text-hook.mjs",
+          "git_blob_sha": "370c21b7e88adb88bed139f28800b664c62138ca",
+          "bytes": 7366
+        },
+        {
+          "path": "scripts/lib/tone-render.mjs",
+          "git_blob_sha": "8f39f8fa78ce667385b3178edca279236f11e505",
+          "bytes": 5892
+        },
+        {
+          "path": "scripts/narration.mjs",
+          "git_blob_sha": "6844c7dfb5574898560f69d2f5cd496f7f550091",
+          "bytes": 4058
+        },
+        {
+          "path": "scripts/package-lock.json",
+          "git_blob_sha": "fde92843fdfd1c8e96bbcb32225774382c54530f",
+          "bytes": 3066
+        },
+        {
+          "path": "scripts/package.json",
+          "git_blob_sha": "d9e7bf07b6cb85a03069255912fab573834760ad",
+          "bytes": 393
+        },
+        {
+          "path": "scripts/preview.mjs",
+          "git_blob_sha": "1a66ccb14d4dee1589fc11f1753dfca80dbe9d08",
+          "bytes": 6229
+        },
+        {
+          "path": "scripts/progress.mjs",
+          "git_blob_sha": "3ff805535e1bb7522652ad67f369f5fe732a91b3",
+          "bytes": 4051
+        },
+        {
+          "path": "scripts/render.mjs",
+          "git_blob_sha": "616af2df313fc83494c1d2efad2eee1dfcba7c66",
+          "bytes": 25446
+        },
+        {
+          "path": "scripts/scaffold.sh",
+          "git_blob_sha": "5d0b6ba64bf3694c6914d1978c1927977b5b0866",
+          "bytes": 3316
+        },
+        {
+          "path": "scripts/setup.sh",
+          "git_blob_sha": "5bb5be8c7f6eae2a00e754e92dab15ad2466bd1b",
+          "bytes": 1544
+        },
+        {
+          "path": "scripts/test/editor-layout.test.mjs",
+          "git_blob_sha": "5628e01302e1f13c7b49f3ebeac68093120f9070",
+          "bytes": 11628
+        },
+        {
+          "path": "scripts/test/editor-model.test.mjs",
+          "git_blob_sha": "f1cf732d3ca8ddbc2babb57b1eaba234e2fd5784",
+          "bytes": 7560
+        },
+        {
+          "path": "scripts/test/editor-progress.test.mjs",
+          "git_blob_sha": "15e3fc7b926123cb86b3cc1c39595a20963f416a",
+          "bytes": 21663
+        },
+        {
+          "path": "scripts/test/editor.test.mjs",
+          "git_blob_sha": "b9d1e72667e99a0ec90c86338dd8405c8e1fc5cb",
+          "bytes": 13463
+        },
+        {
+          "path": "scripts/test/fixtures/page/index.html",
+          "git_blob_sha": "fb00707c55d8a017df6d6814154aca7acfce588f",
+          "bytes": 907
+        },
+        {
+          "path": "scripts/test/fixtures/text/index.html",
+          "git_blob_sha": "cdbfb4ba081384216d5f49d446ffc8355301713f",
+          "bytes": 2168
+        },
+        {
+          "path": "scripts/test/long.test.mjs",
+          "git_blob_sha": "19f14e5929e14f198558574fe22b965f8fb2c4d4",
+          "bytes": 11959
+        },
+        {
+          "path": "scripts/test/narration-clock.test.mjs",
+          "git_blob_sha": "99ee179270ea27c231d092796ac2c585daaf212e",
+          "bytes": 7451
+        },
+        {
+          "path": "scripts/test/narration.test.mjs",
+          "git_blob_sha": "dd6ef18234328c93590eb90618b7b9a1372ba86e",
+          "bytes": 14231
+        },
+        {
+          "path": "scripts/test/preview.test.mjs",
+          "git_blob_sha": "e641023c9e4022a37cf7b3d17bff63f16152016a",
+          "bytes": 14356
+        },
+        {
+          "path": "scripts/test/render-context.test.mjs",
+          "git_blob_sha": "b13d2d8095d637f31c967e8f5b00e25e7c9f89a7",
+          "bytes": 3605
+        },
+        {
+          "path": "scripts/test/starter.test.mjs",
+          "git_blob_sha": "9498b3c0343b65f1623f88e9a2a7013207cf7a9c",
+          "bytes": 3322
+        },
+        {
+          "path": "scripts/test/tools.test.mjs",
+          "git_blob_sha": "592d69bdb02a97b0c4594d795338fc10b35c108b",
+          "bytes": 31026
+        }
+      ]
+    },
+    {
+      "id": "sglang-explainer-video",
+      "repository": "https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS",
+      "commit": "ecfadca7e60a26105c72dfa384b4617c7d26ba44",
+      "source_directory": "skills/sglang-explainer-video",
+      "local_directory": "vendor/skills/sglang-explainer-video",
+      "license_file": null,
+      "license_observation": "No LICENSE or NOTICE file found in the inspected repository tree",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "git_blob_sha": "2fe47347aaaaa6d9ab2c9fe9fdb874c0f644489f",
+          "bytes": 23457
+        },
+        {
+          "path": "assets/brand/cover-example-article.png",
+          "git_blob_sha": "b286b3b39fa8c85b281d6cb574746bb1b6409937",
+          "bytes": 159935
+        },
+        {
+          "path": "assets/brand/cover-example-bili.png",
+          "git_blob_sha": "a92cd781e19df7d04c8441eabf85b9b8e4f3e7b7",
+          "bytes": 143739
+        },
+        {
+          "path": "assets/brand/cover-example-pr.png",
+          "git_blob_sha": "57fd2a0773ab0a76a27a6eab73b710c520fc9780",
+          "bytes": 164997
+        },
+        {
+          "path": "assets/brand/follow-strip-example.png",
+          "git_blob_sha": "7443e9c1b6ddf116939c29fdc623a4551c8f8273",
+          "bytes": 56397
+        },
+        {
+          "path": "assets/brand/follow-strip.html",
+          "git_blob_sha": "4a745a3b680e3f6df41100e57b4c5ca2dfcd104c",
+          "bytes": 3976
+        },
+        {
+          "path": "assets/brand/sglang-logo-square.png",
+          "git_blob_sha": "967870a3ea92e26af92db7f70e7a038252f764a3",
+          "bytes": 103958
+        },
+        {
+          "path": "assets/brand/sglang-logo.png",
+          "git_blob_sha": "2a8bc258f6663112f02b40f04843789585d86d68",
+          "bytes": 402692
+        },
+        {
+          "path": "assets/caption-skin.html",
+          "git_blob_sha": "3f92f522175a060080ed61e31611593b6a55e5b2",
+          "bytes": 10253
+        },
+        {
+          "path": "assets/themes/kimi-dark/caption-skin.html",
+          "git_blob_sha": "df0020d8d2ae443550fcbbcdb1aa96c9094d6b04",
+          "bytes": 9096
+        },
+        {
+          "path": "assets/themes/kimi-dark/follow-strip.html",
+          "git_blob_sha": "39748cf0a8f887447a480c04bb755ab76f9bc02b",
+          "bytes": 3977
+        },
+        {
+          "path": "assets/themes/kimi-dark/frame.md",
+          "git_blob_sha": "b36084e41b4580f05040a62e94ebee49113c6ec9",
+          "bytes": 8963
+        },
+        {
+          "path": "patches/hyperframes-captions-cjk-bilingual.patch",
+          "git_blob_sha": "4ee418f4e00e0021e13eaac3e7212cadc7bea072",
+          "bytes": 4708
+        },
+        {
+          "path": "references/cover-log.md",
+          "git_blob_sha": "d72844bf5d609050a4b12dfb997bc2a2e973725c",
+          "bytes": 2879
+        },
+        {
+          "path": "references/house-style.md",
+          "git_blob_sha": "4cf6a24838f8c3daeee2cc446cab928c4c39f00c",
+          "bytes": 15550
+        },
+        {
+          "path": "references/pronunciation.md",
+          "git_blob_sha": "b8eb0cefd9995e75abaf777dd0bfcd1ccc302e1f",
+          "bytes": 60246
+        },
+        {
+          "path": "references/publishing.md",
+          "git_blob_sha": "ed91963e7a1c05d35895f8fc8e49d032ae0d43ec",
+          "bytes": 19273
+        },
+        {
+          "path": "references/troubleshooting.md",
+          "git_blob_sha": "e262aae78fdfa7ae35f1d0252049a04674d1f0ea",
+          "bytes": 11201
+        },
+        {
+          "path": "references/worker-dispatch.md",
+          "git_blob_sha": "3ca817b1057b92d1fd4d5a5ce8c51e05ee854091",
+          "bytes": 16558
+        },
+        {
+          "path": "scripts/apply_brand.py",
+          "git_blob_sha": "7a1225dd443b7e4976a36c4f48011c0635516b7f",
+          "bytes": 5019
+        },
+        {
+          "path": "scripts/check_frames.mjs",
+          "git_blob_sha": "14563e07e1a54ea2a638f849b01ed5329a55fbf8",
+          "bytes": 2867
+        },
+        {
+          "path": "scripts/check_links.py",
+          "git_blob_sha": "23e1faab80b0aba87b7c0ffb667f30b39b8e5ddb",
+          "bytes": 2445
+        },
+        {
+          "path": "scripts/cover_kit.py",
+          "git_blob_sha": "c6ba03ade5373a84411083c50c3dacf5fa700731",
+          "bytes": 7767
+        },
+        {
+          "path": "scripts/edge_tts_engine.mjs",
+          "git_blob_sha": "3d86fa04ba432e033173fa74b0f1bc14f56efbf5",
+          "bytes": 606
+        },
+        {
+          "path": "scripts/edge_tts_engine.py",
+          "git_blob_sha": "a7aed23268571631dd87b9bf4d4cbd059ff29797",
+          "bytes": 8584
+        },
+        {
+          "path": "scripts/hang_take.py",
+          "git_blob_sha": "5479450bbd5686089ea60ed7217c91ba88cf89ee",
+          "bytes": 5945
+        },
+        {
+          "path": "scripts/line_asr.py",
+          "git_blob_sha": "252c93a181a8bceb6ac259aa33139aec9d72f9f6",
+          "bytes": 3830
+        },
+        {
+          "path": "scripts/make_cover.py",
+          "git_blob_sha": "d80864172e1c815ee0849a540ca9259d1be60b87",
+          "bytes": 24669
+        },
+        {
+          "path": "scripts/poly_probe.py",
+          "git_blob_sha": "3694386a4ed8abba9d571e201fd060aadc276163",
+          "bytes": 6463
+        },
+        {
+          "path": "scripts/pron_check.py",
+          "git_blob_sha": "7f94d9a6d60267eabeff4a5d1b285376923b153f",
+          "bytes": 9828
+        },
+        {
+          "path": "scripts/pronounce.py",
+          "git_blob_sha": "abc05b6fd4234b9b7926a01c615646172cd72d22",
+          "bytes": 7358
+        },
+        {
+          "path": "scripts/pronunciation.json",
+          "git_blob_sha": "babbf1a140d3d253762118d3427aae64e94875fa",
+          "bytes": 7288
+        },
+        {
+          "path": "scripts/publish_check.py",
+          "git_blob_sha": "f64b01e2f2b2a39a806f9292167a70e848ae4206",
+          "bytes": 6807
+        },
+        {
+          "path": "scripts/qa_sheet.sh",
+          "git_blob_sha": "2da5201f38779be34cf8faceda7e8f5922f20876",
+          "bytes": 495
+        },
+        {
+          "path": "scripts/retime_frames.py",
+          "git_blob_sha": "5a4f517c789ac9b2a16e9090b158aca22421f106",
+          "bytes": 6221
+        },
+        {
+          "path": "scripts/revoice.sh",
+          "git_blob_sha": "044ae84e2745024856cfdc4b6a0306a108629c80",
+          "bytes": 3123
+        },
+        {
+          "path": "scripts/seg_check.py",
+          "git_blob_sha": "323cf9371c90368927cdc4a2fe3be41fc3bc6189",
+          "bytes": 5243
+        },
+        {
+          "path": "scripts/setup_env.sh",
+          "git_blob_sha": "08e15218ad4eb891dbef7114a90c78a25214b60c",
+          "bytes": 5180
+        },
+        {
+          "path": "scripts/setup_tone.sh",
+          "git_blob_sha": "40dc5252b2477206e73c9f2ba1ad091231f1be86",
+          "bytes": 2435
+        },
+        {
+          "path": "scripts/subset_fonts.py",
+          "git_blob_sha": "6cae25631fef304697be28178321b38b89ff0d90",
+          "bytes": 4296
+        },
+        {
+          "path": "scripts/tone_take.py",
+          "git_blob_sha": "df9656697a3d304602ab518254c24249342411cb",
+          "bytes": 16636
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "episode_id": "ep-demo-motion",
+  "job_id": "run-001",
+  "provider": "motion-showreel",
+  "title": "KV缓存槽位演示输入",
+  "mode": "sample",
+  "brief_path": "docs/examples/video-job/brief.md",
+  "duration_seconds": 12,
+  "width": 1280,
+  "height": 720
+}

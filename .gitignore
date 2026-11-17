@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+.cache/
+.DS_Store
+
+# 执行快照、大媒体与中间缓存只在本地/共享存储保留。
+episodes/*/runs/
