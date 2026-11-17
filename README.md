@@ -51,3 +51,7 @@
 后续控制台代码放在 [console](console/README.md)。当前只保留一份入口说明，技术选型、依赖和启动方式在实际开发时补充。
 
 当前可由成员与Agent按Skill和任务说明制作，口播集中放narration，其余资料存入对应视频工程。控制台如何读写这些资料见 [接口设计](docs/console-interface.md)；文档与JSON示例不代表已有可调用程序。
+
+## 许可证
+
+本仓库原创内容采用 [MIT License](LICENSE)，版权署名为 `xixi-ai-infra contributors`。`vendor/` 等第三方内容不纳入本项目新增的MIT授权，其来源及许可情况见 [vendor说明](vendor/README.md)。根目录许可证不替代或补授第三方授权，未发现明确许可证的内容也不因此获得MIT授权。
