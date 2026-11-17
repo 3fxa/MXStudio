@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { stages, safeFile } from './agent-store.mjs';
+import { codexCommand, executionSettings, execArguments } from './codex-launch.mjs';
 
 export const resultSchema = {
   type: 'object', additionalProperties: false,
@@ -30,12 +31,15 @@ export function makePrompt(task, repositoryRoot, workspace) {
 }
 
 export class CodexRunner {
-  constructor({ store, repositoryRoot, executable = process.env.XIXI_CODEX_BIN || 'codex', spawnProcess = spawn }) {
-    this.store = store; this.repositoryRoot = repositoryRoot; this.executable = executable; this.spawnProcess = spawnProcess; this.jobs = new Map();
+  constructor({ store, repositoryRoot, executable, permissions, spawnProcess = spawn }) {
+    this.store = store; this.repositoryRoot = repositoryRoot;
+    this.command = executable ? { command: executable, prefix: [] } : codexCommand();
+    this.settings = executionSettings({ permissions });
+    this.spawnProcess = spawnProcess; this.jobs = new Map();
   }
   availability() {
-    const result = spawnSync(this.executable, ['--version'], { encoding: 'utf8', timeout: 5000 });
-    return { id: 'codex', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null };
+    const result = spawnSync(this.command.command, [...this.command.prefix, '--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+    return { id: 'codex', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null, execution: this.settings };
   }
   launch(task) {
     const id = task.task_id, runId = task.run_id;
@@ -43,12 +47,13 @@ export class CodexRunner {
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
     const schemaFile = path.join(runDir, 'schema.json'), outputFile = path.join(workspace, `.result-${runId}.json`);
     fs.writeFileSync(schemaFile, JSON.stringify(resultSchema));
+    fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({ schema_version: 1, ...this.settings }));
     fs.writeFileSync(path.join(workspace, 'agent-progress.jsonl'), '');
     const token = randomBytes(32).toString('hex');
-    const args = ['-a', 'never', 'exec', '--json', '--color', 'never', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', workspace, '--output-schema', schemaFile, '--output-last-message', outputFile, '-'];
-    const child = this.spawnProcess(this.executable, args, {
+    const args = execArguments(this.settings, ['--json', '--color', 'never', '--skip-git-repo-check', '-C', workspace, '--output-schema', schemaFile, '--output-last-message', outputFile, '-']);
+    const child = this.spawnProcess(this.command.command, [...this.command.prefix, ...args], {
       cwd: workspace, env: { ...process.env, XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '' },
-      detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     let resolveDone;
     const job = { child, token, runId, stopped: false, done: new Promise(resolve => { resolveDone = resolve; }) };

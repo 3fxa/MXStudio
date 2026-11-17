@@ -8,7 +8,7 @@
 
 `XIXI_CODEX_BIN` 可指向已安装的 Codex CLI 可执行文件。`XIXI_DATA_DIR` 可改任务存储目录，不要选公开目录。命令执行采用参数数组，不拼接用户输入。模型由本机 Codex 配置决定，服务不收集 API key，也不内置模型订阅。
 
-缺少 Codex、未登录、额度或网络不可用，会显示执行失败并保留任务；不会返回演示答案。原始错误仅保存在本机任务 `runs/<run_id>/stderr.log`，分享诊断前检查敏感信息。当前 Codex 使用 `workspace-write` 沙箱和 `never` 命令审批；需要额外权限的工具会失败，应由用户在正常 Codex 环境配置，不能静默放宽沙箱。
+缺少 Codex、未登录、额度或网络不可用，会显示执行失败并保留任务；不会返回演示答案。原始错误仅保存在本机任务 `runs/<run_id>/stderr.log`，分享诊断前检查敏感信息。默认 `--permissions workspace` 对应 workspace-write；已获用户授权时可显式选择 `--permissions full-access`，对应当前OS账号的完整权限。两者均使用 never 命令审批，不会在后台等权限弹窗，也不会因失败自动放宽。macOS使用Seatbelt；Windows需先完成本机沙箱初始化，exe或npm JS入口由启动器识别；WSL使用Linux环境。具体运行模式写入 `runs/<run_id>/execution.json`，不继承桌面聊天授权。
 
 ## 执行器契约
 

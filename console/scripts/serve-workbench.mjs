@@ -235,6 +235,7 @@ server.once('error', async error => {
 });
 server.listen(port, "127.0.0.1", () => {
   agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
+  console.log(`执行环境：${agents.runner.settings.system} · ${agents.runner.settings.label}\n${agents.runner.settings.hint}`);
   console.log(
     `科普曦曦工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Codex 执行；每步等待工作台确认。`,
   );

@@ -66,6 +66,8 @@ function showCandidate(candidate, canApprove) {
 function render() {
   $('#create-form').hidden = !!task; $('#task-panel').hidden = !task; steps();
   if (!task) return;
+  const taskOption = [...$('#task-list').options].find(option => option.value === task.task_id);
+  if (taskOption) taskOption.textContent = `${task.request.slice(0,26)} · ${statuses[task.status]}`;
   $('#stage-title').textContent = stages[task.stage - 1];
   $('#task-meta').textContent = `${statuses[task.status]} · 第 ${task.stage} / 9 步 · v${task.revision}`;
   $('#retry').hidden = !['failed','interrupted','cancelled','idle'].includes(task.status);
@@ -157,6 +159,10 @@ steps();
 try {
   const session = await request('/api/agent/session');
   const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Codex · ${provider.version}` : 'Codex 未安装或不在 PATH 中';
+  if (provider.execution) {
+    $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}`;
+    $('#execution-mode').title = provider.execution.hint;
+  }
   $('#connection').textContent = '本机已连接';
   await taskList();
   const saved = localStorage.getItem('xixi_live_task');
