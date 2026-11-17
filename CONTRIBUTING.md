@@ -5,7 +5,7 @@
 ## 工作入口
 
 - 制作视频：[制作流程](docs/workflow.md) → [对应Skill](README.md#制作与开发资料)。
-- 开发控制台：[console](console/README.md) → [接口设计](docs/console-interface.md)与[代码约定](docs/code-conventions.md)。
+- 开发控制台：[console](console/README.md) → [Agent协作说明](docs/agent-collaboration.md)、[Agent接口](docs/agent-workbench-api.md)与[代码约定](docs/code-conventions.md)。
 - 评审：[成果审查Skill](.agents/skills/review-delivery/SKILL.md)，按任务选择内容、成片或软件检查。
 
 课程提炼、独立动画样片和发布方式调查可以并行；正式配音使用已确认稿件。同一任务由负责人更新记录。
@@ -26,6 +26,6 @@
 ## 当前限制与注意事项
 
 - 成员权限与排期待落实，整合负责人实名待明确；模板是可复制文本，非平台自动表单。
-- 控制台已有本机网页演示，运行与检查见 [console](console/README.md)；正式AI生成、平台发布与团队状态同步仍未接通。
+- 本地开发分支提供 Codex 单阶段执行和网页确认；平台发布、跨机器共享与团队状态同步仍未接通。以实际分支的实现和测试为准。
 - 本机工作目录不作为团队唯一交付入口。未检查项明确标注，候选与已验收版本分别记录。
 - 发布包准备、公开发布授权和平台发布结果分别记录；本地草案不代表对外发布或发消息授权。

@@ -5,10 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
+import { createAgentApi } from "./agent-api.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
+const agents = createAgentApi({ root: process.env.XIXI_DATA_DIR || path.join(root, '.runtime/agent'), repositoryRoot });
 await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
 const { formats } = globalThis.XixiMotion;
 const runtimes = new Map(),
@@ -120,6 +122,7 @@ const server = http.createServer(async (req, res) => {
     )
       return json(res, 403, { error: "Invalid origin" });
     const url = new URL(req.url, "http://localhost");
+    if (await agents.handle(req, res, url)) return;
     if (req.method === "GET" && url.pathname === "/api/repository")
       return json(res, 200, repositoryIndex(repositoryRoot));
     if (
@@ -202,7 +205,7 @@ const server = http.createServer(async (req, res) => {
     if (!["GET", "HEAD"].includes(req.method))
       return json(res, 405, { error: "Unsupported method" });
     const rel = decodeURIComponent(
-        url.pathname === "/" ? "/index.html" : url.pathname,
+        url.pathname === "/" ? "/live.html" : url.pathname,
       ),
       file = path.resolve(dist, "." + rel),
       base = fs.realpathSync(dist);
@@ -225,12 +228,19 @@ const server = http.createServer(async (req, res) => {
   }
 });
 const port = Number(process.env.XIXI_PORT || 4173);
-server.listen(port, "127.0.0.1", () =>
+server.once('error', async error => {
+  console.error(`工作台启动失败：${error.message}`);
+  await agents.close();
+  process.exitCode = 1;
+});
+server.listen(port, "127.0.0.1", () => {
+  agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(
-    `科普曦曦工作台：http://127.0.0.1:${server.address().port}\nMotion Showreel：${skill}\n在第 7 步预览确认后，可在编辑器中点击「导出视频」。`,
-  ),
-);
+    `科普曦曦工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Codex 执行；每步等待工作台确认。`,
+  );
+});
 async function close() {
+  await agents.close();
   await Promise.all([...runtimes.values()].map((e) => e.close()));
   server.closeAllConnections();
   server.close(() => process.exit(0));
