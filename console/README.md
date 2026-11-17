@@ -16,7 +16,32 @@ npm start
 
 前端无需构建。`public/` 也能单独用于静态预览，但仓库文件读取与本机导出需要这里的 Node 服务。
 
-## Agent 接入（本地分支）
+## macOS 与 Windows 启动权限
+
+从仓库根目录启动，权限在启动服务时选择：
+
+```sh
+node .agents/skills/xixi-workbench/scripts/start.mjs --check
+node .agents/skills/xixi-workbench/scripts/start.mjs --open --permissions workspace
+```
+
+| 系统 | 工作目录模式 `workspace`（默认） | 启动要求 |
+| --- | --- | --- |
+| macOS | Codex 使用 Seatbelt 沙箱 | 安装并登录 Codex；系统文件隐私权限在 macOS 设置中处理 |
+| Windows / PowerShell | Codex 使用本机 Windows 沙箱 | 先在终端完成 Codex 沙箱初始化；后台无法处理 UAC 和交互审批。优先使用原生 exe，npm 安装则通过 Node 启动 CLI |
+| WSL | 使用 Linux 沙箱 | 在 WSL 内安装 Linux 版 Node.js 和 Codex，不混用 Windows 可执行文件 |
+
+已授权以当前系统账号完整权限执行时，两种系统都可显式启动：
+
+```sh
+node .agents/skills/xixi-workbench/scripts/start.mjs --open --permissions full-access
+```
+
+页面顶部、启动日志和 `--check` 都显示实际系统与权限模式。模式在服务启动时固定，修改后重启；`--check` 只检查 CLI 和参数，不代表文件写入已通过。网页“确认并继续”仍只确认当前内容版本。
+
+直接使用 `npm start` 时，以 `XIXI_CODEX_PERMISSIONS=workspace` 或 `full-access` 选择模式：macOS 可在命令前设置环境变量；PowerShell 使用 `$env:XIXI_CODEX_PERMISSIONS = 'full-access'` 后再运行 `npm start`。启动器的 `--permissions` 优先于环境变量。
+
+## Agent 接入
 
 本机首页现为真实任务入口：由 Codex CLI 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。原型仍可从 `/index.html` 打开，下方演示功能说明仅适用于该页面。
 
@@ -71,3 +96,5 @@ npm test
 | `package.json`、`package-lock.json` | 独立、可复现的依赖 |
 
 第三方来源与许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。接续接口与未实现项见 [控制台接口说明](../docs/console-interface.md)。
+
+权限说明：`full-access` 取消 Codex 文件沙箱限制，但不会获得管理员/root 权限，不会修改系统 ACL 或隐私设置，也不覆盖组织管理策略。后台统一使用非交互命令审批 `never`，不存在等待用户点击的系统权限框；权限不足会失败，不自动切换模式。当前桌面聊天的授权不会自动传给独立 CLI。系统差异参考 [官方沙箱说明](https://learn.chatgpt.com/docs/sandboxing) 与 [Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)。

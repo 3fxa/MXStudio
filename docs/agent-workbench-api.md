@@ -1,6 +1,6 @@
 # 本机 Agent 工作台接口
 
-本地分支已实现：任务输入 → Codex CLI 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。原网页演示保留在 `/index.html`；本机服务默认 `/` 为真实任务页。没有生成答案的演示适配器。
+已实现：任务输入 → Codex CLI 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。原网页演示保留在 `/index.html`；本机服务默认 `/` 为真实任务页。没有生成答案的演示适配器。
 
 ## 启动或安装 Skill
 
@@ -12,6 +12,8 @@ node .agents/skills/xixi-workbench/scripts/start.mjs --open
 ```
 
 需要 Node.js ≥22、已安装并登录的 Codex CLI。默认读取本机 Codex 的模型配置及登录，不需要在网页填写密钥。`--port 4175` 可改端口。启动器前台运行，Ctrl+C 停止服务及其管理的执行。网页使用启动链接片段中的临时令牌；重启后请使用新链接，原任务仍保留。
+
+启动器支持 `--permissions workspace|full-access`，默认 workspace；亦可用 `XIXI_CODEX_PERMISSIONS` 配置，命令行优先。macOS/Windows 初始化差异与命令见 [启动权限](../console/README.md#macos-与-windows-启动权限)。后台参数和 `--check` 共用 `console/scripts/codex-launch.mjs`；运行时模式保存在每轮 `runs/<run_id>/execution.json`。任务请求不能改变服务权限。
 
 可分发的 Skill 包必须包含运行时，不能只复制 SKILL.md：
 
@@ -61,7 +63,9 @@ node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 
 ## Codex 与其他执行器
 
-`codex-runner.mjs` 以参数数组启动 `codex -a never exec --json --sandbox workspace-write --output-schema … --output-last-message … -`，输入经stdin。当前只配置Codex；Claude Code尚未实现，UI不会将其列为可用。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
+`codex-runner.mjs` 以参数数组启动 `codex -a never exec --sandbox <模式> --json --output-schema … --output-last-message … -`，输入经stdin。workspace 对应 workspace-write，full-access 对应 danger-full-access；不自动降级或放宽，不通过shell拼接命令。Windows 优先寻找 codex.exe，npm 的 codex.cmd 则解析到同目录包内 bin/codex.js，由 Node 启动；可用 XIXI_CODEX_BIN 显式指定 exe 或 JS 入口。当前只配置Codex；Claude Code尚未实现。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
+
+`GET /api/agent/session` 的 provider 增加 `execution`：platform、system、permissions、sandbox、approval、label、hint。页面据此显示实际执行模式；审批 never 表示后台不等待命令权限弹窗，内容阶段仍须网页确认。完整权限是当前OS账号的权限，不是管理员提权。
 
 进展只转发CLI的agent_message及通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Codex的最终JSON格式：
 
