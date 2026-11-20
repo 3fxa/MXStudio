@@ -13,7 +13,7 @@ description: 根据已确认口播制作中文AI Infra动效视频，交付三�
 
 直接制作技术文章或 PR 视频时，也可按任务选择 `vendor/skills/sglang-explainer-video/SKILL.md`；这不是当前工作台的自动执行器。独立样片按用户规定范围制作，不强制扩成完整课程视频。
 
-画面制作与返修按需加载 [mX Studio](../mx-studio/SKILL.md)，用镜头库和换稿模板组织口播对应的动效。需要角色时读取 [曦曦动作](../xixi-motion/SKILL.md)，有配音匹配任务时读取 [配音匹配](../voice-sync/SKILL.md)。沿用工作台当前阶段、任务目录与审核边界。
+画面制作与返修按需加载 [mX Studio](../mx-studio/SKILL.md)，根据本次口播独立设计主体运动、解释层和字幕，参考 A 版的节奏与阅读时间。需要角色时读取 [曦曦动作](../xixi-motion/SKILL.md)，有配音匹配任务时读取 [配音匹配](../voice-sync/SKILL.md)。沿用工作台当前阶段、任务目录与审核边界。
 
 ## 按当前阶段执行
 
