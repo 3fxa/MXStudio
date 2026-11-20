@@ -1,1 +1,80 @@
-aW1wb3J0IHRlc3QgZnJvbSAnbm9kZTp0ZXN0JzsKaW1wb3J0IGFzc2VydCBmcm9tICdub2RlOmFzc2VydC9zdHJpY3QnOwppbXBvcnQgZnMgZnJvbSAnbm9kZTpmcyc7CmltcG9ydCBvcyBmcm9tICdub2RlOm9zJzsKaW1wb3J0IHBhdGggZnJvbSAnbm9kZTpwYXRoJzsKaW1wb3J0IHsgc3Bhd25TeW5jIH0gZnJvbSAnbm9kZTpjaGlsZF9wcm9jZXNzJzsKaW1wb3J0IHsgZmlsZVVSTFRvUGF0aCB9IGZyb20gJ25vZGU6dXJsJzsKaW1wb3J0IHsgbWFrZVByb21wdCB9IGZyb20gJy4uL3NjcmlwdHMvY29kZXgtcnVubmVyLm1qcyc7Cgpjb25zdCByb290ID0gcGF0aC5yZXNvbHZlKHBhdGguZGlybmFtZShmaWxlVVJMVG9QYXRoKGltcG9ydC5tZXRhLnVybCkpLCAnLi4vLi4nKTsKY29uc3QgZXhwZWN0ZWQgPSBbCiAgWydjb3Vyc2UtdG8tdG9waWNzJ10sIFsnY291cnNlLXRvLXRvcGljcyddLCBbJ3RvcGljLXRvLXNjcmlwdCddLCBbJ3RvcGljLXRvLXNjcmlwdCddLAogIFsnc2NyaXB0LXRvLXZpZGVvJ10sIFsnc2NyaXB0LXRvLXZpZGVvJ10sIFsncmV2aWV3LWRlbGl2ZXJ5JywgJ3NjcmlwdC10by12aWRlbyddLAogIFsncHJlcGFyZS1wdWJsaWNhdGlvbiddLCBbJ3ByZXBhcmUtcHVibGljYXRpb24nXSwKXTsKCmZ1bmN0aW9uIHZlcmlmeVJvdXRpbmcocmVwb3NpdG9yeVJvb3QpIHsKICBmb3IgKGxldCBzdGFnZSA9IDE7IHN0YWdlIDw9IDk7IHN0YWdlKyspIHsKICAgIGNvbnN0IHRhc2sgPSB7IHN0YWdlLCBkZWNpc2lvbnM6IFtdLCBjYW5kaWRhdGVzOiBbXSwgcmVxdWVzdDogJ+mYtuautei3r+eUseWkueWFtycgfTsKICAgIGNvbnN0IHByb21wdCA9IG1ha2VQcm9tcHQodGFzaywgcmVwb3NpdG9yeVJvb3QsIHBhdGguam9pbihyZXBvc2l0b3J5Um9vdCwgJ3RlbXBvcmFyeS13b3Jrc3BhY2UnKSk7CiAgICBjb25zdCBmaWxlcyA9IEpTT04ucGFyc2UocHJvbXB0Lm1hdGNoKC/lvZPliY3pmLbmrrUgU2tpbGzvvJooXFtbXlxuXStcXSnjgILmjInpnIAvKVsxXSk7CiAgICBhc3NlcnQuZGVlcEVxdWFsKGZpbGVzLm1hcChmaWxlID0+IHBhdGguYmFzZW5hbWUocGF0aC5kaXJuYW1lKGZpbGUpKSksIGV4cGVjdGVkW3N0YWdlIC0gMV0pOwogICAgZm9yIChjb25zdCBmaWxlIG9mIGZpbGVzKSB7CiAgICAgIGNvbnN0IGJvZHkgPSBmcy5yZWFkRmlsZVN5bmMoZmlsZSwgJ3V0ZjgnKTsKICAgICAgYXNzZXJ0Lm1hdGNoKGJvZHksIC9eLS0tXG5uYW1lOiAvKTsKICAgICAgLy8gRm9sbG93IHRoZSBzZWxlY3RlZCBTa2lsbCdzIGRpcmVjdCBsb2NhbCByZWZlcmVuY2VzLCBpbmNsdWRpbmcgd29ya2Zsb3cgYW5kIHJldmlldyBjaGVja2xpc3RzLgogICAgICBmb3IgKGNvbnN0IG1hdGNoIG9mIGJvZHkubWF0Y2hBbGwoL1xdXCgoW14pI10rXC5tZCkoPzojW14pXSopP1wpL2cpKSB7CiAgICAgICAgaWYgKCEvXmh0dHBzPzovLnRlc3QobWF0Y2hbMV0pKSBhc3NlcnQub2soZnMuZXhpc3RzU3luYyhwYXRoLnJlc29sdmUocGF0aC5kaXJuYW1lKGZpbGUpLCBtYXRjaFsxXSkpLCBtYXRjaFsxXSk7CiAgICAgIH0KICAgIH0KICAgIGFzc2VydC5lcXVhbChwcm9tcHQuaW5jbHVkZXMoJ+i/m+W6pueql+WPo+W3sueUseW3peS9nOWPsOWQr+WKqCcpLCBzdGFnZSA+PSA1ICYmIHN0YWdlIDw9IDcpOwogIH0KfQoKdGVzdCgnZWFjaCBzdGFnZSByZXNvbHZlcyBpdHMgU2tpbGwgYW5kIHJlZmVyZW5jZXMgd2l0aG91dCBsb2FkaW5nIHZpZGVvIGluc3RydWN0aW9ucyBmb3IgdGV4dCBzdGFnZXMnLCAoKSA9PiB7CiAgdmVyaWZ5Um91dGluZyhyb290KTsKICBhc3NlcnQudGhyb3dzKCgpID0+IG1ha2VQcm9tcHQoeyBzdGFnZTogMTAgfSwgcm9vdCwgcm9vdCksIC/ml6DmlYjliLbkvZzpmLbmrrUvKTsKfSk7Cgp0ZXN0KCdkaXN0cmlidXRlZCBTa2lsbCBpbmNsdWRlcyBzdGFnZSBpbnN0cnVjdGlvbnMgYW5kIGNhbiBsYXVuY2ggaXRzIHBhY2thZ2VkIHJ1bnRpbWUgY2hlY2snLCB0ID0+IHsKICBjb25zdCB0ZW1wID0gZnMubWtkdGVtcFN5bmMocGF0aC5qb2luKG9zLnRtcGRpcigpLCAneGl4aS1za2lsbC1wYWNrYWdlLScpKTsKICB0LmFmdGVyKCgpID0+IHsKICAgIGFzc2VydC5lcXVhbChwYXRoLmRpcm5hbWUocGF0aC5yZXNvbHZlKHRlbXApKSwgcGF0aC5yZXNvbHZlKG9zLnRtcGRpcigpKSk7CiAgICBhc3NlcnQub2socGF0aC5iYXNlbmFtZSh0ZW1wKS5zdGFydHNXaXRoKCd4aXhpLXNraWxsLXBhY2thZ2UtJykpOwogICAgZnMucm1TeW5jKHRlbXAsIHsgcmVjdXJzaXZlOiB0cnVlLCBmb3JjZTogdHJ1ZSB9KTsKICB9KTsKICBjb25zdCBvdXRwdXQgPSBwYXRoLmpvaW4odGVtcCwgJ3hpeGktd29ya2JlbmNoJyk7CiAgY29uc3QgcGFja2VkID0gc3Bhd25TeW5jKHByb2Nlc3MuZXhlY1BhdGgsIFtwYXRoLmpvaW4ocm9vdCwgJ2NvbnNvbGUvc2NyaXB0cy9wYWNrYWdlLXNraWxsLm1qcycpLCBvdXRwdXRdLCB7IGVuY29kaW5nOiAndXRmOCcsIHdpbmRvd3NIaWRlOiB0cnVlIH0pOwogIGFzc2VydC5lcXVhbChwYWNrZWQuc3RhdHVzLCAwLCBwYWNrZWQuc3RkZXJyKTsKICBjb25zdCBydW50aW1lID0gcGF0aC5qb2luKG91dHB1dCwgJ3J1bnRpbWUnKTsKICB2ZXJpZnlSb3V0aW5nKHJ1bnRpbWUpOwogIGFzc2VydC5vayhmcy5leGlzdHNTeW5jKHBhdGguam9pbihydW50aW1lLCAnQUdFTlRTLm1kJykpKTsKICBhc3NlcnQub2soZnMuZXhpc3RzU3luYyhwYXRoLmpvaW4ocnVudGltZSwgJ3ZlbmRvci9za2lsbHMvbW90aW9uLXNob3dyZWVsL3JlZmVyZW5jZXMvcHJvZ3Jlc3MubWQnKSkpOwogIGZvciAoY29uc3QgcmVsYXRpdmUgb2YgWydjb25zb2xlLy5ydW50aW1lJywgJ2NvbnNvbGUvbm9kZV9tb2R1bGVzJywgJy5naXQnLCAnZG9jcy9pbnB1dHMnXSkgewogICAgYXNzZXJ0LmVxdWFsKGZzLmV4aXN0c1N5bmMocGF0aC5qb2luKHJ1bnRpbWUsIHJlbGF0aXZlKSksIGZhbHNlLCByZWxhdGl2ZSk7CiAgfQogIGZvciAoY29uc3QgcmVsYXRpdmUgb2YgWwogICAgJ214LXN0dWRpby9TS0lMTC5tZCcsCiAgICAnbXgtc3R1ZGlvL21vdGlvbi9nYWxsZXJ5Lmh0bWwnLAogICAgJ214LXN0dWRpby90ZW1wbGF0ZS9leGFtcGxlcy92My1zdHlsZS5qc29uJywKICAgICdteC1zdHVkaW8vZXhhbXBsZXMvdHJhbnNmb3JtZXItdjMvaW5kZXguaHRtbCcsCiAgICAneGl4aS1tb3Rpb24vU0tJTEwubWQnLAogICAgJ3hpeGktbW90aW9uL2Fzc2V0cy94aXhpLWNsYXNzcm9vbS5wbmcnLAogICAgJ3ZvaWNlLXN5bmMvU0tJTEwubWQnLAogICAgJ3ZvaWNlLXN5bmMvdGltaW5nLmpzJywKICBdKSB7CiAgICBhc3NlcnQub2soZnMuZXhpc3RzU3luYyhwYXRoLmpvaW4ocnVudGltZSwgJy5hZ2VudHMvc2tpbGxzJywgcmVsYXRpdmUpKSwgcmVsYXRpdmUpOwogIH0KICBjb25zdCBmaXh0dXJlID0gcGF0aC5qb2luKHRlbXAsICdjb2RleC1maXh0dXJlLmpzJyk7CiAgZnMud3JpdGVGaWxlU3luYyhmaXh0dXJlLCAiY29uc29sZS5sb2coJ2NvZGV4IHBhY2thZ2UtY2hlY2sgZml4dHVyZScpO1xuIik7CiAgY29uc3QgY2hlY2sgPSBzcGF3blN5bmMocHJvY2Vzcy5leGVjUGF0aCwgW3BhdGguam9pbihvdXRwdXQsICdzY3JpcHRzL3N0YXJ0Lm1qcycpLCAnLS1jaGVjayddLCB7CiAgICBlbmNvZGluZzogJ3V0ZjgnLCB3aW5kb3dzSGlkZTogdHJ1ZSwKICAgIGVudjogeyAuLi5wcm9jZXNzLmVudiwgWElYSV9DT0RFWF9CSU46IGZpeHR1cmUsIFhJWElfQ09ERVhfUEVSTUlTU0lPTlM6ICd3b3Jrc3BhY2UnIH0sCiAgfSk7CiAgYXNzZXJ0LmVxdWFsKGNoZWNrLnN0YXR1cywgMCwgY2hlY2suc3RkZXJyKTsKICBjb25zdCByZXN1bHQgPSBKU09OLnBhcnNlKGNoZWNrLnN0ZG91dCk7CiAgYXNzZXJ0LmVxdWFsKGZzLnJlYWxwYXRoU3luYyhyZXN1bHQucnVudGltZSksIGZzLnJlYWxwYXRoU3luYyhydW50aW1lKSk7CiAgYXNzZXJ0LmVxdWFsKHJlc3VsdC5jb2RleF9hdmFpbGFibGUsIHRydWUpOwogIGFzc2VydC5lcXVhbChyZXN1bHQuZXhlY3V0aW9uLnBlcm1pc3Npb25zLCAnd29ya3NwYWNlJyk7Cn0pOwo=
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makePrompt } from '../scripts/codex-runner.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const expected = [
+  ['course-to-topics'], ['course-to-topics'], ['topic-to-script'], ['topic-to-script'],
+  ['script-to-video'], ['script-to-video'], ['review-delivery', 'script-to-video'],
+  ['prepare-publication'], ['prepare-publication'],
+];
+
+function verifyRouting(repositoryRoot) {
+  for (let stage = 1; stage <= 9; stage++) {
+    const task = { stage, decisions: [], candidates: [], request: '阶段路由夹具' };
+    const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
+    const files = JSON.parse(prompt.match(/当前阶段 Skill：(\[[^\n]+\])。按需/)[1]);
+    assert.deepEqual(files.map(file => path.basename(path.dirname(file))), expected[stage - 1]);
+    for (const file of files) {
+      const body = fs.readFileSync(file, 'utf8');
+      assert.match(body, /^---\nname: /);
+      // Follow the selected Skill's direct local references, including workflow and review checklists.
+      for (const match of body.matchAll(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g)) {
+        if (!/^https?:/.test(match[1])) assert.ok(fs.existsSync(path.resolve(path.dirname(file), match[1])), match[1]);
+      }
+    }
+    assert.equal(prompt.includes('进度窗口已由工作台启动'), stage >= 5 && stage <= 7);
+  }
+}
+
+test('each stage resolves its Skill and references without loading video instructions for text stages', () => {
+  verifyRouting(root);
+  assert.throws(() => makePrompt({ stage: 10 }, root, root), /无效制作阶段/);
+});
+
+test('distributed Skill includes stage instructions and can launch its packaged runtime check', t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'xixi-skill-package-'));
+  t.after(() => {
+    assert.equal(path.dirname(path.resolve(temp)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(temp).startsWith('xixi-skill-package-'));
+    fs.rmSync(temp, { recursive: true, force: true });
+  });
+  const output = path.join(temp, 'xixi-workbench');
+  const packed = spawnSync(process.execPath, [path.join(root, 'console/scripts/package-skill.mjs'), output], { encoding: 'utf8', windowsHide: true });
+  assert.equal(packed.status, 0, packed.stderr);
+  const runtime = path.join(output, 'runtime');
+  verifyRouting(runtime);
+  assert.ok(fs.existsSync(path.join(runtime, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(runtime, 'vendor/skills/motion-showreel/references/progress.md')));
+  for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/inputs']) {
+    assert.equal(fs.existsSync(path.join(runtime, relative)), false, relative);
+  }
+  for (const relative of [
+    'mx-studio/SKILL.md',
+    'mx-studio/motion/gallery.html',
+    'mx-studio/template/examples/v3-style.json',
+    'mx-studio/examples/transformer-v3/index.html',
+    'xixi-motion/SKILL.md',
+    'xixi-motion/assets/xixi-classroom.png',
+    'voice-sync/SKILL.md',
+    'voice-sync/timing.js',
+  ]) {
+    assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+  }
+  const fixture = path.join(temp, 'codex-fixture.js');
+  fs.writeFileSync(fixture, "console.log('codex package-check fixture');\n");
+  const check = spawnSync(process.execPath, [path.join(output, 'scripts/start.mjs'), '--check'], {
+    encoding: 'utf8', windowsHide: true,
+    env: { ...process.env, XIXI_CODEX_BIN: fixture, XIXI_CODEX_PERMISSIONS: 'workspace' },
+  });
+  assert.equal(check.status, 0, check.stderr);
+  const result = JSON.parse(check.stdout);
+  assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(runtime));
+  assert.equal(result.codex_available, true);
+  assert.equal(result.execution.permissions, 'workspace');
+});
