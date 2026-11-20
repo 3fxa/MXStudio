@@ -21,6 +21,10 @@
       </form>
       <section id="task-panel" hidden>
         <div class="live-title"><div><span id="task-meta" class="live-eyebrow"></span><h1 id="stage-title"></h1></div><div><button id="retry" class="button" hidden>重试当前步骤</button><button id="cancel" class="button">停止</button></div></div>
+        <section id="codex-workspace" class="collab-workspace" aria-label="文字工作台和 Codex 对话" hidden>
+          <div class="collab-editor"><div class="collab-heading"><h2>文字工作台</h2><span id="workspace-status" class="muted" role="status"></span></div><p class="collab-hint">这里是可编辑的副本；要更新流程结果，请在下方提出修改。</p><textarea id="workspace-text" aria-label="工作台内容" placeholder="在这里写下或编辑内容，也可以让 Codex 帮你修改。"></textarea><div class="collab-tools"><button id="workspace-insert" class="button" type="button">加入当前结果</button><button id="workspace-undo" class="button" type="button">撤销上次修改</button><button id="workspace-use" class="button" type="button">用于提出修改</button><button id="workspace-save" class="button" type="button">保存</button></div></div>
+          <div class="collab-chat"><div class="collab-heading"><h2>与 Codex 对话</h2><span id="chat-status" class="muted" role="status"></span></div><div id="chat-messages" role="log" aria-label="对话记录" aria-live="polite"></div><form id="chat-form"><textarea id="chat-input" rows="2" maxlength="10000" aria-label="给 Codex 的消息" placeholder="例如：把左侧内容改得更适合新手…" required></textarea><div class="collab-send"><span class="muted">对话会保存在当前任务</span><button id="chat-send" class="button primary" type="submit">发送</button></div></form></div>
+        </section>
         <div id="video-workspace" hidden><nav id="video-steps" aria-label="视频制作进度"></nav>
         <section id="motion-panel" class="live-card"><div class="live-actions"><h2>Motion Showreel</h2><label>画幅 <select id="motion-format"></select></label></div><iframe id="motion-frame" title="Motion Showreel 制作进度" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe><p id="motion-error" class="muted"></p></section>
         <div id="video-side"></div>

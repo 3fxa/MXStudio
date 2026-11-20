@@ -6,6 +6,7 @@ import { TaskStore, digest, requireThat, safeFile, textField } from './agent-sto
 import { workflow, productionStages } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { CodexRunner } from './codex-runner.mjs';
+import { ChatService } from './codex-chat.mjs';
 
 function matches(value, expected) {
   return typeof value === 'string' && typeof expected === 'string' && value.length === expected.length && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
@@ -34,6 +35,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
   }
   fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
   const store = new TaskStore(path.join(root, 'tasks'));
+  const chat = new ChatService(store);
   const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot });
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
@@ -228,6 +230,23 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       const [, id, action = ''] = match;
       const task = store.get(id);
       if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
+      if (action === 'chat' && req.method === 'GET') { json(res, 200, chat.view(id)); return true; }
+      if (action === 'workspace' && req.method === 'POST') { json(res, 200, chat.save(id, await body(req))); return true; }
+      if (action === 'workspace/undo' && req.method === 'POST') { json(res, 200, chat.undo(id, await body(req))); return true; }
+      if (action === 'chat' && req.method === 'POST') {
+        const data = await body(req);
+        let started = false;
+        const emit = event => {
+          if (!started || res.destroyed || res.writableEnded) return;
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          if (event.type === 'done' || event.type === 'error') res.end();
+        };
+        chat.start(id,data,emit);
+        res.writeHead(200, { 'Content-Type':'text/event-stream;charset=utf-8', 'Cache-Control':'no-store', Connection:'keep-alive', 'X-Accel-Buffering':'no' });
+        started = true;
+        res.write(': connected\n\n');
+        return true;
+      }
       if (action === 'events' && req.method === 'GET') {
         const after = Number(req.headers['last-event-id'] || url.searchParams.get('after') || 0);
         requireThat(Number.isSafeInteger(after) && after >= 0 && after <= task.events.length, '事件游标无效');
@@ -282,6 +301,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
     return true;
   }
   return { handle, store, runner, uiToken, async close() {
+    chat.close();
     await runner.close();
     for (const response of streams) response.end();
     for (const feed of earlyMotion.values()) store.removeListener(feed.taskId,feed.listener);

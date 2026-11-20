@@ -32,6 +32,10 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: codex` |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
+| GET /api/tasks/{task_id}/chat | 获取对话历史、文字草稿、草稿版本与运行状态 |
+| POST /api/tasks/{task_id}/chat | 按草稿版本发送 `{message, version}`，以 SSE 返回 `delta`、`done` 或 `error` 事件 |
+| POST /api/tasks/{task_id}/workspace | 以 `{content, version}` 保存独立文字草稿 |
+| POST /api/tasks/{task_id}/workspace/undo | 以 `{version}` 撤销上一次草稿修改 |
 | POST /api/tasks/{task_id}/start | 启动/重试当前阶段；请求体 `{}` |
 | GET /api/tasks/{task_id}/events?after=N | SSE，递增event_id；也接受Last-Event-ID |
 | POST /api/tasks/{task_id}/approve | 确认当前候选并开始下一阶段 |
@@ -46,6 +50,8 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
 界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Codex 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+
+每个真实任务的聊天首次创建一个 Codex App Server thread，后续消息恢复同一个 thread；服务通过标准输入输出连接本机 CLI，沿用其登录状态。草稿首次从当前候选复制，与候选快照和确认状态隔离。保存、撤销和聊天请求使用草稿版本避免旧页面覆盖新内容；聊天运行时拒绝并发草稿修改。同一任务可保留对话与草稿，重新连接时可用 GET 读取已保存状态。网页通过「用于提出修改」将草稿填入原返修表单，由用户检查、发送并逐步确认，不会因为聊天自动推进审核。
 
 视频阶段由本机 runner 接收 Codex 结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
 

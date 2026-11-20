@@ -19,16 +19,16 @@ const runtimeEntries = [
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md',
   'vendor/licenses/garden-skills-LICENSE',
   ...[
-    'agent-api.mjs','agent-store.mjs','check.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
+    'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
     'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
-    'agent-workbench.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
+    'agent-workbench.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
     'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
+    'app.js','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),
     ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
     ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),

@@ -1,6 +1,7 @@
 import { stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoPlan } from './demo-data.mjs';
+import { createChatWorkspace } from './chat-workspace.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'Codex 正在执行', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
@@ -32,6 +33,7 @@ const demoCopy = [
   ['材料包', '竖屏成片、封面、口播稿与小红书文案。'],
 ];
 function notice(message = '') { $('#notice').textContent = message; }
+const chatWorkspace = createChatWorkspace({token, onError:notice});
 async function request(route, data, raw = false) {
   const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { 'X-Workbench-Token': token, ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
@@ -42,7 +44,7 @@ async function action(fn) {
   const buttons = [...document.querySelectorAll('button')].map(button => ({ button, disabled:button.disabled }));
   buttons.forEach(({ button }) => { button.disabled = true; });
   try { notice(); await fn(); } catch (error) { notice(error.message); }
-  finally { pending = false; buttons.forEach(({ button, disabled }) => { button.disabled = disabled; }); }
+  finally { pending = false; buttons.forEach(({ button, disabled }) => { button.disabled = disabled; }); chatWorkspace.update(); }
 }
 function videoStages() {
   return task && task.workflow !== workflow ? [5, 6, 7] : [5, 6, 7, 8];
@@ -264,6 +266,7 @@ function renderDemo() {
 }
 
 function enterDemo() {
+  void chatWorkspace.open(null);
   stream?.abort();
   clearTimeout(refreshTimer);
   restoreDemoFeedbackOptions();
@@ -437,6 +440,7 @@ async function connectEvents(id, controller) {
   }
 }
 async function selectTask(id) {
+  await chatWorkspace.leave();
   if (demo) {
     const url = new URL(location.href);
     url.searchParams.delete('example');
@@ -448,7 +452,7 @@ async function selectTask(id) {
   $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; $('#target-stage').value = ''; notice();
   localStorage.setItem('xixi_live_task', id || '');
   if (!id) { task = null; render(); return; }
-  await refresh(id); lastEvent = task.events.at(-1)?.event_id || 0;
+  await refresh(id); await chatWorkspace.open(id); lastEvent = task.events.at(-1)?.event_id || 0;
   stream = new AbortController(); void connectEvents(id, stream);
   $('#task-list').value = id;
 }
@@ -457,6 +461,28 @@ $('#choices').onchange = () => previewSelectedStyle();
 $('#motion-frame').onload = () => previewSelectedStyle();
 $('#target-stage').onchange = event => {
   if (task && !demo) feedbackTargets.set(task.task_id, event.target.value);
+};
+$('#workspace-use').onclick = () => {
+  const draft = $('#workspace-text').value.trim(), feedback = $('#feedback');
+  if (!draft) { notice('文字工作台没有内容，请先填写。'); return; }
+  if (feedback.value.trim()) { notice('下方修改意见已有内容，请先处理后再使用修改稿。'); return; }
+  const message = `请参考以下修改稿更新当前步骤：\n\n${draft}`;
+  if (message.length > feedback.maxLength) { notice('修改稿超过返修输入上限，请缩短后再使用。'); return; }
+  feedback.value = message;
+  notice('修改稿已填入下方修改意见，请核对后发送。');
+  feedback.scrollIntoView({behavior:'smooth', block:'center'});
+  feedback.focus();
+};
+$('#workspace-insert').onclick = () => {
+  const candidate = task?.candidates.find(item => item.candidate_id === displayedCandidate);
+  if (!candidate?.content) { notice('当前步骤还没有可以加入的结果。'); return; }
+  const editor = $('#workspace-text');
+  const content = [editor.value, candidate.content].filter(Boolean).join('\n\n');
+  if (content.length > 100000) { notice('加入后文字过长，请先精简工作台内容。'); return; }
+  editor.value = content;
+  editor.dispatchEvent(new Event('input', {bubbles:true}));
+  editor.focus();
+  notice('当前结果已加入文字工作台。');
 };
 $('#demo-feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   const message = $('#demo-feedback').value;
@@ -474,7 +500,7 @@ $('#demo-feedback-form').onsubmit = event => { event.preventDefault(); void acti
   if (!task.error) notice('修改意见已发送，可查看执行动态。');
 }); };
 $('#demo-toggle').onclick = () => action(async () => {
-  if (!demo) { enterDemo(); return; }
+  if (!demo) { await chatWorkspace.leave(); enterDemo(); return; }
   const saved = localStorage.getItem('xixi_live_task');
   await selectTask(saved && [...$('#task-list').options].some(option => option.value === saved) ? saved : null);
 });
