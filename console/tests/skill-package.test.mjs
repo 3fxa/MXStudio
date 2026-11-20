@@ -56,8 +56,6 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   }
   for (const relative of [
     'mx-studio/SKILL.md',
-    'mx-studio/motion/gallery.html',
-    'mx-studio/template/examples/v3-style.json',
     'mx-studio/examples/transformer-v3/index.html',
     'xixi-motion/SKILL.md',
     'xixi-motion/assets/xixi-classroom.png',
@@ -65,6 +63,9 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     'voice-sync/timing.js',
   ]) {
     assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+  }
+  for (const removed of ['motion', 'template']) {
+    assert.equal(fs.existsSync(path.join(runtime, '.agents/skills/mx-studio', removed)), false);
   }
   const fixture = path.join(temp, 'codex-fixture.js');
   fs.writeFileSync(fixture, "console.log('codex package-check fixture');\n");
