@@ -1,1 +1,23 @@
-IyEvdXNyL2Jpbi9lbnYgbm9kZQppbXBvcnQgZnMgZnJvbSAnbm9kZTpmcyc7CmltcG9ydCBwYXRoIGZyb20gJ25vZGU6cGF0aCc7CmltcG9ydCB7IGZpbGVVUkxUb1BhdGggfSBmcm9tICdub2RlOnVybCc7CmltcG9ydCB7IHN0YWdlU2tpbGxzIH0gZnJvbSAnLi9jb2RleC1ydW5uZXIubWpzJzsKCmNvbnN0IHJlcG9zaXRvcnlSb290ID0gcGF0aC5yZXNvbHZlKHBhdGguZGlybmFtZShmaWxlVVJMVG9QYXRoKGltcG9ydC5tZXRhLnVybCkpLCAnLi4vLi4nKTsKY29uc3Qgb3V0cHV0ID0gcHJvY2Vzcy5hcmd2WzJdICYmIHBhdGgucmVzb2x2ZShwcm9jZXNzLmFyZ3ZbMl0pOwppZiAoIW91dHB1dCkgdGhyb3cgRXJyb3IoJ+eUqOazle+8mm5vZGUgY29uc29sZS9zY3JpcHRzL3BhY2thZ2Utc2tpbGwubWpzIDzkuI3lrZjlnKjnmoTovpPlh7rnm67lvZU+L3hpeGktd29ya2JlbmNoJyk7CmlmIChmcy5leGlzdHNTeW5jKG91dHB1dCkpIHRocm93IEVycm9yKCfnm67moIflt7LlrZjlnKjvvIzor7fkvb/nlKjmlrDnm67lvZXvvIzpgb/lhY3opobnm5blt7Llronoo4XniYjmnKzjgIInKTsKY29uc3Qgc291cmNlID0gcGF0aC5qb2luKHJlcG9zaXRvcnlSb290LCAnLmFnZW50cy9za2lsbHMveGl4aS13b3JrYmVuY2gnKTsKaWYgKG91dHB1dC5zdGFydHNXaXRoKHNvdXJjZSArIHBhdGguc2VwKSkgdGhyb3cgRXJyb3IoJ+S4jeiDveaJk+WMheWIsCBTa2lsbCDmupDnm67lvZXlhoXpg6gnKTsKZnMubWtkaXJTeW5jKHBhdGguZGlybmFtZShvdXRwdXQpLCB7IHJlY3Vyc2l2ZTp0cnVlIH0pOwpmcy5jcFN5bmMoc291cmNlLCBvdXRwdXQsIHsgcmVjdXJzaXZlOnRydWUsIGZpbHRlcjogaXRlbSA9PiAhZnMubHN0YXRTeW5jKGl0ZW0pLmlzU3ltYm9saWNMaW5rKCkgfSk7CmNvbnN0IHJ1bnRpbWUgPSBwYXRoLmpvaW4ob3V0cHV0LCAncnVudGltZScpOwovLyBFeHBsaWNpdCBhbGxvd2xpc3Q6IG5ldmVyIHNoaXAgbm9kZV9tb2R1bGVzLCBxYSwgLnJ1bnRpbWUsIHRhc2tzIG9yIGNyZWRlbnRpYWxzLgpjb25zdCB3b3JrZmxvd1NraWxscyA9IFsneGl4aS13b3JrYmVuY2gnLCAuLi5uZXcgU2V0KHN0YWdlU2tpbGxzLmZsYXQoKSksICdteC1zdHVkaW8nLCAneGl4aS1tb3Rpb24nLCAndm9pY2Utc3luYyddLm1hcChuYW1lID0+IGAuYWdlbnRzL3NraWxscy8ke25hbWV9YCk7CmZvciAoY29uc3QgcmVsYXRpdmUgb2YgWydMSUNFTlNFJywnUkVBRE1FLm1kJywnQUdFTlRTLm1kJywnQ09OVFJJQlVUSU5HLm1kJywnY29uc29sZS9wdWJsaWMnLCdjb25zb2xlL3NjcmlwdHMnLCdjb25zb2xlL3Rlc3RzJywnY29uc29sZS9wYWNrYWdlLmpzb24nLCdjb25zb2xlL3BhY2thZ2UtbG9jay5qc29uJywnY29uc29sZS9SRUFETUUubWQnLCdjb25zb2xlL1RISVJEX1BBUlRZLm1kJywndmVuZG9yJywnZG9jcy93b3JrZmxvdy5tZCcsJ2RvY3MvY29kZS1jb252ZW50aW9ucy5tZCcsJ2RvY3MvYWdlbnQtd29ya2JlbmNoLWFwaS5tZCcsIC4uLndvcmtmbG93U2tpbGxzXSkgewogIGNvbnN0IHRhcmdldCA9IHBhdGguam9pbihydW50aW1lLCByZWxhdGl2ZSk7CiAgZnMubWtkaXJTeW5jKHBhdGguZGlybmFtZSh0YXJnZXQpLCB7IHJlY3Vyc2l2ZTp0cnVlIH0pOwogIGZzLmNwU3luYyhwYXRoLmpvaW4ocmVwb3NpdG9yeVJvb3QsIHJlbGF0aXZlKSwgdGFyZ2V0LCB7IHJlY3Vyc2l2ZTp0cnVlLCBmaWx0ZXI6IGl0ZW0gPT4gIWZzLmxzdGF0U3luYyhpdGVtKS5pc1N5bWJvbGljTGluaygpICYmICFbJ25vZGVfbW9kdWxlcycsJy5ydW50aW1lJywnLmNhY2hlJywnLmdpdCddLmluY2x1ZGVzKHBhdGguYmFzZW5hbWUoaXRlbSkpIH0pOwp9CmNvbnNvbGUubG9nKGDlt7LmiZPljIXvvJoke291dHB1dH1cbuajgOafpe+8mm5vZGUgJHtwYXRoLmpvaW4ob3V0cHV0LCdzY3JpcHRzL3N0YXJ0Lm1qcycpfSAtLWNoZWNrXG7lkK/liqjvvJpub2RlICR7cGF0aC5qb2luKG91dHB1dCwnc2NyaXB0cy9zdGFydC5tanMnKX0gLS1vcGVuYCk7Cg==
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { stageSkills } from './codex-runner.mjs';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const output = process.argv[2] && path.resolve(process.argv[2]);
+if (!output) throw Error('用法：node console/scripts/package-skill.mjs <不存在的输出目录>/xixi-workbench');
+if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录，避免覆盖已安装版本。');
+const source = path.join(repositoryRoot, '.agents/skills/xixi-workbench');
+if (output.startsWith(source + path.sep)) throw Error('不能打包到 Skill 源目录内部');
+fs.mkdirSync(path.dirname(output), { recursive:true });
+fs.cpSync(source, output, { recursive:true, filter: item => !fs.lstatSync(item).isSymbolicLink() });
+const runtime = path.join(output, 'runtime');
+// Explicit allowlist: never ship node_modules, qa, .runtime, tasks or credentials.
+const workflowSkills = ['xixi-workbench', ...new Set(stageSkills.flat()), 'mx-studio', 'xixi-motion', 'voice-sync'].map(name => `.agents/skills/${name}`);
+for (const relative of ['LICENSE','README.md','AGENTS.md','CONTRIBUTING.md','console/public','console/scripts','console/tests','console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md','vendor','docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md', ...workflowSkills]) {
+  const target = path.join(runtime, relative);
+  fs.mkdirSync(path.dirname(target), { recursive:true });
+  fs.cpSync(path.join(repositoryRoot, relative), target, { recursive:true, filter: item => !fs.lstatSync(item).isSymbolicLink() && !['node_modules','.runtime','.cache','.git'].includes(path.basename(item)) });
+}
+console.log(`已打包：${output}\n检查：node ${path.join(output,'scripts/start.mjs')} --check\n启动：node ${path.join(output,'scripts/start.mjs')} --open`);
