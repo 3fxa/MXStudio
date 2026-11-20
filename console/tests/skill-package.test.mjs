@@ -54,6 +54,19 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/inputs']) {
     assert.equal(fs.existsSync(path.join(runtime, relative)), false, relative);
   }
+  for (const relative of [
+    'mx-studio/SKILL.md',
+    'mx-studio/examples/transformer-v3/index.html',
+    'xixi-motion/SKILL.md',
+    'xixi-motion/assets/xixi-classroom.png',
+    'voice-sync/SKILL.md',
+    'voice-sync/timing.js',
+  ]) {
+    assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+  }
+  for (const removed of ['motion', 'template']) {
+    assert.equal(fs.existsSync(path.join(runtime, '.agents/skills/mx-studio', removed)), false);
+  }
   const fixture = path.join(temp, 'codex-fixture.js');
   fs.writeFileSync(fixture, "console.log('codex package-check fixture');\n");
   const check = spawnSync(process.execPath, [path.join(output, 'scripts/start.mjs'), '--check'], {
@@ -62,7 +75,7 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   });
   assert.equal(check.status, 0, check.stderr);
   const result = JSON.parse(check.stdout);
-  assert.equal(result.runtime, runtime);
+  assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(runtime));
   assert.equal(result.codex_available, true);
   assert.equal(result.execution.permissions, 'workspace');
 });

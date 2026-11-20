@@ -14,7 +14,7 @@ fs.mkdirSync(path.dirname(output), { recursive:true });
 fs.cpSync(source, output, { recursive:true, filter: item => !fs.lstatSync(item).isSymbolicLink() });
 const runtime = path.join(output, 'runtime');
 // Explicit allowlist: never ship node_modules, qa, .runtime, tasks or credentials.
-const workflowSkills = ['xixi-workbench', ...new Set(stageSkills.flat())].map(name => `.agents/skills/${name}`);
+const workflowSkills = ['xixi-workbench', ...new Set(stageSkills.flat()), 'mx-studio', 'xixi-motion', 'voice-sync'].map(name => `.agents/skills/${name}`);
 for (const relative of ['LICENSE','README.md','AGENTS.md','CONTRIBUTING.md','console/public','console/scripts','console/tests','console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md','vendor','docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md', ...workflowSkills]) {
   const target = path.join(runtime, relative);
   fs.mkdirSync(path.dirname(target), { recursive:true });

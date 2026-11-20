@@ -44,6 +44,7 @@ node .agents/skills/xixi-workbench/scripts/start.mjs --open
 | 01课程输入、02选题 | [course-to-topics](.agents/skills/course-to-topics/SKILL.md) |
 | 03研究与计划、04口播稿 | [topic-to-script](.agents/skills/topic-to-script/SKILL.md) |
 | 05视觉风格、06制作、07返修 | [script-to-video](.agents/skills/script-to-video/SKILL.md) |
+| 独立画面、角色、配音匹配 | [mX Studio](.agents/skills/mx-studio/SKILL.md)、[曦曦动作](.agents/skills/xixi-motion/SKILL.md)、[配音匹配](.agents/skills/voice-sync/SKILL.md) |
 | 07预览验收及各阶段审查 | [review-delivery](.agents/skills/review-delivery/SKILL.md) |
 | 08发布包、09发布与沉淀 | [prepare-publication](.agents/skills/prepare-publication/SKILL.md) |
 | 上游视频能力 | [两份完整Skill与固定版本](vendor/README.md) |
