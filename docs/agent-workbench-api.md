@@ -71,6 +71,8 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 ## Codex 与其他执行器
 
+其他 Agent 的职责、执行器契约与接入步骤见 [其他 Agent 接入指南](agent-integration.md)。
+
 `codex-runner.mjs` 以参数数组启动 `codex -a never exec --json --sandbox workspace-write --output-schema … --output-last-message … -`，输入经stdin。当前只配置Codex；Claude Code尚未实现，UI不会将其列为可用。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
 
 进展只转发CLI的agent_message及通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Codex的最终JSON格式：

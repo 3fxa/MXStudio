@@ -16,7 +16,7 @@ const skillEntries = [
 const runtimeEntries = [
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
-  'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md',
+  'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
   'vendor/licenses/garden-skills-LICENSE',
   ...[
     'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
