@@ -1,10 +1,20 @@
-# AI Infra 视频工作台
+# MXStudio · AI Infra 视频工作台
 
 从B站课程提炼知识点，制作面向有编程基础的初学者的1–3分钟中文动效视频，并将制作经验用于下一期。
 
 [GitLink 仓库](https://www.gitlink.org.cn/p75298136/xixi-ai-infra) · [工作台参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
 
-**课程输入 → 选题 → 研究与计划 → 口播稿 → 视觉风格 → 视频制作 → 预览与修改 → 发布包 → 发布与沉淀**
+## 使用本机创作工作台
+
+从团队分发包解压后，在 `mxstudio` 文件夹中运行 `node scripts/install.mjs`。使用源码时，在仓库根目录运行：
+
+```sh
+node .agents/skills/mxstudio/scripts/install.mjs
+```
+
+在 Codex App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。工作台在浏览器中打开，使用当前成员自己的 Codex 登录。环境要求、首次试用示例和任务存放位置见[安装说明](.agents/skills/mxstudio/INSTALL.md)。
+
+课程输入 → 选题 → 研究与计划 → 口播稿 → 选择风格 → 生成与确认关键帧 → 视频制作 → 预览与修改 → 材料包。
 
 ## 团队日常入口
 
@@ -41,7 +51,7 @@
 ## 当前进度与说明
 
 - 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
-- 控制台已有可本机启动的九步网页演示，支持多平台/画幅选择、口播只读载入与Motion预览；[启动与验证](console/README.md)。AI生成、平台发布与统计接入仍待实现。
+- 本机工作台已接入 Codex 单阶段执行、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
 - 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
 - 设计文档保留为需求快照，分工与进度统一在RFC和对应Issue中维护。
 - 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。

@@ -1,0 +1,26 @@
+export const workflow = "codex-materials-v1";
+export const productionStages = [
+  "课程输入",
+  "选题",
+  "研究与计划",
+  "口播稿",
+  "选择风格",
+  "生成与确认关键帧",
+  "视频制作",
+  "预览与修改",
+  "材料包",
+];
+export const legacyStages = [
+  "课程输入",
+  "选题",
+  "研究与计划",
+  "口播稿",
+  "视觉风格",
+  "视频制作",
+  "预览与修改",
+  "发布包",
+  "发布与沉淀",
+];
+export function stagesFor(task) {
+  return !task || task.workflow === workflow ? productionStages : legacyStages;
+}

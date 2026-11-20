@@ -12,6 +12,6 @@
 
 ## npm依赖
 
-Playwright与Tone.js按 `package-lock.json` 安装到console自己的 `node_modules/`，不写入vendor目录。没有复制SGLang、HyperFrames或其他未接通管线的产物。
+Playwright、Tone.js 和用于打包 ZIP 的 [fflate](https://github.com/101arrowz/fflate) 按 `package-lock.json` 安装到控制台的 `node_modules/`。fflate 的 MIT 许可随 npm 包分发。
 
 现有网页原型的自有代码、代码动画与本次项目适配按项目MIT许可维护；这不替代上述第三方许可。

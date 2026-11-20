@@ -1,4 +1,0 @@
-interface:
-  display_name: "科普曦曦工作台"
-  short_description: "启动本机创作工作台，让 Codex 执行任务、回传成果并等待网页确认"
-  default_prompt: "使用 $xixi-workbench 启动科普曦曦工作台，让我在网页输入任务并逐步审核。"

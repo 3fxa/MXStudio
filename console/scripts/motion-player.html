@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'"
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body,
+    canvas {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      display: block;
+      background: #fff;
+    }
+  </style>
+  <canvas></canvas>
+  <script>
+    window.READY = false;
+    (async () => {
+      const film = await (await fetch("./scene.json")).json();
+      const canvas = document.querySelector("canvas");
+      canvas.width = film.width;
+      canvas.height = film.height;
+      const ctx = canvas.getContext("2d");
+      await Promise.all(
+        film.shots.flatMap((shot) =>
+          shot.layers.map(async (layer) => {
+            const img = new Image();
+            img.src =
+              "data:image/svg+xml;charset=utf-8," +
+              encodeURIComponent(layer.svg);
+            await img.decode();
+            layer.img = img;
+          }),
+        ),
+      );
+      window.DUR = film.shots.reduce((t, shot) => t + shot.seconds, 0);
+      window.render = (t) => {
+        let time = Math.max(0, Math.min(t, window.DUR)),
+          shot = film.shots.at(-1);
+        for (const next of film.shots) {
+          shot = next;
+          if (time < shot.seconds || shot === film.shots.at(-1)) break;
+          time -= shot.seconds;
+        }
+        const u = Math.min(1, time / shot.seconds),
+          ease = u * u * (3 - 2 * u);
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, film.width, film.height);
+        for (const layer of shot.layers) {
+          const [x, y, zoom, alpha] = layer.from.map(
+            (v, i) => v + (layer.to[i] - v) * ease,
+          );
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(x, y);
+          ctx.scale(zoom, zoom);
+          ctx.drawImage(layer.img, 0, 0, film.width, film.height);
+          ctx.restore();
+        }
+      };
+      window.render(0);
+      window.READY = true;
+    })().catch((error) => {
+      document.body.textContent = error.message;
+    });
+  </script>
+</html>

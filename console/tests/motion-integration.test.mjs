@@ -71,6 +71,9 @@ test("local workbench proxies the original editor and keeps export disabled unti
     return r.json();
   };
   assert.equal((await fetch(origin)).status, 200);
+  assert.match(await (await fetch(origin + "/index.html")).text(), /id="create-form"/);
+  assert.match(await (await fetch(origin + "/demo.html?example=complete")).text(), /src="live.js"/);
+  assert.match(await (await fetch(origin + "/index.html?example=complete")).text(), /src="live.js"/);
   const repository = await load("/api/repository");
   assert.equal(repository.schema_version, 1);
   assert.ok(Array.isArray(repository.narration));

@@ -134,8 +134,8 @@ small {
   display: grid;
   place-items: center;
   color: white;
-  font-size: 23px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   box-shadow: 0 4px 12px #7053e720;
 }
 .brand-name {
@@ -2138,3 +2138,8 @@ dialog .close-dialog {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
 }
+
+/* Keep the portrait style references intact in the existing selection cards. */
+.motion-style-card .style-art { aspect-ratio: 9 / 16; max-height: 360px; background: #f1f2f6; }
+.motion-style-card .style-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.style-reference-note { margin: 12px 0; color: var(--muted); font-size: 12px; }

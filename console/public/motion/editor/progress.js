@@ -9,6 +9,18 @@ export function setupProgress({ url, hasProject = false, revision = null, pause 
   if (endpoint.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(endpoint.hostname) || endpoint.pathname !== '/api/progress') throw new Error('制作进度地址无效');
   const parentOrigin = endpoint.origin;
   let stopped = false, timer, newest = null, state = null, stageSignature = '', pickerSignature = '', lastArtifact = null, navigating = false;
+  let preferredStyle = null, workbenchOrigin = '';
+  try {
+    const referrer = new URL(document.referrer);
+    if (referrer.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(referrer.hostname)) workbenchOrigin = referrer.origin;
+  } catch {}
+  window.addEventListener('message', event => {
+    if (hasProject || !workbenchOrigin || event.origin !== workbenchOrigin || event.source !== window.parent ||
+        event.data?.type !== 'mxstudio-preview-style' || !/^[a-f0-9]{64}$/.test(event.data.sha256 || '')) return;
+    preferredStyle = event.data.sha256;
+    const artifact = state?.artifacts?.find(item => item.id.startsWith(`style-${preferredStyle}.`));
+    if (artifact) { lastArtifact = artifact.id; showArtifact(artifact); }
+  });
   const auto = $('auto'), panel = $('progress-panel'), toggle = $('toggle-progress'), switchButton = $('switch');
   const finalRevision = !!revision?.final;
   auto.checked = !finalRevision && new URL(location.href).searchParams.get('follow') !== '0';
@@ -145,7 +157,8 @@ export function setupProgress({ url, hasProject = false, revision = null, pause 
     }
     picker.hidden = !shots.length;
     $('stage-label').hidden = !!shots.length;
-    const latest = artifacts.at(-1);
+    const selectedStyle = preferredStyle && artifacts.find(item => item.id.startsWith(`style-${preferredStyle}.`));
+    const latest = selectedStyle || artifacts.at(-1);
     if (!hasProject && latest && latest.id !== lastArtifact && !data.preview) { lastArtifact = latest.id; showArtifact(latest); }
     toggle.dataset.state = active?.status || 'pending';
     const updated = data.updatedAt ? new Date(data.updatedAt).toLocaleTimeString() : '';

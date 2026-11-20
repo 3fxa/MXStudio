@@ -6,7 +6,11 @@ import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { TaskStore } from '../scripts/agent-store.mjs';
+import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { courseUrl } from '../scripts/course-input.mjs';
+import { renderMedia } from '../scripts/motion-render.mjs';
+import { stageDraftVideo } from '../scripts/xiaohongshu.mjs';
+import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { CodexRunner, makePrompt } from '../scripts/codex-runner.mjs';
 
@@ -16,6 +20,11 @@ function temporary(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xixi-agent-test-'));
   t.after(() => fs.rmSync(root, { recursive:true, force:true })); return root;
 }
+
+test('course input preserves the selected public Bilibili part', () => {
+  assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
+  assert.equal(courseUrl('直接提供原文'),null);
+});
 
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {
   const store = new TaskStore(temporary(t));
@@ -52,22 +61,114 @@ test('choice required, attachment snapshots are immutable, unsafe paths are reje
   assert.equal(store.answer(task.task_id, { candidate_id:c.candidate_id, sha256:c.sha256, choice:'甲' }).task.decisions[0].choice, '甲');
 });
 
-test('all nine gates stay independent, and another task cannot consume their confirmations', t => {
+test('demo research feedback starts one real task with the reviewed example and comment', async t => {
+  const root = temporary(t);
+  const launches = [];
+  const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:() => ({
+    jobs:new Map(), availability:() => ({ id:'codex', available:true }),
+    launch(task) { launches.push(task); }, async stop() {}, async close() {},
+  }) });
+  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const url = `http://127.0.0.1:${server.address().port}/api/tasks/demo-feedback`;
+  const input = { topic:0, message:'加入缓存占用显存的具体例子', client_request_id:'c29c66bf-5fd7-4500-b4e8-162c33afcf01' };
+  const send = async (data, token='ui-test-token') => {
+    const response = await fetch(url,{ method:'POST', headers:{'X-Workbench-Token':token,'Content-Type':'application/json'}, body:JSON.stringify(data) });
+    return { status:response.status, body:await response.json() };
+  };
+  assert.equal((await send(input,'wrong')).status,401);
+  assert.equal((await send({...input,topic:1})).status,400);
+  const first = await send(input);
+  assert.equal(first.status,200);
+  assert.equal(first.body.task.status,'running');
+  assert.equal(first.body.task.stage,3);
+  assert.equal(first.body.task.provenance.kind,'demo-feedback');
+  assert.equal(first.body.task.decisions.length,2);
+  assert.equal(first.body.task.decisions[1].choice,'KV Cache：大模型如何记住上下文？');
+  assert.equal(first.body.task.feedback[0].message,input.message);
+  const example = first.body.task.candidates.find(c => c.candidate_id === first.body.task.feedback[0].candidate_id);
+  assert.match(example.summary,/示例研究计划/);
+  assert.match(example.content,/为什么接着生成一个 token/);
+  assert.match(example.content,/演示读取与追加缓存/);
+  assert.match(example.content,/注意力匹配和访存仍然存在/);
+  assert.match(example.content,/用空间换取一部分重复计算的减少/);
+  assert.equal(launches.length,1);
+  const repeated = await send(input);
+  assert.equal(repeated.body.task.task_id,first.body.task.task_id);
+  assert.equal(launches.length,1);
+  assert.equal((await send({...input,message:'另一条意见'})).status,409);
+  assert.equal(api.store.list().length,1);
+  const recover = { ...input, client_request_id:'dfec842b-8143-4311-a0dd-781c7952b254' };
+  const originalStart = api.store.start.bind(api.store);
+  api.store.start = (id, options) => {
+    if (id === recover.client_request_id && !options) throw Error('模拟启动中断');
+    return originalStart(id, options);
+  };
+  assert.equal((await send(recover)).status,400);
+  assert.equal(api.store.get(recover.client_request_id).status,'cancelled');
+  api.store.start = originalStart;
+  const resumed = await send(recover);
+  assert.equal(resumed.body.task.stage,3);
+  assert.equal(resumed.body.task.status,'running');
+  assert.equal(resumed.body.task.feedback.length,1);
+  assert.equal(launches.length,2);
+  await send(recover);
+  assert.equal(launches.length,2);
+});
+
+test('from course to a downloadable package, with independent style, frame and preview approvals', async t => {
   const store = new TaskStore(temporary(t));
-  const id = store.create({ request:'九步门控测试' }).task_id;
-  const other = store.create({ request:'隔离任务' }).task_id;
-  for (let stage = 1; stage <= 9; stage++) {
-    const run = store.start(id);
-    const task = store.result(id, run.run_id, candidate(`第${stage}步夹具`));
-    assert.equal(task.stage, stage); assert.equal(task.status, 'waiting');
-    const answer = { candidate_id:task.candidate.candidate_id, sha256:task.candidate.sha256 };
-    assert.throws(() => store.answer(other, answer), /过期/);
-    const result = store.answer(id, answer);
-    assert.equal(result.task.status, stage === 9 ? 'complete' : 'idle');
+  const task = store.create({request:'离线集成测试',formats:['portrait','landscape'],platforms:['xhs','bili']});
+  const id = task.task_id, workspace = store.workspace(id);
+  const refs = ['a','b','c'].map(tag => tag + '_t4.00.png');
+  for (const ref of refs) fs.copyFileSync(path.join(repositoryRoot,'console/public/motion/style-examples',ref),path.join(workspace,ref));
+  fs.writeFileSync(path.join(workspace,'narration.md'),'这是已确认的口播。');
+  for (const platform of task.platforms) fs.writeFileSync(path.join(workspace,'copy-'+platform+'.md'),'标题：缓存\n正文：复用数据。');
+  for (const format of task.formats) {
+    const [width,height] = format === 'portrait' ? [90,160] : [160,90];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="30" cy="40" r="12" fill="blue"/></svg>';
+    fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({width,height,fps:4,shots:[{name:'缓存',seconds:1,layers:[{svg,from:[0,0,1,1],to:[12,8,1,1]}]}]}));
   }
-  assert.equal(store.get(id).decisions.length, 9);
-  assert.throws(() => store.start(id), /状态不能启动/);
-  assert.equal(store.get(other).stage,1);
+  let approved;
+  for (let stage=1;stage<=9;stage++) {
+    const run=store.start(id), input=candidate('阶段 '+stage);
+    assert.equal(run.stage,stage);
+    if (stage===4) input.artifacts=['narration.md'];
+    if (stage===2 || stage===5) input.choices=['甲','乙','丙'];
+    let media;
+    if (stage===5 || stage===6) {
+      assert.throws(()=>store.result(id,run.run_id,input),/参考图|关键帧/);
+      if (stage===5) input.artifacts=refs;
+      else {
+        assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:refs}),/本片关键帧/);
+        input.artifacts=['first.svg','last.svg'];
+        for (const [index,name] of input.artifacts.entries()) {
+          fs.writeFileSync(path.join(workspace,name),'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="'+(20+index*30)+'" cy="40" r="12" fill="blue"/></svg>');
+        }
+        const runDir=path.join(store.directory(id),'runs',run.run_id);
+        fs.mkdirSync(runDir,{recursive:true});
+        fs.writeFileSync(path.join(runDir,'stills.json'),JSON.stringify(input.artifacts));
+        media=await renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}});
+      }
+    }
+    if (stage>=7) {
+      assert.throws(()=>store.result(id,run.run_id,input),/渲染校验/);
+      media=await renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}});
+    }
+    if (stage===9) {
+      input.artifacts=['narration.md','copy-xhs.md','copy-bili.md'];
+      assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
+    }
+    approved=store.result(id,run.run_id,input,media).candidate;
+    const next=store.answer(id,{candidate_id:approved.candidate_id,sha256:approved.sha256,choice:input.choices[0] || ''});
+    assert.equal(next.task.status,stage===9?'complete':'idle');
+  }
+  assert.equal(approved.artifacts[0].path,'MXStudio.zip');
+  const zip=fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256));
+  for(const name of ['video-portrait.mp4','video-landscape.mp4','cover.png','copy-xhs.md','copy-bili.md','narration.md']) assert.ok(zip.includes(Buffer.from(name)));
+  assert.throws(()=>store.start(id),/不能启动/);
 });
 
 test('API supports authenticated execution, SSE replay, feedback cancellation and role isolation', async t => {
@@ -78,7 +179,14 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
     async stop(id) { stops++; this.jobs.delete(id); }, async close() {},
   }) });
   assert.throws(() => createAgentApi({ root, repositoryRoot }), /已有/);
-  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
+  const server = http.createServer((req,res) => {
+    if (req.url === '/preview-test') {
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      res.end('<!doctype html><iframe id="preview"></iframe>');
+      return;
+    }
+    api.handle(req,res,new URL(req.url,'http://localhost'));
+  });
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -108,6 +216,120 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   const next = api.store.get(id);
   await call(base+'/feedback',{run_id:next.run_id,revision:next.revision,target_stage:1,message:'返修课程要求'});
   assert.equal(launches,3); assert.equal(stops,2);
+  assert.equal((await call(base+'/motion',{})).status,400);
+  // Style and keyframe review use an empty, task-specific native progress view.
+  // It must not present the example video as an output of this task.
+  let videoTask = api.store.get(id);
+  videoTask.stage = 5;
+  videoTask.formats = ['portrait', 'landscape'];
+  api.store.write(videoTask);
+  const styleMotion = await call(base+'/motion',{format:'portrait'});
+  assert.equal(styleMotion.status,200);
+  assert.match(styleMotion.url,/^http:\/\/127\.0\.0\.1:\d+\/progress$/);
+  let earlyProgress = await (await fetch(new URL('/api/progress',styleMotion.url))).json();
+  assert.equal(earlyProgress.preview,null);
+  assert.equal(earlyProgress.artifacts.length,0);
+  assert.equal((await call(base+'/motion',{format:'square'})).status,400);
+  assert.equal((await call(base+'/motion',{format:'portrait',view_stage:6})).status,400);
+  const otherFormat = await call(base+'/motion',{format:'landscape'});
+  assert.notEqual(otherFormat.url,styleMotion.url);
+
+  const images = ['a','b','c'].map((letter,index) => {
+    const name = `style-${index}.png`;
+    fs.copyFileSync(path.join(repositoryRoot,'console/public/motion/style-examples',letter+'_t4.00.png'),path.join(api.store.workspace(id),name));
+    return name;
+  });
+  const styleCandidate = api.store.result(id,videoTask.run_id,{
+    ...candidate('风格参考'),choices:['甲','乙','丙'],artifacts:images,
+  }).candidate;
+  async function awaitArtifacts(url, count, ready = () => true) {
+    for (let attempt=0; attempt<100; attempt++) {
+      const state = await (await fetch(new URL('/api/progress',url))).json();
+      if (state.artifacts.length === count && ready(state)) return state;
+      await new Promise(resolve => setTimeout(resolve,20));
+    }
+    throw Error('Motion 素材未同步');
+  }
+  earlyProgress = await awaitArtifacts(styleMotion.url,3);
+  assert.ok(earlyProgress.artifacts.every(item => item.stage === 'style' && item.type === 'image'));
+  assert.equal(earlyProgress.artifacts.at(-1).name,'风格 1 · 甲');
+  const firstImage = await fetch(new URL(earlyProgress.artifacts.at(-1).url,styleMotion.url));
+  assert.equal(digest(Buffer.from(await firstImage.arrayBuffer())),styleCandidate.artifacts[0].sha256);
+  const scriptUrl = new URL('/__showreel-editor/progress.js',styleMotion.url);
+  assert.equal((await fetch(scriptUrl,{headers:{Origin:'http://example.com'}})).status,403);
+  assert.equal((await fetch(scriptUrl,{method:'POST'})).status,405);
+  const browser = await launch(await loadChromium(path.join(repositoryRoot,'console')));
+  try {
+    const page = await browser.newPage();
+    await page.goto(origin+'/preview-test');
+    await page.locator('#preview').evaluate((element,url) => { element.src=url; },styleMotion.url);
+    const progressFrame = page.frameLocator('#preview');
+    const displayedImage = progressFrame.locator('#artifact-content img');
+    await displayedImage.waitFor({state:'attached'});
+    const selectedHash = styleCandidate.artifacts[1].sha256;
+    await page.locator('#preview').evaluate((element,sha256) => {
+      element.contentWindow.postMessage({type:'mxstudio-preview-style',sha256},new URL(element.src).origin);
+    },selectedHash);
+    await page.waitForTimeout(1200);
+    assert.match(await displayedImage.getAttribute('src'),new RegExp(selectedHash));
+    assert.equal(await progressFrame.locator('#artifact-view').getAttribute('hidden'),null);
+    assert.equal(api.store.get(id).status,'waiting');
+    assert.equal(api.store.get(id).decisions.some(decision=>decision.stage===5),false);
+  } finally { await browser.close(); }
+  videoTask = api.store.answer(id,{candidate_id:styleCandidate.candidate_id,sha256:styleCandidate.sha256,choice:'甲'}).task;
+  earlyProgress = await awaitArtifacts(styleMotion.url,3,state=>state.stages.find(stage=>stage.id==='style').status==='ready');
+  assert.equal(earlyProgress.artifacts.at(-1).name,'风格 1 · 甲');
+  videoTask = api.store.start(id);
+  const frameNames = ['frame-1.png','frame-2.png'];
+  frameNames.forEach((name,index) => {
+    const original=fs.readFileSync(path.join(api.store.workspace(id),images[index]));
+    fs.writeFileSync(path.join(api.store.workspace(id),name),Buffer.concat([original,Buffer.from(name)]));
+  });
+  const framesCandidate = api.store.result(id,videoTask.run_id,{
+    ...candidate('本片关键帧'),artifacts:frameNames,
+  }).candidate;
+  const frameMotion = await call(base+'/motion',{format:'portrait',view_stage:6});
+  assert.notEqual(frameMotion.url,styleMotion.url);
+  earlyProgress = await awaitArtifacts(frameMotion.url,2);
+  assert.deepEqual(earlyProgress.artifacts.map(item => item.name),frameNames.map((name,index) => `关键帧 ${index+1} · ${name}`));
+  assert.equal(styleMotion.url,(await call(base+'/motion',{format:'portrait',view_stage:5})).url);
+  assert.equal((await awaitArtifacts(styleMotion.url,3)).artifacts.at(-1).name,'风格 1 · 甲');
+
+  // A returned stage no longer displays a superseded, unconfirmed candidate.
+  api.store.feedback(id,{run_id:videoTask.run_id,revision:videoTask.revision,target_stage:5,message:'换一种风格'});
+  await awaitArtifacts(styleMotion.url,0);
+  await awaitArtifacts(frameMotion.url,0);
+  videoTask = api.store.start(id);
+  const revisedStyle = api.store.result(id,videoTask.run_id,{
+    ...candidate('新风格参考'),choices:['甲','乙','丙'],artifacts:images,
+  }).candidate;
+  earlyProgress = await awaitArtifacts(styleMotion.url,3,state=>state.stages.find(stage=>stage.id==='style').status==='waiting');
+  assert.equal(earlyProgress.artifacts.at(-1).name,'风格 1 · 甲');
+  videoTask = api.store.answer(id,{candidate_id:revisedStyle.candidate_id,sha256:revisedStyle.sha256,choice:'乙'}).task;
+  earlyProgress = await awaitArtifacts(styleMotion.url,3,state=>state.stages.find(stage=>stage.id==='style').status==='ready');
+  assert.equal(earlyProgress.artifacts.at(-1).name,'风格 2 · 乙');
+  assert.equal(earlyProgress.artifacts.length,3);
+  videoTask = api.store.get(id);
+  videoTask.stage = 6;
+  videoTask.candidate = framesCandidate;
+  api.store.write(videoTask);
+  assert.equal((await call(base+'/motion',{format:'portrait'})).url,frameMotion.url);
+
+  // The film's actual run receives its own progress source, retained for review.
+  videoTask.stage = 7;
+  videoTask.status = 'running';
+  api.store.write(videoTask);
+  const videoMotion = await call(base+'/motion',{format:'portrait'});
+  assert.notEqual(videoMotion.url,styleMotion.url);
+  earlyProgress = await (await fetch(new URL('/api/progress',videoMotion.url))).json();
+  assert.equal(earlyProgress.preview,null);
+  const videoRun = videoTask.run_id;
+  videoTask.stage = 8;
+  videoTask.decisions.push({stage:7,candidate_id:'approved-film'});
+  videoTask.candidates.push({candidate_id:'approved-film',preview_run:videoRun});
+  api.store.write(videoTask);
+  assert.equal((await call(base+'/motion',{format:'portrait'})).url,videoMotion.url);
+  const legacy = api.store.get(id); delete legacy.workflow; api.store.write(legacy);
   const motion = await call(base+'/motion',{});
   assert.match(motion.url,/^http:\/\/127.0.0.1:\d+\/progress$/);
   const progress = await (await fetch(new URL('/api/progress',motion.url))).json();
@@ -138,4 +360,47 @@ test('Codex process adapter handles JSONL, real output files, cancellation and m
   assert.equal(cancellable.jobs.size,0); assert.equal(store.get(cancelled.task_id).status,'cancelled');
   const prompt = makePrompt(task,repositoryRoot,store.workspace(task.task_id));
   assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/未经网页确认不导出/);
+});
+
+test('XHS draft handoff binds the human-reviewed video, draft text and browser receipt', async t => {
+  const store = new TaskStore(temporary(t));
+  assert.throws(() => store.create({ request:'草稿', platforms:['bili'], save_xhs_draft:true }), /选择小红书/);
+  assert.throws(()=>store.create({request:'新建草稿',save_xhs_draft:true}),/材料包/);
+  const legacy=store.create({request:'既有草稿'}); delete legacy.workflow; legacy.save_xhs_draft=true; store.write(legacy);
+  const id=legacy.task_id;
+  const workspace = store.workspace(id);
+  for (let stage = 1; stage < 8; stage++) {
+    const r = store.start(id);
+    const { candidate:c } = store.result(id, r.run_id, candidate());
+    store.answer(id, { candidate_id:c.candidate_id, sha256:c.sha256 });
+  }
+  const packRun = store.start(id);
+  assert.throws(() => store.result(id, packRun.run_id, candidate()), /xhs-draft/);
+  const video = Buffer.from('000000186674797069736f6d', 'hex');
+  fs.writeFileSync(path.join(workspace, 'video.mp4'), video);
+  const manifest = { schema_version:1, title:'测试草稿', content:'测试正文', video:'video.mp4' };
+  fs.writeFileSync(path.join(workspace, 'xhs-draft.json'), JSON.stringify(manifest));
+  const pack = store.result(id, packRun.run_id, { ...candidate(), artifacts:['xhs-draft.json','video.mp4'] }).candidate;
+  store.answer(id, { candidate_id:pack.candidate_id, sha256:pack.sha256 });
+  fs.writeFileSync(path.join(workspace, 'video.mp4'), 'changed');
+  const run = store.start(id);
+  const runDirectory = path.join(store.directory(id), 'runs', run.run_id);
+  fs.mkdirSync(runDirectory, { recursive:true });
+  stageDraftVideo(run, store, digest);
+  assert.deepEqual(fs.readFileSync(path.join(runDirectory,'approved-video.mp4')), video);
+  assert.match(makePrompt(run, repositoryRoot, workspace), /Browser Use（cua_repl）/);
+  assert.throws(() => store.result(id, run.run_id, candidate()), /回执/);
+  const receipt = { schema_version:1, title:manifest.title, account:'测试账号', saved_at:'2026-11-18T10:05:38+08:00',
+    package_sha256:pack.sha256, video_sha256:pack.xhs_draft.video_sha256, evidence:'draft.jpg' };
+  fs.writeFileSync(path.join(workspace,'draft.jpg'), Buffer.from([0xff,0xd8,0xff,0xe0]));
+  const submit = value => {
+    fs.writeFileSync(path.join(workspace,'xhs-draft-receipt.json'), JSON.stringify(value));
+    return store.result(id, run.run_id, { ...candidate(), artifacts:['draft.jpg','xhs-draft-receipt.json'] });
+  };
+  assert.throws(() => submit({ ...receipt, package_sha256:'old' }), /版本不符/);
+  assert.throws(() => submit({ ...receipt, evidence:'missing.jpg' }), /截图/);
+  const saved = submit(receipt);
+  assert.equal(saved.candidate.draft_receipt.title, manifest.title);
+  assert.equal(saved.status, 'waiting');
+  assert.equal(submit(receipt).candidate.candidate_id, saved.candidate.candidate_id);
 });

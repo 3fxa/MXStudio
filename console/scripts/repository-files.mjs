@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { validPathComponent } from "./runtime-paths.mjs";
 
 const roots = new Set(["narration", "episodes", "resources", "docs"]);
 const rootFiles = new Set(["README.md", "CONTRIBUTING.md", "LICENSE"]);
@@ -12,7 +13,7 @@ export function readRepositoryFile(repositoryRoot, relative) {
     (roots.has(parts[0]) && relative.endsWith(".md"));
   if (
     !allowed ||
-    parts.some((part) => !part || part.startsWith(".") || part.includes("\\"))
+    parts.some((part) => !validPathComponent(part) || part.startsWith(".") || part.includes("\\"))
   ) {
     throw new Error("File is outside the repository reading scope");
   }

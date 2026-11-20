@@ -4,9 +4,9 @@
 
 ## 启动与故障
 
-`scripts/start.mjs --check` 是只读检查；`--open` 启动服务并用系统浏览器打开含界面令牌的 URL。默认端口4173，冲突时换端口；同一数据目录禁止同时开两个服务。使用 Ctrl+C 停止服务和它管理的执行进程。
+`scripts/start.mjs --check` 是只读检查；`--open` 启动服务并用系统浏览器打开含界面令牌的 URL。默认端口为 4173。同一数据目录由一个服务独占。使用 Ctrl+C 停止服务和它管理的执行进程。
 
-`XIXI_CODEX_BIN` 可指向已安装的 Codex CLI 可执行文件。`XIXI_DATA_DIR` 可改任务存储目录，不要选公开目录。命令执行采用参数数组，不拼接用户输入。模型由本机 Codex 配置决定，服务不收集 API key，也不内置模型订阅。
+`XIXI_CODEX_BIN` 可指向已安装的 Codex CLI 可执行文件。`XIXI_DATA_DIR` 可改任务存储目录。安装版默认使用用户目录下的 .mxstudio/workbench，源码开发版默认使用 console/.runtime/agent。命令执行采用参数数组，不拼接用户输入。模型由本机 Codex 配置决定，服务不收集 API key，也不内置模型订阅。
 
 缺少 Codex、未登录、额度或网络不可用，会显示执行失败并保留任务；不会返回演示答案。原始错误仅保存在本机任务 `runs/<run_id>/stderr.log`，分享诊断前检查敏感信息。当前 Codex 使用 `workspace-write` 沙箱和 `never` 命令审批；需要额外权限的工具会失败，应由用户在正常 Codex 环境配置，不能静默放宽沙箱。
 
@@ -22,6 +22,6 @@
 
 ## Motion Showreel
 
-服务使用 vendor 中 createProgressServer 打开独立源的只读窗口。制作端在 workspace/motion 中调用原版 progress.mjs。源码写入不直接热重载；完成自查且 --publish 成功的版本才出现。最终版仍为只读，不能绕过工作台批准导出。候选记录最新 motion_revision；反馈需填写正在查看的具体版本，旧镜头不能自动当作当前版本。
+新任务第 7 步由 Codex 按 motion-format.md 编写镜头数据，服务在任务的 preview/ 下生成对应该轮次和画幅的原生 Motion Showreel 版本。第 8 步审看已确认工程，第 9 步从审片快照导出材料包。旧任务保留原路径。
 
 这是单用户本机工具，不是云端多租户服务。HTTP 令牌用于防止跨站写入与混用任务，不是对拥有同一本机账号、文件权限的恶意程序的隔离边界。

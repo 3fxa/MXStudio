@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>科普曦曦 · Agent 工作台</title>
+  <title>MXStudio · Agent 工作台</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="live.css">
 </head>
 <body class="live">
-  <header class="live-header"><a class="live-brand" href="/">✳ 科普曦曦 <span>创作工作台</span></a><div><span id="connection" class="muted">正在连接</span> <a href="index.html">查看演示</a></div></header>
+  <header class="live-header"><a class="live-brand" href="/">✳ MXStudio <span>创作工作台</span></a><div><span id="connection" class="muted">正在连接</span> <button id="demo-toggle" class="textbtn" type="button">查看演示</button></div></header>
   <main class="live-layout">
     <aside class="live-sidebar"><button id="new-task" class="button primary">＋ 新任务</button><label for="task-list">我的任务</label><select id="task-list" aria-label="切换任务"><option value="">选择任务</option></select><nav id="steps" aria-label="创作流程"></nav><small class="muted">本机工作区 · 每步由你确认</small></aside>
     <section class="live-main">
@@ -14,16 +14,22 @@
       <form id="create-form" class="live-card">
         <span class="live-eyebrow">开始一次创作</span><h1>这次，想讲清楚什么？</h1>
         <label for="request">任务与课程资料</label><textarea id="request" rows="7" maxlength="20000" required placeholder="输入制作任务、课程链接或粘贴原文…"></textarea>
+        <label class="muted" for="course-file">导入课程原文或字幕 <input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
         <fieldset><legend>发布平台</legend><label><input type="checkbox" name="platforms" value="xhs" checked>小红书</label><label><input type="checkbox" name="platforms" value="bili">B 站</label><label><input type="checkbox" name="platforms" value="douyin">抖音</label><label><input type="checkbox" name="platforms" value="channels">视频号</label></fieldset>
         <fieldset><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait" checked>竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
         <div class="live-actions"><span id="provider" class="muted">Codex · 检查本机环境</span><button class="button primary" type="submit">交给 Codex</button></div>
       </form>
       <section id="task-panel" hidden>
         <div class="live-title"><div><span id="task-meta" class="live-eyebrow"></span><h1 id="stage-title"></h1></div><div><button id="retry" class="button" hidden>重试当前步骤</button><button id="cancel" class="button">停止</button></div></div>
-        <section id="motion-panel" class="live-card" hidden><div class="live-actions"><h2>制作预览</h2><span class="muted">完成一个镜头，即可查看</span></div><iframe id="motion-frame" title="Motion Showreel 制作进度" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe><p id="motion-error" class="muted"></p></section>
-        <section id="candidate-panel" class="live-card" hidden><div class="live-actions"><h2 id="candidate-summary"></h2><small id="candidate-version" class="muted"></small></div><pre id="candidate-content"></pre><div id="artifacts"></div><form id="approve-form"><fieldset id="choices"></fieldset><input id="decision-note" maxlength="10000" placeholder="确认备注（选填）" aria-label="确认备注"><div class="live-actions"><span class="muted">确认当前版本后继续</span><button class="button primary">确认并继续</button></div></form></section>
-        <section class="live-card"><h2>执行动态</h2><div id="activity" role="log" aria-live="polite"></div></section>
-        <form id="feedback-form" class="live-card"><div class="live-actions"><h2>提出修改</h2><select id="target-stage" aria-label="返修到哪一步"></select></div><textarea id="feedback" rows="3" required maxlength="10000" placeholder="哪里需要调整？发送后，Codex 会停止当前执行并按意见返修。"></textarea><div class="live-feedback-meta"><input id="shot" maxlength="128" placeholder="镜头 ID（选填）" aria-label="镜头 ID"><input id="time" type="number" min="0" step="0.01" placeholder="时间点 / 秒" aria-label="时间点秒"><input id="motion-revision" maxlength="128" placeholder="视频版本（选填）" aria-label="视频版本"></div><div class="live-actions"><small class="muted">返修步骤之后的确认将失效</small><button class="button">发送修改</button></div></form>
+        <div id="video-workspace" hidden><nav id="video-steps" aria-label="视频制作进度"></nav>
+        <section id="motion-panel" class="live-card"><div class="live-actions"><h2>Motion Showreel</h2><label>画幅 <select id="motion-format"></select></label></div><iframe id="motion-frame" title="Motion Showreel 制作进度" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe><p id="motion-error" class="muted"></p></section>
+        <div id="video-side"></div>
+        </div>
+        <div id="candidate-home"><section id="candidate-panel" class="live-card" hidden><div class="live-actions"><h2 id="candidate-summary"></h2><small id="candidate-version" class="muted"></small></div><pre id="candidate-content"></pre><div id="draft-preview" hidden><h3>即将保存的小红书草稿</h3><pre id="draft-preview-text"></pre></div><div id="keyframes" class="keyframe-grid"></div><div id="artifacts"></div><form id="approve-form"><fieldset id="choices"></fieldset><input id="decision-note" maxlength="10000" placeholder="确认备注（选填）" aria-label="确认备注"><div class="live-actions"><span class="muted">确认当前版本后继续</span><button class="button primary">确认并继续</button></div></form></section></div>
+        <form id="demo-feedback-form" class="live-card" hidden><h2>修改研究计划</h2><p class="muted">发送后，Codex 会基于这个 KV Cache 示例创建任务并修改计划。</p><div id="demo-feedback-history"></div><label for="demo-feedback">修改意见</label><textarea id="demo-feedback" rows="3" maxlength="10000" required placeholder="告诉 Codex 你想怎么调整…"></textarea><div class="live-actions"><span></span><button class="button primary" type="submit">发送修改</button></div></form>
+        <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
+        <section id="activity-panel" class="live-card"><h2>执行动态</h2><div id="activity" role="log" aria-live="polite"></div></section>
+        <div id="feedback-home"><form id="feedback-form" class="live-card"><div class="live-actions"><h2>提出修改</h2><select id="target-stage" aria-label="返修到哪一步"></select></div><textarea id="feedback" rows="3" required maxlength="10000" placeholder="哪里需要调整？发送后，Codex 会停止当前执行并按意见返修。"></textarea><div class="live-feedback-meta"><input id="shot" maxlength="128" placeholder="镜头 ID（选填）" aria-label="镜头 ID"><input id="time" type="number" min="0" step="0.01" placeholder="时间点 / 秒" aria-label="时间点秒"><input id="motion-revision" maxlength="128" placeholder="视频版本（选填）" aria-label="视频版本"></div><div class="live-actions"><small class="muted">返修步骤之后的确认将失效</small><button class="button">发送修改</button></div></form></div>
       </section>
     </section>
   </main>

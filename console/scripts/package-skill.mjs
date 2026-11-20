@@ -3,19 +3,69 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const source = path.join(root, '.agents/skills/mxstudio');
 const output = process.argv[2] && path.resolve(process.argv[2]);
-if (!output) throw Error('用法：node console/scripts/package-skill.mjs <不存在的输出目录>/xixi-workbench');
-if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录，避免覆盖已安装版本。');
-const source = path.join(repositoryRoot, '.agents/skills/xixi-workbench');
-if (output.startsWith(source + path.sep)) throw Error('不能打包到 Skill 源目录内部');
-fs.mkdirSync(path.dirname(output), { recursive:true });
-fs.cpSync(source, output, { recursive:true, filter: item => !fs.lstatSync(item).isSymbolicLink() });
-const runtime = path.join(output, 'runtime');
-// Explicit allowlist: never ship node_modules, qa, .runtime, tasks or credentials.
-for (const relative of ['LICENSE','README.md','CONTRIBUTING.md','console/public','console/scripts','console/tests','console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md','vendor','docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md']) {
-  const target = path.join(runtime, relative);
-  fs.mkdirSync(path.dirname(target), { recursive:true });
-  fs.cpSync(path.join(repositoryRoot, relative), target, { recursive:true, filter: item => !fs.lstatSync(item).isSymbolicLink() && !['node_modules','.runtime','.cache','.git'].includes(path.basename(item)) });
+if (!output || process.argv.length !== 3) throw Error('用法：node console/scripts/package-skill.mjs <不存在的输出目录>/mxstudio');
+if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录。');
+
+const skillEntries = [
+  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
+  'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
+];
+const runtimeEntries = [
+  'LICENSE','README.md','CONTRIBUTING.md',
+  'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
+  'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md',
+  'vendor/licenses/garden-skills-LICENSE',
+  ...[
+    'agent-api.mjs','agent-store.mjs','check.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
+    'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
+    'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
+  ].map(name=>'console/scripts/'+name),
+  ...[
+    'agent-workbench.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
+    'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','workflow.test.mjs',
+  ].map(name=>'console/tests/'+name),
+  ...[
+    'app.js','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
+    ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),
+    ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
+    ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),
+  ].map(name=>'console/public/'+name),
+];
+const copiedDirectories = [source, ...runtimeEntries.map(name=>path.join(root,name))];
+if (copiedDirectories.some(dir=>output.startsWith(dir+path.sep))) throw Error('输出目录不能位于要复制的资源内。');
+fs.mkdirSync(path.dirname(output), {recursive:true});
+const staging = fs.mkdtempSync(path.join(path.dirname(output),'.mxstudio-build-'));
+function copy(base, name, destination) {
+  const from = path.join(base,name);
+  const to = path.join(destination,name);
+  fs.mkdirSync(path.dirname(to),{recursive:true});
+  if (!fs.lstatSync(from).isFile() || !fs.realpathSync(from).startsWith(fs.realpathSync(base)+path.sep)) throw Error('仅能打包普通文件：'+name);
+  fs.copyFileSync(from,to);
 }
-console.log(`已打包：${output}\n检查：node ${path.join(output,'scripts/start.mjs')} --check\n启动：node ${path.join(output,'scripts/start.mjs')} --open`);
+try {
+  for (const name of skillEntries) copy(source,name,staging);
+  const runtime = path.join(staging,'runtime');
+  for (const name of runtimeEntries) copy(root,name,runtime);
+  // Copy the fixed upstream snapshot, including its intentional dotfiles, not local render caches.
+  const lock = JSON.parse(fs.readFileSync(path.join(root,'vendor/sources.lock.json'),'utf8'));
+  lock.sources = lock.sources.filter(component=>component.id==='motion-showreel');
+  if (lock.sources.length !== 1) throw Error('缺少固定版本的 Motion Showreel');
+  fs.writeFileSync(path.join(runtime,'vendor/sources.lock.json'),JSON.stringify(lock,null,2)+'\n');
+  for (const component of lock.sources) {
+    for (const file of component.files) {
+      const name = path.join(component.local_directory,file.path);
+      const to = path.join(runtime,name);
+      const from = path.join(root,name);
+      if (!fs.realpathSync(from).startsWith(path.join(root,'vendor/skills')+path.sep)) throw Error('上游资源路径无效：'+name);
+      fs.mkdirSync(path.dirname(to),{recursive:true});
+      fs.copyFileSync(from,to);
+    }
+  }
+  fs.renameSync(staging,output);
+} finally {
+  fs.rmSync(staging,{recursive:true,force:true});
+}
+console.log(`已打包：${output}\n安装：node "${path.join(output,'scripts/install.mjs')}"`);
