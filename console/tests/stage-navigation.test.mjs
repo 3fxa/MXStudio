@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+
+const consoleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const publicRoot = path.join(consoleRoot, 'public');
+const taskId = '25b3902c-bad7-4001-b1db-4173432cb243';
+const candidate = (stage, content, choices = []) => ({
+  candidate_id:`candidate-${stage}`, stage, revision:stage, summary:`阶段 ${stage}`,
+  content, choices, artifacts:[], sha256:'a'.repeat(64),
+});
+
+test('previous stages can be browsed without approving or losing the current stage', async t => {
+  const candidates = [candidate(1,'课程输入内容'),candidate(2,'选题结果',['选题一','选题二']),candidate(3,'当前研究计划')];
+  const task = {
+    task_id:taskId, workflow:'codex-materials-v1', request:'导航回归', status:'waiting',
+    stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
+    decisions:[{stage:1,candidate_id:'candidate-1'},{stage:2,candidate_id:'candidate-2',choice:'选题二'}],
+    candidates, candidate:candidates[2], events:[],
+  };
+  const requests = [];
+  const server = http.createServer((req,res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const request = {method:req.method,path:url.pathname};
+    requests.push(request);
+    if (url.pathname === `/api/tasks/${taskId}/feedback` && req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        request.body = JSON.parse(body);
+        res.setHeader('Content-Type','application/json');
+        res.end(JSON.stringify({task}));
+      });
+      return;
+    }
+    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{available:true,version:'fixture'}]}));
+    if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
+    if (url.pathname === `/api/tasks/${taskId}`) return res.end(JSON.stringify({task}));
+    if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
+    if (url.pathname === `/api/tasks/${taskId}/events`) {
+      res.writeHead(200, {'Content-Type':'text/event-stream'});
+      res.write(': connected\n\n');
+      return;
+    }
+    const relative = url.pathname === '/' ? 'live.html' : url.pathname.slice(1);
+    const file = path.resolve(publicRoot,relative);
+    if (!file.startsWith(publicRoot+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404); res.end(); return;
+    }
+    const mime = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css'};
+    res.writeHead(200, {'Content-Type':mime[path.extname(file)] || 'application/octet-stream'});
+    fs.createReadStream(file).pipe(res);
+  });
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const browser = await launch(await loadChromium(consoleRoot));
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
+  const title = page.locator('#stage-title');
+  await title.getByText('研究与计划').waitFor();
+  await page.getByRole('button',{name:'✓ 课程输入'}).click();
+  assert.equal(await title.textContent(),'课程输入');
+  assert.equal(await page.locator('#candidate-content').textContent(),'课程输入内容');
+  await page.getByRole('button',{name:'✓ 选题'}).click();
+  assert.equal(await title.textContent(),'选题');
+  assert.equal(await page.locator('#candidate-content').textContent(),'选题结果');
+  assert.equal(await page.getByText('编辑草稿 / 与 Codex 对话').isVisible(),false);
+  assert.equal(await page.getByText('执行动态').isVisible(),false);
+  assert.equal(await page.locator('#choices').getByText('选题二 · 已选择').isVisible(),true);
+  assert.equal(await page.locator('#choices input[value="选题二"]').isChecked(),true);
+  assert.equal(await page.locator('#choices input[value="选题一"]').isDisabled(),true);
+  assert.equal(await page.locator('#approve-form button').isVisible(),false);
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  assert.equal(await title.textContent(),'研究与计划');
+  assert.equal(await page.locator('#candidate-content').textContent(),'当前研究计划');
+  assert.equal(await page.locator('#approve-form').isVisible(),true);
+  assert.equal(requests.some(request=>request.method === 'POST'),false);
+  await page.getByRole('button',{name:'✓ 选题'}).click();
+  await page.locator('#feedback').fill('选题请更面向新手');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback') && response.request().method() === 'POST'),
+    page.locator('#feedback-form button[type="submit"], #feedback-form button:not([type])').click(),
+  ]);
+  const sent = requests.find(request=>request.path.endsWith('/feedback') && request.method === 'POST');
+  assert.equal(sent.body.message,'选题请更面向新手');
+  assert.equal(sent.body.target_stage,2);
+  assert.equal(sent.body.revision,3);
+  await page.getByRole('button',{name:'查看演示'}).click();
+  await page.getByRole('button',{name:'✓ 研究与计划'}).click();
+  assert.equal(await page.locator('#demo-feedback-form').isVisible(),true);
+  await page.getByRole('button',{name:'✓ 视频制作'}).click();
+  assert.equal(await page.locator('#motion-frame').isVisible(),true);
+  assert.equal(await page.locator('#video-steps button').count(),4);
+  await page.getByRole('button',{name:'返回工作台'}).click();
+  await title.getByText('研究与计划').waitFor();
+  assert.equal(await title.textContent(),'研究与计划');
+  assert.equal(await page.locator('#feedback-form').isVisible(),true);
+});

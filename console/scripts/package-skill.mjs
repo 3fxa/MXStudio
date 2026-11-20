@@ -25,7 +25,7 @@ const runtimeEntries = [
   ].map(name=>'console/scripts/'+name),
   ...[
     'agent-workbench.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
-    'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','workflow.test.mjs',
+    'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
     'app.js','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',

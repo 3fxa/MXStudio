@@ -13,11 +13,9 @@
 2. 在 Codex App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。Codex 会启动本机工作台，随后在浏览器中打开。若列表还未更新，重启 Codex App。也可在已安装的 Skill 目录运行 `node scripts/start.mjs --open`。
 3. 在浏览器中点「新任务」，粘贴课程原文，选择平台和画幅。点「交给 Codex」后，逐步审阅候选内容。下载材料包即可完成本次制作。
 
-4. 在真实任务中，可用「文字工作台」编辑草稿，在「与 Codex 对话」中连续提出问题或要求修改；回复会逐步显示。草稿自动保存，支持撤销上次修改。草稿是候选内容的独立副本，不会自动确认流程；如需在流程中返修，点击「用于提出修改」，检查意见后再发送。
+4. 查看每步的结果，在「提出修改」中提交意见，或确认当前结果后继续。
 
-工作台通过仅监听本机的服务连接 Codex App Server，使用此电脑上已登录的 Codex，不需要在网页填写 API Key。遇到聊天连接失败，可运行 `codex --version` 和 `codex login status` 检查 CLI 与登录；如未登录，运行 `codex login` 后重试。Windows 原生命令使用 `codex.cmd`。
-
-默认安装目录是 `~/.agents/skills/mxstudio`。从项目源码安装时，在仓库根目录运行 `node .agents/skills/mxstudio/scripts/install.mjs`。
+工作台仅监听本机，使用此电脑上已登录的 Codex，不需要在网页填写 API Key。
 
 ## Windows 版 Codex App
 
