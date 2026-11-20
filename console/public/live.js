@@ -373,7 +373,7 @@ function render() {
   const visible = historical ? task.candidates.find(c=>c.candidate_id===historical.candidate_id) : task.candidate || (task.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
   const canApprove = !historical && task.status === 'waiting';
   $('#candidate-empty').hidden = !!visible || inVideo;
-  const latestProgress = task.events.filter(event => event.type === 'progress').at(-1)?.message;
+  const latestProgress = task.events.filter(event => event.type === 'progress' && event.run_id === task.run_id).at(-1)?.message;
   $('#candidate-empty').textContent = task.status === 'running' ? ['Codex 正在处理当前步骤…', latestProgress].filter(Boolean).join('\n\n') : task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
   if (feedbackViews.get(task.task_id) !== stage) {
