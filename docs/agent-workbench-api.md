@@ -1,51 +1,59 @@
 # 本机 Agent 工作台接口
 
-已实现：任务输入 → Codex CLI 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。原网页演示保留在 `/index.html`；本机服务默认 `/` 为真实任务页。没有生成答案的演示适配器。
+本地分支已实现：任务输入 → Codex CLI 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。用户可在研究计划示例中发送修改意见，工作台会创建独立的真实任务，并让 Codex 从研究与计划步骤处理。其他示例用于浏览。
 
 ## 启动或安装 Skill
 
-在仓库根目录：
+团队成员按[安装说明](../.agents/skills/mxstudio/INSTALL.md)安装 MXStudio，在 Codex App 的本地对话中调用 `$mxstudio`。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
+
+维护者可在仓库根目录将完整 Skill 打包到新目录，再将输出的 `mxstudio` 文件夹整体压缩为 ZIP 分发。
 
 ```sh
-node .agents/skills/xixi-workbench/scripts/start.mjs --check
-node .agents/skills/xixi-workbench/scripts/start.mjs --open
+node console/scripts/package-skill.mjs dist/mxstudio
 ```
 
-需要 Node.js ≥22、已安装并登录的 Codex CLI。默认读取本机 Codex 的模型配置及登录，不需要在网页填写密钥。`--port 4175` 可改端口。启动器前台运行，Ctrl+C 停止服务及其管理的执行。网页使用启动链接片段中的临时令牌；重启后请使用新链接，原任务仍保留。
+在原生 Windows 的 PowerShell 中可对发行包做九步回归。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
 
-启动器支持 `--permissions workspace|full-access`，默认 workspace；亦可用 `XIXI_CODEX_PERMISSIONS` 配置，命令行优先。macOS/Windows 初始化差异与命令见 [启动权限](../console/README.md#macos-与-windows-启动权限)。后台参数和 `--check` 共用 `console/scripts/codex-launch.mjs`；运行时模式保存在每轮 `runs/<run_id>/execution.json`。任务请求不能改变服务权限。
-
-可分发的 Skill 包必须包含运行时，不能只复制 SKILL.md：
-
-```sh
-node console/scripts/package-skill.mjs /tmp/xixi-skill-package/xixi-workbench
-node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
+```powershell
+npm.cmd --prefix console ci
+node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 ```
 
-将完整 `xixi-workbench` 目录放入使用者的 Codex skills 目录（例如 `~/.codex/skills/`），重新加载 Skill 后调用 `$xixi-workbench`。也可直接运行包内 `scripts/start.mjs --open`。需要视频预览依赖时，在包内 `runtime/console/` 执行 `npm ci`；浏览器、ffmpeg与TTS另按固定版本 Motion Showreel 的说明配置。打包包含启动器、运行时、AGENTS.md、制作流程和五个阶段 Skill 及其 references；只复制白名单源码，不带个人登录、任务、node_modules 或运行缓存。
+该验收使用固定的 Codex 回复，实际执行安装、预览、视频编码和材料包下载。桌面端验收时，在 Windows 原生 Agent 环境的新对话中调用 `$mxstudio`，再使用安装说明中的示例原文完成一次真实任务。
 
 ## 协议
 
-所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌仅存在服务内存和浏览器sessionStorage，URL片段读入后清除。接口不启用跨域访问。
+所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌仅存在服务内存和当前端口的浏览器 localStorage，URL片段读入后清除。接口不启用跨域访问。
 
 | 方法与路径 | 功能 |
 | --- | --- |
 | GET /api/agent/session | 本机 Codex CLI 可用性/版本；不代表登录或额度验证成功 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: codex` |
+| POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
+| GET /api/tasks/{task_id}/chat | 获取对话历史、文字草稿、草稿版本与运行状态 |
+| POST /api/tasks/{task_id}/chat | 按草稿版本发送 `{message, version}`，以 SSE 返回 `delta`、`done` 或 `error` 事件 |
+| POST /api/tasks/{task_id}/workspace | 以 `{content, version}` 保存独立文字草稿 |
+| POST /api/tasks/{task_id}/workspace/undo | 以 `{version}` 撤销上一次草稿修改 |
 | POST /api/tasks/{task_id}/start | 启动/重试当前阶段；请求体 `{}` |
 | GET /api/tasks/{task_id}/events?after=N | SSE，递增event_id；也接受Last-Event-ID |
 | POST /api/tasks/{task_id}/approve | 确认当前候选并开始下一阶段 |
 | POST /api/tasks/{task_id}/feedback | 停止当前执行，保存意见，返修指定阶段 |
 | POST /api/tasks/{task_id}/cancel | 停止任务；`{}` |
-| POST /api/tasks/{task_id}/motion | 打开本任务原生Motion只读进度窗；返回独立本机URL |
+| POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看对应的风格或关键帧候选 |
 | GET /api/tasks/{task_id}/motion-state | 读取原生制作进度、镜头、版本 |
 | GET /api/tasks/{task_id}/artifacts/{candidate_id}/{sha256} | 下载候选附件快照，不能执行HTML/JS |
 | POST /api/tasks/{task_id}/runs/{run_id}/events | Agent专用进展接口 |
 | POST /api/tasks/{task_id}/runs/{run_id}/result | Agent专用候选/阻塞结果接口 |
 
-`platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。当前不调用平台账号或发布接口。
+`platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
+
+界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Codex 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+
+本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Codex App Server thread，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
+
+视频阶段由本机 runner 接收 Codex 结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
 
 确认请求：
 
@@ -63,9 +71,9 @@ node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 
 ## Codex 与其他执行器
 
-`codex-runner.mjs` 以参数数组启动 `codex -a never exec --sandbox <模式> --json --output-schema … --output-last-message … -`，输入经stdin。workspace 对应 workspace-write，full-access 对应 danger-full-access；不自动降级或放宽，不通过shell拼接命令。Windows 优先寻找 codex.exe，npm 的 codex.cmd 则解析到同目录包内 bin/codex.js，由 Node 启动；可用 XIXI_CODEX_BIN 显式指定 exe 或 JS 入口。当前只配置Codex；Claude Code尚未实现。每阶段独立进程，提示中带当前任务、已确认候选、选项、反馈、仓库根目录与本阶段 Skill 的完整路径，并要求读取 AGENTS.md 和 workflow.md。01–02、03–04、05–06、07、08–09 分别路由至课程、口播、视频、审查、发布 Skill；07 返修另读视频 Skill。它不接管当前桌面聊天。
+其他 Agent 的职责、执行器契约与接入步骤见 [其他 Agent 接入指南](agent-integration.md)。
 
-`GET /api/agent/session` 的 provider 增加 `execution`：platform、system、permissions、sandbox、approval、label、hint。页面据此显示实际执行模式；审批 never 表示后台不等待命令权限弹窗，内容阶段仍须网页确认。完整权限是当前OS账号的权限，不是管理员提权。
+`codex-runner.mjs` 以参数数组启动 `codex -a never exec --json --sandbox workspace-write --output-schema … --output-last-message … -`，输入经stdin。当前只配置Codex；Claude Code尚未实现，UI不会将其列为可用。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
 
 进展只转发CLI的agent_message及通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Codex的最终JSON格式：
 
@@ -81,13 +89,13 @@ node /tmp/xixi-skill-package/xixi-workbench/scripts/start.mjs --check
 
 ## 实时预览与状态
 
-步骤5–7由Agent读取固定版本Motion Showreel并在任务 workspace/motion 制作。原生progress.mjs发布经过自查的镜头和阶段副本，界面自动展示。空工程显示真实待制作状态，不复制原型示例冒充生成结果。进度窗口使用独立本机源，不能读取工作台令牌。此接入保持只读，不开放MP4导出；需要后续单独接入导出审批和成片验收。
+第 6 步展示所选风格的关键帧，第 7 步开始逐镜生成可播放预览。进度窗口使用独立本机源。第 8 步的确认绑定各画幅的最终预览版本，第 9 步由本机制作者从这些版本导出视频和封面。
 
 候选记录生成时最新motion_revision，工作台可传视频版本反馈。当前候选哈希覆盖文本及附件快照，不作为整个Motion工程不可变签名；视频文件正式验收须另外按交付版本核验。
 
-每个任务复用同一 workspace，每轮执行使用新的 run_id；正式文件由交付负责人从确认候选归档。任务和事件在同一JSON中原子替换保存，一份数据目录只允许一个服务。重启后running标记interrupted，不自动重放可能产生副作用的执行；等用户重试。取消终止管理的进程组，30分钟超时停止。仍须检查已写出的文件和任何外部结果；不会声称撤销已经发生的副作用。
+任务和事件在同一JSON中原子替换保存，一份数据目录只允许一个服务。重启后running标记interrupted，不自动重放可能产生副作用的执行；等用户重试。取消终止管理的进程组，30分钟超时停止。仍须检查已写出的文件和任何外部结果；不会声称撤销已经发生的副作用。
 
-工作台确认是本机事实记录，尚未同步到GitLink Issue，不等于团队正式批准。数据复盘、平台发布、跨机器共享、Claude适配、自动导出仍未实现。
+工作台确认是本机事实记录，尚未同步到GitLink Issue，不等于团队正式批准。数据复盘、平台发布、跨机器共享、Claude 适配仍未实现。
 
 ## 验证
 

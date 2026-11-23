@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src data: 'self'; connect-src 'self'"
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body,
+    canvas {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      display: block;
+      background: #fff;
+    }
+  </style>
+  <canvas></canvas>
+  <script>
+    window.READY = false;
+    (async () => {
+      const film = await (await fetch("./scene.json")).json();
+      const canvas = document.querySelector("canvas");
+      canvas.width = film.width;
+      canvas.height = film.height;
+      const ctx = canvas.getContext("2d");
+      let actor;
+      if (film.shots.some((shot) => shot.character)) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "./xixi-motion/actor.js";
+          script.onload = resolve;
+          script.onerror = () => reject(Error("无法加载曦曦角色素材"));
+          document.head.append(script);
+        });
+        actor = await window.createActor();
+      }
+      await Promise.all(
+        film.shots.flatMap((shot) =>
+          shot.layers.map(async (layer) => {
+            const img = new Image();
+            img.src =
+              "data:image/svg+xml;charset=utf-8," +
+              encodeURIComponent(layer.svg);
+            await img.decode();
+            layer.img = img;
+          }),
+        ),
+      );
+      window.DUR = film.shots.reduce((t, shot) => t + shot.seconds, 0);
+      window.render = (t) => {
+        let time = Math.max(0, Math.min(t, window.DUR)),
+          shot = film.shots.at(-1);
+        for (const next of film.shots) {
+          shot = next;
+          if (time < shot.seconds || shot === film.shots.at(-1)) break;
+          time -= shot.seconds;
+        }
+        const u = Math.min(1, time / shot.seconds),
+          ease = u * u * (3 - 2 * u);
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, film.width, film.height);
+        for (const layer of shot.layers) {
+          const [x, y, zoom, alpha] = layer.from.map(
+            (v, i) => v + (layer.to[i] - v) * ease,
+          );
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(x, y);
+          ctx.scale(zoom, zoom);
+          ctx.drawImage(layer.img, 0, 0, film.width, film.height);
+          ctx.restore();
+        }
+        if (shot.character) {
+          const { variant, position: [x, y], height } = shot.character;
+          const scale = film.height * height / 245;
+          ctx.save();
+          ctx.translate(x * film.width, y * film.height);
+          ctx.scale(scale, scale);
+          // Map the original six-second action around its teaching position.
+          ctx.translate(-225, -420);
+          actor.draw(ctx, variant, Math.min(6, u * 6));
+          ctx.restore();
+        }
+        const caption = shot.captions?.find(([start, end]) => start <= time && time < end);
+        if (caption) {
+          const fontSize = Math.max(10, Math.round(Math.min(film.width, film.height) * 0.04));
+          ctx.font = fontSize + 'px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = Math.max(2, fontSize * 0.16);
+          ctx.strokeStyle = "white";
+          ctx.fillStyle = "black";
+          const x = film.width / 2, y = film.height * 0.94, maxWidth = film.width * 0.9;
+          ctx.strokeText(caption[2], x, y, maxWidth);
+          ctx.fillText(caption[2], x, y, maxWidth);
+        }
+      };
+      window.render(0);
+      window.READY = true;
+    })().catch((error) => {
+      document.body.textContent = error.message;
+    });
+  </script>
+</html>

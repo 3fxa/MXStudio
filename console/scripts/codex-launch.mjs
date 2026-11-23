@@ -30,7 +30,12 @@ export function codexCommand({ platform = process.platform, env = process.env } 
       ? { command: process.execPath, prefix: [file] }
       : { command: file, prefix: [] };
   };
-  if (env.XIXI_CODEX_BIN) return fromFile(env.XIXI_CODEX_BIN);
+  if (env.XIXI_CODEX_BIN) {
+    const override = env.XIXI_CODEX_BIN;
+    return fromFile(/[\\/]/.test(override) || /\.[cm]?js$/i.test(override) ? path.resolve(override) : override);
+  }
+  const bundled = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+  if (platform === 'darwin' && fs.existsSync(bundled)) return { command: bundled, prefix: [] };
   if (platform !== 'win32') return { command: 'codex', prefix: [] };
   const searchPath = Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] || '';
   const directories = searchPath.split(path.delimiter).filter(Boolean).map(value => value.replace(/^"|"$/g, ''));

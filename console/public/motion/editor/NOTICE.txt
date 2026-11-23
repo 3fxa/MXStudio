@@ -5,7 +5,8 @@ vendor/skills/motion-showreel/assets/editor/ at the version pinned in vendor/sou
 Its MIT license is provided at vendor/licenses/garden-skills-LICENSE.
 
 Integration changes: relative asset URLs, browser/local transport adapter,
-workbench time-position events, and a display name.
+workbench time-position events, a display name, and local style-frame selection
+from the surrounding MXStudio task view.
 
 Online: deterministic scene preview and browser-local session storage; MP4 export
 is disabled. No narration or audio tracks are included in this example project.

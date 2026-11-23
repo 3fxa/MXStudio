@@ -208,7 +208,7 @@ const initial = () => ({
   rendered: false,
   renderProgress: 0,
   title: topics[0].title,
-  body: "大模型为什么能接着你的话继续说？\n用一段动画，看看 KV Cache 如何保留历史 token 的 Key 和 Value，以及显存与计算之间的取舍。\n\n#科普曦曦 #AIInfra #大模型推理 #KVCache",
+  body: "大模型为什么能接着你的话继续说？\n用一段动画，看看 KV Cache 如何保留历史 token 的 Key 和 Value，以及显存与计算之间的取舍。\n\n#MXStudio #AIInfra #大模型推理 #KVCache",
   platform: "xhs",
   range: "30",
   connectedBili: false,
@@ -217,15 +217,20 @@ const initial = () => ({
   publishedUrl: "",
   updatedAt: null,
 });
+const completeExample = typeof location !== "undefined" && new URLSearchParams(location.search).get("example") === "complete";
+const storageKey = completeExample ? "xixi-console-completed-example-v1" : "xixi-console-v1";
+function completedExample() {
+  return { ...initial(), view: 9, active: 9, completed: [1, 2, 3, 4, 5, 6, 7, 8, 9], rendered: true, renderProgress: 100, published: true, publishedUrl: "", connectedBili: false };
+}
 let state,
   legacyOutput = false;
 try {
-  const saved = fromRecord(JSON.parse(localStorage.getItem("xixi-console-v1")));
+  const saved = fromRecord(JSON.parse(localStorage.getItem(storageKey)));
   legacyOutput =
     saved?.schemaVersion === 1 && !Array.isArray(saved.outputFormats);
-  state = saved?.schemaVersion === 1 ? { ...initial(), ...saved } : initial();
+  state = saved?.schemaVersion === 1 ? { ...(completeExample ? completedExample() : initial()), ...saved } : (completeExample ? completedExample() : initial());
 } catch {
-  state = initial();
+  state = completeExample ? completedExample() : initial();
 }
 state.publishPlatforms = platformDefs
   .filter(
@@ -258,7 +263,7 @@ const persist = () => {
   state.updatedAt = new Date().toISOString();
   try {
     localStorage.setItem(
-      "xixi-console-v1",
+      storageKey,
       JSON.stringify(toRecord({ ...state, schemaVersion: 1 })),
     );
   } catch {
@@ -338,7 +343,7 @@ function humanState(n) {
   return "待开始";
 }
 function shell(content) {
-  return `<header class="topbar"><a class="brand" href="#" data-action="brand"><span class="brandmark">曦</span><span class="brand-name">科普曦曦<span class="brand-sub">AI Infra 创作空间</span></span></a><nav class="globalnav" aria-label="工作空间"><button class="navtab ${state.tab === "work" ? "active" : ""}" data-action="work" aria-current="${state.tab === "work" ? "page" : "false"}">${icon("grid")}内容工作台</button><button class="navtab ${state.tab === "analytics" ? "active" : ""}" data-action="analytics" aria-current="${state.tab === "analytics" ? "page" : "false"}">${icon("chart")}数据复盘</button></nav><div class="topright"><span class="prototype-tag" title="模拟生成与发布；进度保存在当前浏览器">演示模式</span><button class="textbtn" data-action="new">新建任务</button><span class="avatar" aria-label="曦曦的工作空间">曦</span></div></header>${content}`;
+  return `<header class="topbar"><a class="brand" href="#" data-action="brand"><span class="brandmark">MX</span><span class="brand-name">MXStudio<span class="brand-sub">AI Infra 创作空间</span></span></a><nav class="globalnav" aria-label="工作空间"><button class="navtab ${state.tab === "work" ? "active" : ""}" data-action="work" aria-current="${state.tab === "work" ? "page" : "false"}">${icon("grid")}内容工作台</button><button class="navtab ${state.tab === "analytics" ? "active" : ""}" data-action="analytics" aria-current="${state.tab === "analytics" ? "page" : "false"}">${icon("chart")}数据复盘</button></nav><div class="topright"><span class="prototype-tag" title="模拟生成与发布；进度保存在当前浏览器">${completeExample ? "完整流程示例" : "演示模式"}</span><button class="textbtn" data-action="new">新建任务</button><span class="avatar" aria-label="MXStudio 工作空间">MX</span></div></header>${content}`;
 }
 function flow() {
   return `<aside class="flow" aria-label="九步创作流程"><div class="flow-project"><div><div class="project-label">本期创作</div><h2 class="project-title">${esc(state.customTopic ? "自定义 AI Infra 选题" : topics[state.topic].short)}</h2><div class="project-meta"><span>EP. 001</span><span>技术科普 · 1–3 分钟</span></div></div><select class="mobile-select" id="mobile-step" aria-label="选择流程步骤">${steps.map((s, i) => `<option value="${i + 1}" ${state.view === i + 1 ? "selected" : ""}>${String(i + 1).padStart(2, "0")} ${s[0]}${state.completed.includes(i + 1) ? " ✓" : ""}</option>`).join("")}</select></div><div class="project-progress"><i style="width:${(state.completed.length / 9) * 100}%"></i></div><ol class="step-list">${steps
@@ -352,7 +357,8 @@ function flow() {
     )}</ol><div class="flow-caption">已完成 ${state.completed.length} / 9</div></aside>`;
 }
 function heading(kicker, name, desc, tag = "") {
-  return `<div class="pageheading"><h1>${kicker}</h1>${tag ? pill(tag, "orange") : ""}</div>`;
+  const done = state.tab === "work" && state.completed.includes(state.view);
+  return `<div class="pageheading"><h1>${kicker}</h1>${done ? pill("已完成 · 演示", "green") : tag ? pill(tag, "orange") : ""}</div>`;
 }
 function banner(text, type = "review") {
   const brief = text.includes("自定义方向")
@@ -384,7 +390,7 @@ function render() {
       ? analytics()
       : `<div class="work-layout">${flow()}<main class="workspace" id="main"><div class="breadcrumb"><span>工作空间 / 内容工作台 / ${steps[state.view - 1][0]}</span><div class="row"><button class="textbtn" data-action="repository">项目资料</button><button class="textbtn" data-action="help">帮助</button></div></div>${state.customTopic && state.view > 2 ? banner("自定义方向已保存。本轮保留 KV Cache 示例内容演示后续流程，尚未调用 AI 生成该选题。", "info") : ""}${[null, course, topic, research, script, styles, production, review, pack, publish][state.view]()}${footer()}</main></div>`,
   );
-  document.title = `科普曦曦 · ${state.tab === "analytics" ? "数据复盘" : steps[state.view - 1][0]}`;
+  document.title = `MXStudio · ${state.tab === "analytics" ? "数据复盘" : steps[state.view - 1][0]}`;
 }
 function course() {
   return `${heading("课程输入", "从一堂课，开始一条好内容", "输入 B 站课程链接。AI 将整理字幕、提取技术概念，再为你推荐适合讲解的选题。")}${banner("这是可体验的模拟解析流程，也可以直接使用示例课程。", "info")}<div class="columns"><div class="stack"><section class="panel"><div class="panel-title"><h2>导入课程</h2>${pill("B 站课程", "neutral")}</div><label class="field" for="course-url">课程链接</label><div class="inline-input" style="margin-top:9px"><input class="input" id="course-url" type="url" placeholder="粘贴 https://www.bilibili.com/video/…" value="${state.courseParsed ? "" : esc(state.course)}">${button(parseTimer ? '<span class="spinner"></span> 正在解析' : "解析课程", "parse", true, parseTimer ? "disabled" : "")}</div><div id="course-error" class="error" role="alert"></div><div class="row between" style="margin-top:17px"><button class="textbtn purple" data-action="sample">使用示例课程</button></div>${state.courseParsed ? `<div class="course-card"><div class="course-icon">${icon("play")}</div><div><span class="pill green">✓  已解析</span><h3 style="margin:9px 0 5px">${esc(state.courseName)}</h3><p class="small muted">45 分钟 · 3 个主题</p></div></div>` : ""}${parseTimer ? '<div class="generation-line busy"><span class="spinner"></span>正在解析课程…</div>' : ""}</section>${state.courseParsed ? `<section class="panel"><div class="panel-title"><h2>课程内容摘要</h2>${pill("模拟转写", "neutral")}</div><div class="transcript"><p><span class="time">08:24</span>自回归生成中，每个新 token 都会关注前面的上下文。</p><p><span class="time">12:36</span>KV Cache 保存历史 token 的 Key 和 Value，减少重复计算。</p><p><span class="time">19:08</span>缓存会随序列增长，占用显存。长上下文与并发请求让内存管理更重要。</p></div><div class="row wrap" style="margin-top:16px">${pill("KV Cache")}${pill("Prefill / Decode")}${pill("连续批处理")}</div></section>` : ""}</div><aside class="aside"><section class="panel"><h3>创作设置</h3><dl class="settings"><dt>主题范围</dt><dd>AI Infra · 大模型推理</dd><dt>内容形式</dt><dd>机制动画 + 中文口播</dd><dt>发布平台</dt><dd>${esc(platformNames())}</dd><dt>视频画幅</dt><dd>${esc(formatNames())}</dd></dl></section></aside></div>${actionBar(state.courseParsed ? "示例课程资料已就绪" : "等待导入课程", "课程确认后，AI 会提出候选选题。", "生成选题", "course-next")}`;
@@ -475,20 +481,23 @@ function script() {
 const styleDefs = [
   {
     id: "technical",
-    name: "深空技术",
-    desc: "深蓝画布、紫色缓存块、精确的信号流。",
+    name: "工程蓝图",
+    image: "a",
+    desc: "图纸线条，清晰理性。",
     tags: "适合架构与计算机制",
   },
   {
     id: "paper",
-    name: "白板讲解",
-    desc: "浅色底、蓝色标注，像一场清楚的技术讲解。",
+    name: "扁平插画",
+    image: "b",
+    desc: "记忆柜与柔和色块。",
     tags: "适合建立概念与教学",
   },
   {
     id: "editorial",
-    name: "暖色图解",
-    desc: "暖纸色与橙色信号，把抽象结构变得亲切。",
+    name: "撞色知识海报",
+    image: "c",
+    desc: "剪纸卡片与鲜明撞色。",
     tags: "适合轻量技术科普",
   },
 ];
@@ -502,7 +511,7 @@ function diagram(style = "technical", frame = 2, mini = false) {
   });
 }
 function styles() {
-  return `${heading("视觉风格", "", "", "等待你选择")}${outputSwitcher()}<div class="motion-style-grid">${styleDefs.map((s) => `<button class="motion-style-card ${state.style === s.id ? "selected" : ""}" data-style="${s.id}" aria-pressed="${state.style === s.id}"><div class="style-art">${diagram(s.id, 2, true)}</div><div class="row between"><h3>${s.name}</h3>${state.style === s.id ? pill("已选择") : ""}</div></button>`).join("")}</div>${motionWorkspace(5)}${actionBar(`已选择：${styleDefs.find((s) => s.id === state.style).name}`, "", "开始制作", "style-next", 4)}`;
+  return `${heading("视觉风格", "", "", "等待你选择")}${outputSwitcher()}<div class="motion-style-grid">${styleDefs.map((s) => `<button class="motion-style-card ${state.style === s.id ? "selected" : ""}" data-style="${s.id}" aria-pressed="${state.style === s.id}"><div class="style-art"><img src="motion/style-examples/${s.image}_t4.00.png" alt="${s.name}风格参考图"></div><div class="row between"><h3>${s.name}</h3>${state.style === s.id ? pill("已选择") : ""}</div></button>`).join("")}</div><p class="style-reference-note">上方为风格参考图；下方保留原视频工程，尚未按参考图重新制作。</p>${motionWorkspace(5)}${actionBar(`已选择：${styleDefs.find((s) => s.id === state.style).name}`, "", "开始制作", "style-next", 4)}`;
 }
 function studio() {
   return `<section class="studio"><div class="studio-top"><span>Motion Showreel · v${String(state.revision).padStart(2, "0")}</span><span>分镜预演 ${pill(currentFormat().ratio, "neutral")}</span></div><div class="video-stage" id="video-stage">${diagram(state.style, currentFrame)}<div class="video-caption" id="caption">${captions[currentFrame]}</div></div><div class="playbar"><button class="playbutton" data-action="play" aria-label="${playing ? "暂停" : "播放"}分镜预演">${playing ? "Ⅱ" : "▶"}</button><span class="mono" id="play-time">${formatTime(playSeconds)} / 01:12</span><input id="play-range" type="range" min="0" max="71" value="${playSeconds}" aria-label="预演播放进度"><span class="mono">1.0×</span></div></section>`;
@@ -970,7 +979,7 @@ const actions = {
     invalidate(3);
     state.script = sampleScript();
     state.narrationSource = null;
-    state.body = `${title()}\n\n用机制动画，讲清一个 AI Infra 技术问题。\n\n#科普曦曦 #AIInfra #大模型推理`;
+    state.body = `${title()}\n\n用机制动画，讲清一个 AI Infra 技术问题。\n\n#MXStudio #AIInfra #大模型推理`;
     complete(2);
     toast("计划已生成");
   },
@@ -1125,15 +1134,15 @@ const actions = {
     $("#dialog").close();
     resetTask(true, 1);
   },
-  "download-script": () => download("科普曦曦-口播稿.txt", state.script),
+  "download-script": () => download("MXStudio-口播稿.txt", state.script),
   "download-cover": () =>
     download(
-      `科普曦曦-封面-${currentFormat().ratio.replace(":", "x")}.svg`,
+      `MXStudio-封面-${currentFormat().ratio.replace(":", "x")}.svg`,
       diagram(state.style, 2),
       "image/svg+xml;charset=utf-8",
     ),
   "download-story": () =>
-    jsonDownload("科普曦曦-分镜说明.json", {
+    jsonDownload("MXStudio-分镜说明.json", {
       prototype: true,
       version: state.revision,
       style: state.style,
@@ -1146,7 +1155,7 @@ const actions = {
     }),
   "download-srt": () =>
     download(
-      "科普曦曦-分镜字幕样例.srt",
+      "MXStudio-分镜字幕样例.srt",
       captions
         .map(
           (c, i) =>
@@ -1155,7 +1164,7 @@ const actions = {
         .join("\n"),
     ),
   "download-package": () =>
-    jsonDownload("科普曦曦-发布包.json", {
+    jsonDownload("MXStudio-发布包.json", {
       prototype: true,
       video: "示例预览，未生成 MP4",
       ...outputSpec(),
@@ -1167,11 +1176,11 @@ const actions = {
     }),
   "download-brief": () =>
     download(
-      "科普曦曦-内容Brief.txt",
-      `科普曦曦 · AI Infra 科普\n选题：${title()}\n来源：${state.courseName}\n发布平台：${platformNames()}\n视频画幅：${formatNames()}\n风格：${state.style}\n本期范围：标准因果自注意力下的 KV Cache，技术示例待审核。\n\n口播稿\n${state.script}\n\n发布标题\n${state.title}\n\n发布正文\n${state.body}`,
+      "MXStudio-内容Brief.txt",
+      `MXStudio · AI Infra 科普\n选题：${title()}\n来源：${state.courseName}\n发布平台：${platformNames()}\n视频画幅：${formatNames()}\n风格：${state.style}\n本期范围：标准因果自注意力下的 KV Cache，技术示例待审核。\n\n口播稿\n${state.script}\n\n发布标题\n${state.title}\n\n发布正文\n${state.body}`,
     ),
   "download-style": () =>
-    jsonDownload("科普曦曦-风格设定.json", {
+    jsonDownload("MXStudio-风格设定.json", {
       prototype: true,
       style: styleDefs.find((s) => s.id === state.style),
       ...outputSpec(),
@@ -1184,7 +1193,7 @@ const actions = {
       }[state.style],
     }),
   "download-task": () =>
-    jsonDownload("科普曦曦-任务记录.json", {
+    jsonDownload("MXStudio-任务记录.json", {
       ...state,
       prototype: true,
       exportedAt: new Date().toISOString(),
@@ -1463,7 +1472,7 @@ function alternativeDiagram(t, frame) {
       ).join("") +
       `<text x="145" y="310" fill="${t.sub}" font-size="11">${frame >= 3 ? "空位释放 → 新请求进入" : "各请求长度不同 → 完成时间不同"}</text>`;
   }
-  return `<svg viewBox="0 0 680 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${frameNames[frame]}示意图"><rect width="680" height="360" fill="${t.bg}"/><g font-family="sans-serif"><text x="30" y="34" fill="${t.sub}" font-size="10">科普曦曦 / AI Infra</text><text x="30" y="76" fill="${t.ink}" font-size="24" font-weight="600">${frameNames[frame]}</text>${body}<text x="30" y="337" fill="${t.sub}" font-size="10">${prefill ? "Prefill / Decode" : "Continuous batching"}</text><text x="650" y="337" text-anchor="end" fill="${t.sub}" font-size="10">0${frame + 1} / 06</text></g></svg>`;
+  return `<svg viewBox="0 0 680 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${frameNames[frame]}示意图"><rect width="680" height="360" fill="${t.bg}"/><g font-family="sans-serif"><text x="30" y="34" fill="${t.sub}" font-size="10">MXStudio / AI Infra</text><text x="30" y="76" fill="${t.ink}" font-size="24" font-weight="600">${frameNames[frame]}</text>${body}<text x="30" y="337" fill="${t.sub}" font-size="10">${prefill ? "Prefill / Decode" : "Continuous batching"}</text><text x="650" y="337" text-anchor="end" fill="${t.sub}" font-size="10">0${frame + 1} / 06</text></g></svg>`;
 }
 window.addEventListener("pagehide", () => {
   stopPlayback();

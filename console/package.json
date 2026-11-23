@@ -14,5 +14,8 @@
   "version": "0.1.0",
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
   }
 }

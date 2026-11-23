@@ -6,11 +6,13 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
 import { createAgentApi } from "./agent-api.mjs";
+import { validPathComponent, workbenchPaths } from "./runtime-paths.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
-const agents = createAgentApi({ root: process.env.XIXI_DATA_DIR || path.join(root, '.runtime/agent'), repositoryRoot });
+const paths = workbenchPaths(root);
+const agents = createAgentApi({ root: paths.data, repositoryRoot });
 await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
 const { formats } = globalThis.XixiMotion;
 const runtimes = new Map(),
@@ -18,6 +20,7 @@ const runtimes = new Map(),
 const mime = {
   ".html": "text/html;charset=utf-8",
   ".js": "text/javascript;charset=utf-8",
+  ".mjs": "text/javascript;charset=utf-8",
   ".css": "text/css;charset=utf-8",
   ".json": "application/json;charset=utf-8",
   ".png": "image/png",
@@ -63,8 +66,7 @@ async function runtime(
           pathToFileURL(path.join(skill, "scripts/editor.mjs")).href
         );
         const dir = path.join(
-          root,
-          ".runtime",
+          paths.previews,
           `${task}-${revision}-${topic}-${style}-${aspect}`,
         );
         fs.mkdirSync(dir, { recursive: true });
@@ -205,11 +207,13 @@ const server = http.createServer(async (req, res) => {
     if (!["GET", "HEAD"].includes(req.method))
       return json(res, 405, { error: "Unsupported method" });
     const rel = decodeURIComponent(
-        url.pathname === "/" ? "/live.html" : url.pathname,
+        ["/", "/index.html", "/demo.html"].includes(url.pathname) ? "/live.html" : url.pathname,
       ),
       file = path.resolve(dist, "." + rel),
       base = fs.realpathSync(dist);
     if (
+      rel.includes("\\") ||
+      !rel.slice(1).split("/").every(validPathComponent) ||
       !file.startsWith(dist + path.sep) ||
       !fs.existsSync(file) ||
       !fs.statSync(file).isFile() ||
@@ -237,7 +241,7 @@ server.listen(port, "127.0.0.1", () => {
   agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`执行环境：${agents.runner.settings.system} · ${agents.runner.settings.label}\n${agents.runner.settings.hint}`);
   console.log(
-    `科普曦曦工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Codex 执行；每步等待工作台确认。`,
+    `MXStudio 工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Codex 执行；每步等待工作台确认。`,
   );
 });
 async function close() {

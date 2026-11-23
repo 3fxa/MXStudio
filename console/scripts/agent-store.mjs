@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { approvedDraft } from './xiaohongshu.mjs';
 
-export const stages = ['课程输入', '选题', '研究与计划', '口播稿', '视觉风格', '视频制作', '预览与修改', '发布包', '发布与沉淀'];
+import { workflow } from '../public/production-workflow.mjs';
+import { createMaterials, validateStage } from './materials.mjs';
+import { validPathComponent } from './runtime-paths.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -13,7 +16,7 @@ export function textField(value, limit = 20000) {
   return value.trim();
 }
 export function safeFile(root, relative) {
-  requireThat(typeof relative === 'string' && relative.length < 1024 && !relative.includes('\\') && !path.isAbsolute(relative) && relative.split('/').every(p => p && p !== '.' && p !== '..'), '非法文件路径');
+  requireThat(typeof relative === 'string' && relative.length < 1024 && !relative.includes('\\') && !path.isAbsolute(relative) && relative.split('/').every(validPathComponent), '非法文件路径');
   let current = root;
   for (const part of relative.split('/')) {
     current = path.join(current, part);
@@ -21,6 +24,34 @@ export function safeFile(root, relative) {
   }
   requireThat(fs.statSync(current).isFile(), '不是文件');
   return current;
+}
+
+function readDraft(files) {
+  const manifest = files.find(file => file.path === 'xhs-draft.json');
+  requireThat(manifest, '请提交 xhs-draft.json 和对应视频');
+  requireThat(manifest.bytes.length <= 16000, '小红书发布清单过大');
+  const draft = JSON.parse(manifest.bytes.toString('utf8'));
+  requireThat(draft?.schema_version === 1 && typeof draft.title === 'string' && draft.title.trim() && [...draft.title].length <= 20, '小红书标题需为 1–20 字');
+  requireThat(typeof draft.content === 'string' && draft.content.trim() && [...draft.content].length <= 1000, '小红书正文需为 1–1000 字');
+  const file = files.find(item => item.path === draft.video);
+  requireThat(file && /\.mp4$/i.test(file.path) && file.bytes.length > 8 && file.bytes.toString('ascii', 4, 8) === 'ftyp', '小红书清单需引用本候选的 MP4 视频附件');
+  return { title: draft.title.trim(), content: draft.content.trim(), video: file.path, video_sha256: file.sha256 };
+}
+
+function readReceipt(task, files) {
+  const pkg = approvedDraft(task);
+  const file = files.find(item => item.path === 'xhs-draft-receipt.json');
+  requireThat(pkg && file && file.bytes.length <= 16000, '缺少草稿箱回执或已确认的发布包');
+  const r = JSON.parse(file.bytes.toString('utf8'));
+  requireThat(r?.schema_version === 1 && r.package_sha256 === pkg.sha256 &&
+    r.video_sha256 === pkg.xhs_draft.video_sha256 && r.title === pkg.xhs_draft.title, '草稿回执与已确认的内容版本不符');
+  const account = textField(r.account, 200);
+  requireThat(typeof r.saved_at === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(r.saved_at) && Number.isFinite(Date.parse(r.saved_at)), '需要平台显示的保存时间');
+  const proof = files.find(item => item.path === r.evidence);
+  const png = proof?.bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
+  const jpg = proof?.bytes.subarray(0, 3).toString('hex') === 'ffd8ff';
+  requireThat(proof && /\.(jpe?g|png)$/i.test(proof.path) && (png || jpg), '需要草稿箱实测截图');
+  return { title: r.title, account, saved_at: r.saved_at, package_sha256: pkg.sha256, video_sha256: r.video_sha256, evidence: proof.path };
 }
 
 // One atomic file contains both state and its ordered event journal.
@@ -70,20 +101,26 @@ export class TaskStore extends EventEmitter {
     this.emit(id, event);
     return task;
   }
-  create(input) {
+  create(input, { taskId = randomUUID(), provenance = null } = {}) {
     const request = textField(input.request);
     const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
     requireThat(Array.isArray(formats) && formats.length && formats.length <= 3 && formats.every(p => ['portrait', 'landscape', 'square'].includes(p)), '请选择画幅');
     requireThat(input.provider === undefined || input.provider === 'codex', '尚未安装该 Agent 适配器');
-    const task = { schema_version: 1, task_id: randomUUID(), request, platforms: [...new Set(platforms)], formats: [...new Set(formats)], provider: 'codex', stage: 1, revision: 0, run_id: null, status: 'idle', candidate: null, candidates: [], decisions: [], feedback: [], events: [], error: null };
+    requireThat(input.save_xhs_draft === undefined || typeof input.save_xhs_draft === 'boolean', '草稿设置无效');
+    requireThat(!input.save_xhs_draft || platforms.includes('xhs'), '保存小红书草稿需要选择小红书');
+    requireThat(!input.save_xhs_draft, '新任务以材料包为终点');
+    requireThat(/^[a-f0-9-]{36}$/.test(taskId), '任务编号无效');
+    requireThat(!fs.existsSync(this.directory(taskId)), '任务编号已存在', 409);
+    const task = { schema_version: 1, workflow, save_xhs_draft: false, task_id: taskId, request, platforms: [...new Set(platforms)], formats: [...new Set(formats)], provider: 'codex', stage: 1, revision: 0, run_id: null, status: 'idle', candidate: null, candidates: [], decisions: [], feedback: [], events: [], error: null };
+    if (provenance) task.provenance = provenance;
     fs.mkdirSync(path.join(this.workspace(task.task_id), 'motion'), { recursive: true, mode: 0o700 });
     this.event(task, 'created');
     this.write(task);
     return task;
   }
-  start(id) {
-    return this.change(id, 'started', task => {
+  start(id, { example = false } = {}) {
+    return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
       task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
     });
@@ -99,7 +136,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input) {
+  result(id, runId, input, media) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -112,23 +149,52 @@ export class TaskStore extends EventEmitter {
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);
     let totalBytes = 0;
-    const files = artifacts.map(relative => {
-      const file = safeFile(this.workspace(id), relative);
+    const descriptors = artifacts.map(relative => ({path:relative,file:safeFile(this.workspace(id),relative)}));
+    if (media) descriptors.push(...media.outputs);
+    const files = descriptors.map(({path:relative,file}) => {
       requireThat(fs.statSync(file).size <= 64 * 1024 * 1024, '单个附件不能超过64MB');
       totalBytes += fs.statSync(file).size;
       requireThat(totalBytes <= 256 * 1024 * 1024, '附件总量不能超过256MB');
       const bytes = fs.readFileSync(file), sha256 = digest(bytes);
       return { path: relative, sha256, bytes };
     });
+    const draft = task.stage === 8 && task.save_xhs_draft ? readDraft(files) : null;
+    const receipt = task.stage === 9 && task.save_xhs_draft ? readReceipt(task, files) : null;
+    const motionPath = 'motion/.showreel-progress/status.json';
+    const workspace = this.workspace(id);
+    let motion;
+    if (task.workflow === workflow) {
+      if (task.stage >= 7) requireThat(media, '需要本机制作器完成渲染校验');
+      if (task.stage === 7 || task.stage === 8) {
+        for (const format of task.formats) {
+          const root = path.join(this.directory(id),'preview',media.previewRun,format);
+          const status = JSON.parse(fs.readFileSync(safeFile(root,'.showreel-progress/status.json'),'utf8'));
+          requireThat(status.preview?.id === media.revisions[format] && /^\d+-[a-f0-9]{8}$/.test(status.preview.id), '预览版本无效');
+          safeFile(root,'.showreel-progress/revisions/'+status.preview.id+'/project/index.html');
+          if (format === task.formats[0]) motion = status.preview;
+        }
+      }
+      validateStage(task, choices, files, motion);
+      if (task.stage === 9) {
+        const scriptDecision = task.decisions.find(d => d.stage === 4);
+        const script = task.candidates.find(c => c.candidate_id === scriptDecision?.candidate_id)?.artifacts.find(f => f.path === 'narration.md');
+        const supplied = files.find(f => f.path === 'narration.md');
+        requireThat(script && supplied?.sha256 === script.sha256, '材料包缺少已确认版本的 narration.md');
+        const bundle = createMaterials(task, files);
+        files.unshift({...bundle, sha256:digest(bundle.bytes)});
+      }
+    }
+    if (task.workflow !== workflow && fs.existsSync(path.join(workspace,motionPath))) motion = JSON.parse(fs.readFileSync(safeFile(workspace,motionPath),'utf8')).preview;
     fs.mkdirSync(snapshot, { recursive: true });
     for (const file of files) fs.writeFileSync(path.join(snapshot, file.sha256), file.bytes);
-    const motionFile = path.join(this.workspace(id), 'motion/.showreel-progress/status.json');
-    const motion = fs.existsSync(motionFile) ? JSON.parse(fs.readFileSync(motionFile, 'utf8')).preview : null;
     const candidate = { candidate_id: candidateId, run_id: runId, stage: task.stage, revision: task.revision, summary, content, choices, artifacts: files.map(({ bytes, ...file }) => file), motion_revision: motion?.id || null, submission_hash: submissionHash };
+    if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
+    if (draft) candidate.xhs_draft = draft;
+    if (receipt) candidate.draft_receipt = receipt;
     candidate.sha256 = digest(JSON.stringify(candidate));
     return this.change(id, 'candidate', current => {
       current.candidate = candidate; current.candidates.push(candidate); current.status = 'waiting';
-    }, { candidate_id: candidateId });
+    }, { candidate_id: candidateId, ...(receipt && { message: '小红书草稿已保存，等待手动发布。' }) });
   }
   answer(id, input) {
     const task = this.get(id);

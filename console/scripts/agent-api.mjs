@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { TaskStore, requireThat, safeFile } from './agent-store.mjs';
+import { TaskStore, digest, requireThat, safeFile, textField } from './agent-store.mjs';
+import { workflow, productionStages } from '../public/production-workflow.mjs';
+import { demoPlan } from '../public/demo-data.mjs';
 import { CodexRunner } from './codex-runner.mjs';
+import { ChatService } from './codex-chat.mjs';
 
 function matches(value, expected) {
   return typeof value === 'string' && typeof expected === 'string' && value.length === expected.length && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
@@ -32,22 +35,169 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
   }
   fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
   const store = new TaskStore(path.join(root, 'tasks'));
+  const chat = new ChatService(store);
   const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot });
-  const motion = new Map(), locks = new Set(), streams = new Set();
+  const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
   const start = id => {
     const task = store.start(id);
     try { runner.launch(task); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
-  const openMotion = id => {
-    if (!motion.has(id)) motion.set(id, (async () => {
-      const { createProgressServer } = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
+  // Convert the user-visible example into a real task only when the user sends feedback.
+  // The first three candidates are explicitly marked as example content.
+  function startDemoFeedback(input) {
+    requireThat(input.topic === 0, '研究计划示例目前使用 KV Cache 选题');
+    requireThat(typeof input.client_request_id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.client_request_id), '请求编号无效');
+    const message = textField(input.message, 10000);
+    const id = input.client_request_id.toLowerCase();
+    const fingerprint = digest(JSON.stringify({ topic: 0, message }));
+    const topic = 'KV Cache：大模型如何记住上下文？';
+    const choices = [topic, 'Prefill 和 Decode：为什么等第一个字最久？', '连续批处理：GPU 如何减少等待？'];
+    const course = '示例课程：大模型推理与 KV Cache。\n\n从课程中提炼缓存、推理阶段和调度三个方向。';
+    const plan = demoPlan;
+    let task;
+    if (fs.existsSync(path.join(store.root, id, 'task.json'))) {
+      task = store.get(id);
+      requireThat(task.provenance?.kind === 'demo-feedback' && task.provenance.fingerprint === fingerprint, '请求编号与已保存内容不匹配', 409);
+      if (!task.provenance.bootstrap) return task;
+    } else {
+      task = store.create({
+        request: `从工作台示例继续创作。以下内容是演示资料，不代表已经取得真实课程字幕。\n${course}\n当前选题：${topic}\n示例研究计划：${plan}\n请根据提交的修改意见重写研究计划，明确示例资料的范围。`,
+        platforms: ['xhs'], formats: ['portrait'],
+      }, { taskId: id, provenance: { kind: 'demo-feedback', fingerprint, bootstrap: true } });
+    }
+    const examples = [
+      { summary:'示例课程资料', content:course, choices:[] },
+      { summary:'示例选题', content:'已从工作台示例选择 KV Cache 选题。', choices },
+      { summary:'示例研究计划', content:plan, choices:[] },
+    ];
+    while (task.stage <= 3 && task.provenance.bootstrap) {
+      const stage = task.stage;
+      if (stage === 3 && task.feedback.length) {
+        if (['cancelled', 'interrupted'].includes(task.status)) task = start(id);
+        return store.change(id, 'demo_feedback_submitted', current => {
+          current.provenance.bootstrap = false;
+        }, { message:'已记录示例与修改意见' });
+      }
+      requireThat(['idle', 'interrupted', 'failed', 'running', 'waiting'].includes(task.status), '示例准备已停止，请从任务列表重试', 409);
+      if (['idle', 'interrupted', 'failed'].includes(task.status)) task = store.start(id, { example:true });
+      if (task.status === 'running') {
+        const example = examples[stage - 1];
+        task = store.result(id, task.run_id, { kind:'candidate', ...example, artifacts:[] });
+      }
+      if (stage < 3 && task.status === 'waiting') {
+        task = store.answer(id, {
+          candidate_id: task.candidate.candidate_id, sha256: task.candidate.sha256,
+          choice: stage === 2 ? topic : '', note:'用户从工作台示例提交研究计划修改，采用该示例资料和选题。',
+        }).task;
+      } else if (stage === 3 && task.status === 'waiting') {
+        task = store.feedback(id, {
+          message, run_id:task.run_id, revision:task.revision, target_stage:3,
+          shot:null, time_seconds:null, motion_revision:null,
+        });
+      }
+    }
+    return task;
+  }
+  function motionSource(task, format = task.formats[0], viewStage) {
+    if (task.workflow !== workflow) return path.join(store.workspace(task.task_id),'motion');
+    requireThat(task.formats.includes(format),'未选择此画幅');
+    requireThat(task.stage >= 5, '选择风格后可打开视频制作工作区');
+    requireThat(viewStage === undefined || [5,6].includes(viewStage), '视频制作查看阶段无效');
+    if (viewStage !== undefined) requireThat(viewStage <= task.stage, '该制作阶段尚未开始');
+    const earlyStage = viewStage ?? (task.stage < 7 ? task.stage : null);
+    if (earlyStage) return path.join(store.directory(task.task_id),'preview','preproduction',format,String(earlyStage));
+    const run = task.stage === 7 ? task.run_id : task.candidates.find(c => c.candidate_id === task.decisions.find(d=>d.stage===7)?.candidate_id)?.preview_run;
+    requireThat(run, '视频制作开始后可打开预览');
+    return path.join(store.directory(task.task_id),'preview',run,format);
+  }
+  function subscribeEarlyMotion(taskId, root, progress, viewStage) {
+    const existing = earlyMotion.get(root);
+    if (existing) return existing;
+    const feed = { taskId, signature: null, pending: Promise.resolve(), listener: null };
+    const synchronize = async () => {
+      const current = store.get(taskId);
+      if (current.workflow !== workflow) return;
+      const decision = current.decisions.find(item => item.stage === viewStage);
+      const candidate = current.candidates.find(item => item.candidate_id === decision?.candidate_id)
+        || (current.candidate?.stage === viewStage ? current.candidate : null);
+      const signature = JSON.stringify([current.stage, current.status, decision?.candidate_id, decision?.choice, candidate?.candidate_id]);
+      if (feed.signature === signature) return;
+      const artifacts = [];
+      if (candidate) {
+        const images = candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path));
+        for (const [index, file] of images.entries()) {
+          const source = safeFile(store.directory(taskId), `candidates/${candidate.candidate_id}/${file.sha256}`);
+          const extension = path.extname(file.path).toLowerCase();
+          const relative = `inputs/${file.sha256}${extension}`;
+          const destination = path.join(root, relative);
+          fs.mkdirSync(path.dirname(destination), {recursive:true});
+          if (!fs.existsSync(destination)) fs.copyFileSync(source,destination);
+          const name = candidate.stage === 5
+            ? `风格 ${index + 1} · ${candidate.choices[index] || file.path}`
+            : `关键帧 ${index + 1} · ${file.path}`;
+          const published = await progress.publishArtifact(root, relative, {stage:'style', name, status:'running'});
+          artifacts.push(published.artifacts.find(item => item.id === `style-${file.sha256}${extension}`));
+        }
+      }
+      if (viewStage === 5 && candidate && artifacts.length) {
+        const selected = decision?.choice || candidate.choices[0];
+        const index = Math.max(0, candidate.choices.indexOf(selected));
+        // Motion opens the last artifact by default. Keep all choices available.
+        if (artifacts[index]) artifacts.push(...artifacts.splice(index, 1));
+      }
+      const status = decision ? 'ready'
+        : current.stage !== viewStage ? 'pending'
+        : current.status === 'waiting' ? 'waiting'
+        : current.status === 'failed' ? 'failed'
+        : current.status === 'running' ? 'running' : 'pending';
+      progress.updateProgress(root, {
+        stage:'style', status,
+        message: viewStage === 5 ? '风格方案' : '确认本片关键帧',
+      }, {artifacts:artifacts.filter(Boolean)});
+      feed.signature = signature;
+    };
+    const schedule = () => {
+      feed.pending = feed.pending.catch(() => {}).then(synchronize);
+      return feed.pending;
+    };
+    feed.listener = () => { void schedule().catch(error => console.error('Motion 素材同步失败：'+error.message)); };
+    feed.schedule = schedule;
+    store.on(taskId,feed.listener);
+    earlyMotion.set(root,feed);
+    return feed;
+  }
+  const openMotion = (task, format, viewStage) => {
+    const source = motionSource(task,format,viewStage);
+    if (!motion.has(source)) motion.set(source, (async () => {
+      const progress = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
-      // Native progress workspaces are separate origins. They cannot read UI tokens.
-      return createProgressServer(path.join(store.workspace(id), 'motion'), {}, (directory, options) => createEditorServer(directory, { ...options, allowExport: false, readOnly: true }));
-    })().catch(error => { motion.delete(id); throw error; }));
-    return motion.get(id);
+      const server = await progress.createProgressServer(source, {}, (directory, options) => createEditorServer(directory, { ...options, allowExport: false, readOnly: true }));
+      const earlyStage = viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
+      if (task.workflow === workflow && earlyStage) {
+        if (earlyStage === 5) {
+          const original = server.server.listeners('request')[0];
+          server.server.removeListener('request',original);
+          server.server.on('request',(req,res) => {
+            if (req.url?.split('?')[0] !== '/__showreel-editor/progress.js') return original.call(server.server,req,res);
+            const host = `127.0.0.1:${server.server.address().port}`;
+            const hosts = [host,host.replace('127.0.0.1','localhost')];
+            if (!hosts.includes(req.headers.host) || (req.headers.origin && !hosts.some(value => req.headers.origin === `http://${value}`))) {
+              res.writeHead(403); res.end(); return;
+            }
+            if (!['GET','HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
+            const file = path.join(repositoryRoot,'console/public/motion/editor/progress.js');
+            res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+            if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).on('error',() => res.destroy()).pipe(res);
+          });
+        }
+        try { await subscribeEarlyMotion(task.task_id,source,progress,earlyStage).schedule(); }
+        catch (error) { await server.close(); throw error; }
+      }
+      return server;
+    })().catch(error => { motion.delete(source); throw error; }));
+    return motion.get(source);
   };
   async function handle(req, res, url) {
     if (!url.pathname.startsWith('/api/tasks') && url.pathname !== '/api/agent/session') return false;
@@ -63,11 +213,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [runner.availability()], stages: 9 }); return true;
+        json(res, 200, { providers: [runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages }); return true;
       }
       if (url.pathname === '/api/tasks') {
         if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
         else { requireThat(req.method === 'POST', '方法不支持', 405); json(res, 201, { task: store.create(await body(req)) }); }
+        return true;
+      }
+      if (url.pathname === '/api/tasks/demo-feedback') {
+        requireThat(req.method === 'POST', '方法不支持', 405);
+        json(res, 200, { task:startDemoFeedback(await body(req)) });
         return true;
       }
       const match = /^\/api\/tasks\/([a-f0-9-]{36})(?:\/(.*))?$/.exec(url.pathname);
@@ -75,6 +230,23 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       const [, id, action = ''] = match;
       const task = store.get(id);
       if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
+      if (action === 'chat' && req.method === 'GET') { json(res, 200, chat.view(id)); return true; }
+      if (action === 'workspace' && req.method === 'POST') { json(res, 200, chat.save(id, await body(req))); return true; }
+      if (action === 'workspace/undo' && req.method === 'POST') { json(res, 200, chat.undo(id, await body(req))); return true; }
+      if (action === 'chat' && req.method === 'POST') {
+        const data = await body(req);
+        let started = false;
+        const emit = event => {
+          if (!started || res.destroyed || res.writableEnded) return;
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          if (event.type === 'done' || event.type === 'error') res.end();
+        };
+        chat.start(id,data,emit);
+        res.writeHead(200, { 'Content-Type':'text/event-stream;charset=utf-8', 'Cache-Control':'no-store', Connection:'keep-alive', 'X-Accel-Buffering':'no' });
+        started = true;
+        res.write(': connected\n\n');
+        return true;
+      }
       if (action === 'events' && req.method === 'GET') {
         const after = Number(req.headers['last-event-id'] || url.searchParams.get('after') || 0);
         requireThat(Number.isSafeInteger(after) && after >= 0 && after <= task.events.length, '事件游标无效');
@@ -91,7 +263,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
         return true;
       }
       if (action === 'motion-state' && req.method === 'GET') {
-        const file = path.join(store.workspace(id), 'motion/.showreel-progress/status.json');
+        const file = path.join(motionSource(task,url.searchParams.get('format') || undefined), '.showreel-progress/status.json');
         json(res, 200, { progress: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null }); return true;
       }
       const artifact = /^artifacts\/([a-f0-9-]{36})\/([a-f0-9]{64})$/.exec(action);
@@ -119,7 +291,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
         } else if (action === 'cancel') {
           store.cancel(id); await runner.stop(id); json(res, 200, { task: store.get(id) });
         } else if (action === 'motion') {
-          const editor = await openMotion(id); json(res, 200, { url: editor.url });
+          const editor = await openMotion(task,data.format,data.view_stage); json(res, 200, { url: editor.url });
         } else throw Object.assign(Error('接口不存在'), { status: 404 });
       } finally { locks.delete(id); }
     } catch (error) {
@@ -129,8 +301,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
     return true;
   }
   return { handle, store, runner, uiToken, async close() {
+    chat.close();
     await runner.close();
     for (const response of streams) response.end();
+    for (const feed of earlyMotion.values()) store.removeListener(feed.taskId,feed.listener);
+    await Promise.allSettled([...earlyMotion.values()].map(feed => feed.pending));
     await Promise.allSettled([...motion.values()].map(async pending => (await pending).close()));
     fs.rmSync(lockFile, { force: true });
   } };

@@ -326,7 +326,7 @@
           );
       }
       content =
-        text(42, 62, "科普曦曦  /  AI Infra", 16, c.muted) +
+        text(42, 62, "MXStudio  /  AI Infra", 16, c.muted) +
         text(498, 62, `0${shot + 1} / 06`, 15, c.muted, 'text-anchor="end"') +
         wrapped(titles[k][shot], 42, 144, 35, 13, c.ink, 'font-weight="600"') +
         `<g opacity="${0.65 + appear * 0.35}" transform="translate(0 ${8 * (1 - appear)})">${diagram}</g>`;
@@ -346,7 +346,7 @@
       width = 720;
       height = 720;
       content =
-        text(33, 43, "科普曦曦  /  AI Infra", 15, c.muted) +
+        text(33, 43, "MXStudio  /  AI Infra", 15, c.muted) +
         text(687, 43, `0${shot + 1} / 06`, 15, c.muted, 'text-anchor="end"') +
         wrapped(titles[k][shot], 33, 109, 32, 20, c.ink, 'font-weight="600"') +
         `<g opacity="${0.65 + appear * 0.35}" transform="translate(-145 ${100 + 8 * (1 - appear)}) scale(.9)">${body}</g>`;
@@ -364,7 +364,7 @@
           );
     } else {
       content =
-        text(32, 36, "科普曦曦  /  AI Infra", 12, c.muted) +
+        text(32, 36, "MXStudio  /  AI Infra", 12, c.muted) +
         text(928, 36, `0${shot + 1} / 06`, 12, c.muted, 'text-anchor="end"') +
         text(33, 92, titles[k][shot], 31, c.ink, 'font-weight="600"') +
         `<g opacity="${0.65 + appear * 0.35}" transform="translate(-85 ${8 * (1 - appear)})">${body}</g>`;
