@@ -62,9 +62,9 @@ export function prepare() {
 }
 
 export async function checkEnvironment() {
-  const { codexInvocation } = await import(pathToFileURL(path.join(consoleRoot,'scripts/codex-runner.mjs')));
+  const { codexCommand } = await import(pathToFileURL(path.join(consoleRoot,'scripts/codex-launch.mjs')));
   const { workbenchPaths } = await import(pathToFileURL(path.join(consoleRoot,'scripts/runtime-paths.mjs')));
-  const { command, args } = codexInvocation();
+  const { command, prefix: args } = codexCommand();
   const version = probe(command, [...args, '--version']);
   const available = version.status === 0;
   const js = dependenciesInstalled();

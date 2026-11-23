@@ -9,6 +9,7 @@ import { safeFile, digest } from './agent-store.mjs';
 
 import { browserDraftInstructions, stageDraftVideo } from './xiaohongshu.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
+import { executionSettings, execArguments } from './codex-launch.mjs';
 
 export const resultSchema = {
   type: 'object', additionalProperties: false,
@@ -102,13 +103,14 @@ export function codexInvocation(executable = codexExecutable()) {
 }
 
 export class CodexRunner {
-  constructor({ store, repositoryRoot, executable = codexExecutable(), spawnProcess = spawn }) {
+  constructor({ store, repositoryRoot, executable = codexExecutable(), permissions, spawnProcess = spawn }) {
     this.store = store; this.repositoryRoot = repositoryRoot; this.invocation = codexInvocation(executable); this.spawnProcess = spawnProcess; this.jobs = new Map();
+    this.settings = executionSettings({ permissions });
   }
   availability() {
     const { command, args } = this.invocation;
     const result = spawnSync(command, [...args, '--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
-    return { id: 'codex', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null };
+    return { id: 'codex', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null, execution: this.settings };
   }
   launch(task) {
     const id = task.task_id, runId = task.run_id;
@@ -117,10 +119,11 @@ export class CodexRunner {
     stageDraftVideo(task, this.store, digest);
     const schemaFile = path.join(runDir, 'schema.json'), outputFile = path.join(workspace, `.result-${runId}.json`);
     fs.writeFileSync(schemaFile, JSON.stringify(resultSchema));
+    fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({ schema_version: 1, ...this.settings }));
     fs.writeFileSync(path.join(workspace, 'agent-progress.jsonl'), '');
     const token = randomBytes(32).toString('hex');
     const { command, args: prefix } = this.invocation;
-    const args = [...prefix, '-a', 'never', 'exec', '--json', '--color', 'never', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', workspace, '--output-schema', schemaFile, '--output-last-message', outputFile, '-'];
+    const args = [...prefix, ...execArguments(this.settings, ['--json', '--color', 'never', '--skip-git-repo-check', '-C', workspace, '--output-schema', schemaFile, '--output-last-message', outputFile, '-'])];
     const child = this.spawnProcess(command, args, {
       cwd: workspace, env: { ...process.env, XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '' },
       detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],

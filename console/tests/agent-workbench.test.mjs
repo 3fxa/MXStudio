@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
 import { courseUrl } from '../scripts/course-input.mjs';
@@ -339,13 +340,22 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
 
 test('Codex process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
   const root = temporary(t), store = new TaskStore(root);
+  // Run JavaScript fixtures through Node on every OS; Windows does not execute shebangs.
+  let launchedArgs;
+  const spawnFixture = (executable, args, options) => {
+    launchedArgs = args;
+    return spawn(executable, args, options);
+  };
   const fixture = path.join(root,'fake-codex.mjs');
   // This fixture tests process plumbing only; it is never selectable in the product.
   fs.writeFileSync(fixture, `#!/usr/bin/env node\nimport fs from 'node:fs';\nconst args=process.argv;let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'测试进展'}}));fs.writeFileSync(args[args.indexOf('--output-last-message')+1],JSON.stringify(${JSON.stringify(candidate())}));});\n`);
   fs.chmodSync(fixture,0o755);
-  const runner = new CodexRunner({ store, repositoryRoot, executable:fixture });
+  const runner = new CodexRunner({ store, repositoryRoot, executable:fixture, permissions:'full-access', spawnProcess:spawnFixture });
   const task = store.start(store.create({ request:'adapter test' }).task_id);
   await runner.launch(task).done;
+  assert.equal(launchedArgs[launchedArgs.indexOf('--sandbox') + 1], 'danger-full-access');
+  const execution = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', task.run_id, 'execution.json'), 'utf8'));
+  assert.equal(execution.permissions, 'full-access');
   assert.equal(store.get(task.task_id).status,'waiting');
   assert.ok(store.get(task.task_id).events.some(e => e.message === '测试进展'));
   const missing = new CodexRunner({ store, repositoryRoot, executable:path.join(root,'missing-codex') });
@@ -354,7 +364,7 @@ test('Codex process adapter handles JSONL, real output files, cancellation and m
   assert.equal(store.get(other.task_id).status,'failed'); assert.match(store.get(other.task_id).error,/未找到/);
   const slow = path.join(root,'slow-codex.mjs');
   fs.writeFileSync(slow, '#!/usr/bin/env node\nprocess.stdin.resume();setInterval(()=>{},1000);\n'); fs.chmodSync(slow,0o755);
-  const cancellable = new CodexRunner({ store, repositoryRoot, executable:slow });
+  const cancellable = new CodexRunner({ store, repositoryRoot, executable:slow, spawnProcess:spawnFixture });
   const cancelled = store.start(store.create({ request:'cancel fixture' }).task_id);
   cancellable.launch(cancelled); store.cancel(cancelled.task_id); await cancellable.stop(cancelled.task_id);
   assert.equal(cancellable.jobs.size,0); assert.equal(store.get(cancelled.task_id).status,'cancelled');

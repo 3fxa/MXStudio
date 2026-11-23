@@ -529,6 +529,10 @@ if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
   const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Codex · ${provider.version}` : 'Codex 未安装或不在 PATH 中';
+  if (provider.execution) {
+    $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}`;
+    $('#execution-mode').title = provider.execution.hint;
+  }
   $('#connection').textContent = '本机已连接';
   await taskList();
   const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');

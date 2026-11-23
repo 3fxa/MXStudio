@@ -2,6 +2,8 @@
 
 团队成员可按 [Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md) 安装并使用自己的 Codex 登录。下面的 npm 启动步骤适用于源码开发。
 
+启动器默认使用工作目录沙箱。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `XIXI_CODEX_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
+
 从课程输入、选题到视频制作与材料包的网页工作台。视频制作的四个环节共用仓库固定的 Motion Showreel 编辑器与本机预览服务。
 
 ## 启动

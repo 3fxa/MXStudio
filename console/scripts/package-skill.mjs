@@ -33,7 +33,7 @@ const runtimeEntries = [
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
   ...[
-    'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
+    'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
     'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),

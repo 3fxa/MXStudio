@@ -8,20 +8,22 @@
 
 `XIXI_CODEX_BIN` 可指向已安装的 Codex CLI 可执行文件。`XIXI_DATA_DIR` 可改任务存储目录。安装版默认使用用户目录下的 .mxstudio/workbench，源码开发版默认使用 console/.runtime/agent。命令执行采用参数数组，不拼接用户输入。模型由本机 Codex 配置决定，服务不收集 API key，也不内置模型订阅。
 
-缺少 Codex、未登录、额度或网络不可用，会显示执行失败并保留任务；不会返回演示答案。原始错误仅保存在本机任务 `runs/<run_id>/stderr.log`，分享诊断前检查敏感信息。当前 Codex 使用 `workspace-write` 沙箱和 `never` 命令审批；需要额外权限的工具会失败，应由用户在正常 Codex 环境配置，不能静默放宽沙箱。
+缺少 Codex、未登录、额度或网络不可用，会显示执行失败并保留任务；不会返回演示答案。原始错误仅保存在本机任务 `runs/<run_id>/stderr.log`，分享诊断前检查敏感信息。默认 `--permissions workspace` 对应 workspace-write；已获用户授权时可显式选择 `--permissions full-access`，对应当前OS账号的完整权限。两者均使用 never 命令审批，不会在后台等权限弹窗，也不会因失败自动放宽。macOS使用Seatbelt；Windows需先完成本机沙箱初始化，exe或npm JS入口由启动器识别；WSL使用Linux环境。具体运行模式写入 `runs/<run_id>/execution.json`，不继承桌面聊天授权。
 
 ## 执行器契约
 
-执行器接收已保存任务、当前阶段和历史确认，只写任务 workspace。Codex 默认通过 `--json` 的进展事件和 `--output-schema` 的最终结果接入。可选的进展脚本读取 `XIXI_TASK_ID`、`XIXI_RUN_ID`、`XIXI_RUN_TOKEN`，调用当前执行的事件与结果接口；该令牌不能批准或管理其他任务。后端通过 XIXI_WORKBENCH_URL 注入实际接口地址，不猜测端口。
+执行器接收已保存任务、当前阶段、历史确认和反馈，先读仓库 AGENTS.md、workflow.md 及当前阶段 Skill，只写任务 workspace。第 5–8 步按需读取视频制作 Skill。Codex 默认通过 `--json` 的进展事件和 `--output-schema` 的最终结果接入。可选的进展脚本读取 `XIXI_TASK_ID`、`XIXI_RUN_ID`、`XIXI_RUN_TOKEN`，调用当前执行的事件与结果接口；该令牌不能批准或管理其他任务。后端通过 XIXI_WORKBENCH_URL 注入实际接口地址，不猜测端口。
 
 若 CLI 沙箱不允许 localhost 请求，可把进展按 JSONL 追加到 workspace 的 `agent-progress.jsonl`，字段为 `client_event_id`、`message`；后端轮询读取。默认 Codex 适配器无需访问 HTTP API 即可返回结构化成果。
 
-最终结果为 `{kind, summary, content, choices, artifacts}`：kind 为 candidate 或 blocked；content 为可审阅的完整中文交付；choices 为选题/风格单选项；artifacts 为 workspace 内相对路径。结果不含批准字段，服务自行分配候选 ID 与 SHA-256，并保存附件快照。返回候选不等于进入下一步。
+最终结果为 `{kind, summary, content, choices, artifacts}`：kind 为 candidate 或 blocked；content 为可审阅的完整中文交付；choices 为选题/风格单选项；artifacts 为 workspace 内相对路径。结果不含批准字段，服务自行分配候选 ID 与 SHA-256，并保存附件快照。返回候选不等于进入下一步。归档 narration、episodes、resources 由交付负责人另行完成，执行器不写任务 workspace 以外的正式目录。
 
 新增执行器需实现 `availability()`、`launch(task)`、`stop(task_id)` 和 `close()`，维护当前 jobs 的 runId 与 token；在执行退出后调用 TaskStore.result/fail。不得让 Agent 提供任意 next_stage。Claude Code 需要另行实现、验证其认证和输出适配，不直接套用 Codex 参数。
 
 ## Motion Showreel
 
 新任务第 7 步由 Codex 按 motion-format.md 编写镜头数据，服务在任务的 preview/ 下生成对应该轮次和画幅的原生 Motion Showreel 版本。第 8 步审看已确认工程，第 9 步从审片快照导出材料包。旧任务保留原路径。
+
+## 注意事项
 
 这是单用户本机工具，不是云端多租户服务。HTTP 令牌用于防止跨站写入与混用任务，不是对拥有同一本机账号、文件权限的恶意程序的隔离边界。
