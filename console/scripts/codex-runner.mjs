@@ -24,6 +24,11 @@ export const resultSchema = {
 export function makePrompt(task, repositoryRoot, workspace) {
   const confirmed = task.decisions.map(d => ({ ...d, candidate: task.candidates.find(c => c.candidate_id === d.candidate_id) }));
   const production = task.workflow === workflow;
+  const videoSkills = path.join(repositoryRoot, '.agents', 'skills');
+  const skillPath = (name) => path.join(videoSkills, name, 'SKILL.md');
+  const videoInstructions = production && task.stage >= 5 && task.stage <= 8
+    ? `先读取 ${skillPath('script-to-video')} 与 ${skillPath('mx-studio')}。涉及角色时读取 ${skillPath('xixi-motion')}，安排字幕或配音时读取 ${skillPath('voice-sync')}。使用当前阶段交付格式；其中的样片只用于参考。`
+    : '';
   const instructions = [
     '整理实际课程、来源与用户规格。粘贴的课程原文可直接使用。无法取得的链接明确说明。提出时长、声音和分镜规格供确认。',
     '根据已确认课程给出至少三个选题，列入 choices。',
@@ -31,7 +36,7 @@ export function makePrompt(task, repositoryRoot, workspace) {
     '写完整中文口播稿/字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。',
     '先选视觉风格。提供三个不同主题的风格方向，choices 与三个 PNG/JPG 风格参考图按顺序一一对应。只做风格提案。可复用 '+repositoryRoot+'/console/public/motion/style-examples 中 A 工程蓝图、B 扁平插画、C 编辑拼贴三张主题样图，复制到工作目录，按图说明风格。等待网页选定风格。',
     '已确认风格后，为已选口播稿制作本片分镜关键帧，覆盖主要镜头，优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台用 Motion 渲染为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
-    '依据已选风格与已确认的关键帧创作所有镜头。为每个选定画幅编写 motion/<format>.json。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。工作台用 Motion Showreel 逐镜渲染和发布，完成后才会给用户确认。将各 JSON 列入 artifacts。此阶段不导出 MP4。',
+    '依据已选风格与已确认的关键帧创作所有镜头。为每个选定画幅编写 motion/<format>.json。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，需要曦曦时用 character 指定动作和构图；配音任务按实际 WAV 对齐。工作台用 Motion Showreel 逐镜渲染和发布，完成后才会给用户确认。将各 JSON 列入 artifacts。此阶段不导出 MP4。',
     '复核第7步确认的分镜 JSON、内容、时间轴和已生成的逐镜预览（可读取上步快照目录）。提交复核说明供人观看整片。工作台从已确认的工程生成最终预览，不要直接运行 progress.mjs。需要改镜头时反馈到第7步。',
     '准备每个目标平台的标题与正文，保存 copy-<platform>.md，并返回已确认的 narration.md，均位于 workspace 根目录，列入 artifacts。工作台会从确认的各画幅预览用 Motion Showreel 导出 MP4、封面、ZIP；不自行重复导出、存草稿或发布。'
   ];
@@ -42,9 +47,10 @@ export function makePrompt(task, repositoryRoot, workspace) {
   结果用给定 JSON schema 返回：kind=candidate 表示有可供人工审阅的真实成果；缺少资料/权限/依赖时 kind=blocked，明确缺什么，不假装完成。content 用中文完整展示当前阶段交付，不只写文件名。artifacts 是当前工作目录内的相对文件路径，子目录使用正斜线 /，最多30个、每个不超过64MB；choices 是需用户单选的选项（选题/风格），不需选择时为空。
   每个确认附件的只读快照位于任务目录 candidates/<candidate_id>/<sha256>，可从工作目录上一级读取；请依据这些确认版本创作。
   当前阶段交付要求：${production ? instructions[task.stage - 1] : '沿用 docs/workflow.md 的旧任务阶段要求。'}
+  ${videoInstructions}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
-  ${task.stage >= 5 ? '使用 '+repositoryRoot+'/vendor/skills/motion-showreel/SKILL.md 和 references/progress.md，制作工程为 ./motion。网页已提供原生进度窗口，无需启动额外服务。用确定性的 render(t) 组织实际镜头。只有在预览已确认且进入材料包步骤后才导出。' : ''}
+  ${task.stage >= 5 ? '使用 '+repositoryRoot+'/vendor/skills/motion-showreel/SKILL.md。制作工程为 ./motion，网页已提供原生进度窗口。'+(production ? '工作台负责逐镜发布、预览和导出，任务只提交当前阶段所需文件。' : '参照 references/progress.md，用确定性的 render(t) 组织实际镜头。只有预览已确认且进入材料包步骤后才导出。') : ''}
   使用简短 commentary 报告实际进展，工作台实时转发。需要精确进度时可以把 JSONL 写入 ./agent-progress.jsonl，每行 {"client_event_id":"唯一ID","message":"实际进展"}；不写凭据或环境变量。
   下列JSON是任务及已确认版本。只执行当前阶段，已有决定直接复用；返修反馈优先。\n${JSON.stringify({ task_id: task.task_id, run_id: task.run_id, revision: task.revision, stage: task.stage, request: task.request, confirmed, feedback: task.feedback, previous_candidates: task.candidates.filter(c => c.stage === task.stage).slice(-2) })}`;
 }

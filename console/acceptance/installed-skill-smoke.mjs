@@ -143,9 +143,24 @@ async function verifyWorkflow({ origin, token }) {
   const info = JSON.parse(
     run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', video]),
   );
-  assert.equal(info.streams[0].codec_name, 'h264');
-  assert.deepEqual([info.streams[0].width, info.streams[0].height], [90, 160]);
-  assert.equal(Number(info.format.duration), 1);
+  const videoStream = info.streams.find((stream) => stream.codec_type === 'video');
+  assert.equal(videoStream.codec_name, 'h264');
+  assert.deepEqual([videoStream.width, videoStream.height], [180, 320]);
+  assert.equal(info.streams.find((stream) => stream.codec_type === 'audio')?.codec_name, 'aac');
+  assert.equal(Number(info.format.duration), 2);
+
+  // Check decoded pixels in regions with no other artwork.
+  const darkPixels = (time, crop) => {
+    const pixels = run('ffmpeg', [
+      '-v', 'error', '-ss', time, '-i', video, '-frames:v', '1',
+      '-vf', 'crop=' + crop, '-pix_fmt', 'gray', '-f', 'rawvideo', '-',
+    ], { encoding: 'buffer' });
+    assert.ok(pixels.length > 0);
+    return pixels.filter((value) => value < 180).length;
+  };
+  assert.ok(darkPixels('0.75', '64:92:100:180') > 40, '导出画面包含曦曦角色');
+  assert.ok(darkPixels('0.75', '100:24:40:288') > 20, '字幕按时间显示');
+  assert.equal(darkPixels('1.50', '100:24:40:288'), 0, '字幕按时间结束');
 }
 let server;
 try {
@@ -157,6 +172,9 @@ try {
     'scripts/install.mjs',
     'scripts/start.mjs',
     'references/integration.md',
+    'runtime/.agents/skills/mx-studio/examples/transformer-v3/index.html',
+    'runtime/.agents/skills/xixi-motion/assets/xixi-teacher.png',
+    'runtime/.agents/skills/voice-sync/timing.js',
   ]) {
     assert.ok(archiveFiles['mxstudio/' + required], '发行包缺少 ' + required);
   }
@@ -188,7 +206,7 @@ try {
   await verifyWorkflow(server);
   assert.ok(!fs.existsSync(path.join(installed, 'runtime/console/.runtime')), '运行数据写入了安装目录');
   console.log(
-    '通过：独立安装、HTTP 九个确认节点、Motion 关键帧、预览、真实 H.264 和 ZIP 下载。Codex 使用测试替身。',
+    '通过：独立安装、九步确认、关键帧、角色与字幕预览及导出、H.264/AAC 和 ZIP 下载。Codex 使用测试替身。',
   );
 } finally {
   try {

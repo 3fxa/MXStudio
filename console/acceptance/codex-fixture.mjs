@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Process adapter fixture used only by the distribution acceptance test.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -21,6 +22,14 @@ assert.equal(arg('-a'), 'never');
 const prompt = fs.readFileSync(0, 'utf8');
 const task = JSON.parse(prompt.split('\n').findLast((line) => line.startsWith('{"task_id":')));
 assert.equal(task.confirmed.length, task.stage - 1);
+if (task.stage >= 5 && task.stage <= 8) {
+  const skills = path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime', '.agents', 'skills');
+  for (const name of ['script-to-video', 'mx-studio', 'xixi-motion', 'voice-sync']) {
+    const file = path.join(skills, name, 'SKILL.md');
+    assert.ok(prompt.includes(file), file);
+    assert.match(fs.readFileSync(file, 'utf8'), new RegExp('name: ' + name + '\\b'));
+  }
+}
 
 const result = {
   kind: 'candidate',
@@ -64,15 +73,26 @@ switch (task.stage) {
     write('second.svg', still(45));
     break;
   case 7:
+    execFileSync('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
+      '-t', '2', 'motion/fixture.wav',
+    ]);
     // Windows PowerShell 5 can write UTF-8 text with this byte-order mark.
     write(
       path.join('motion', 'portrait.json'),
       '\uFEFF' + JSON.stringify({
-        width: 90,
-        height: 160,
-        fps: 4,
+        width: 180,
+        height: 320,
+        fps: 8,
+        audio: 'motion/fixture.wav',
         shots: [
-          { name: '缓存', seconds: 1, layers: [{ svg: still(22), from: [0, 0, 1, 1], to: [23, 0, 1, 1] }] },
+          {
+            name: '缓存',
+            seconds: 2,
+            layers: [{ svg: still(22), from: [0, 0, 1, 1], to: [23, 0, 1, 1] }],
+            character: { variant: 'explain', position: [0.72, 0.84], height: 0.25 },
+            captions: [[0.25, 1.25, '缓存命中']],
+          },
         ],
       }),
     );

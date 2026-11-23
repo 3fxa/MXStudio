@@ -16,7 +16,17 @@ const candidate = (stage, content, choices = []) => ({
 });
 
 test('previous stages can be browsed without approving or losing the current stage', async t => {
-  const candidates = [candidate(1,'课程输入内容'),candidate(2,'选题结果',['选题一','选题二']),candidate(3,'当前研究计划')];
+  const topicMarkdown = [
+    '### 选题结果',
+    '',
+    '- **课程出处** 00:19:11',
+    '- `<pad>` 与 `ignore_index`，[交叉熵文档](https://docs.pytorch.org/docs/stable/)',
+    '',
+    '[无效链接](javascript:alert%281%29)',
+    '',
+    '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
+  ].join('\n');
+  const candidates = [candidate(1,'课程输入内容'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'导航回归', status:'waiting',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -66,10 +76,21 @@ test('previous stages can be browsed without approving or losing the current sta
   await title.getByText('研究与计划').waitFor();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await title.textContent(),'课程输入');
-  assert.equal(await page.locator('#candidate-content').textContent(),'课程输入内容');
+  const content = page.locator('#candidate-content');
+  assert.equal(await content.locator('p').textContent(),'课程输入内容');
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.equal(await title.textContent(),'选题');
-  assert.equal(await page.locator('#candidate-content').textContent(),'选题结果');
+  assert.equal(await content.locator('h3').textContent(),'选题结果');
+  assert.equal(await content.locator('ul > li').count(),2);
+  assert.equal(await content.locator('strong').textContent(),'课程出处');
+  assert.deepEqual(await content.locator('code').allTextContents(),['<pad>','ignore_index']);
+  const link = content.getByRole('link',{name:'交叉熵文档'});
+  assert.equal(await link.getAttribute('href'),'https://docs.pytorch.org/docs/stable/');
+  assert.equal(await link.getAttribute('target'),'_blank');
+  assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await content.getByRole('link',{name:'无效链接'}).count(),0);
+  assert.equal(await content.locator('img, [onerror]').count(),0);
+  assert.equal(requests.some(request=>request.path === '/candidate-image.png'),false);
   assert.equal(await page.getByText('编辑草稿 / 与 Codex 对话').isVisible(),false);
   assert.equal(await page.getByText('执行动态').isVisible(),false);
   assert.equal(await page.locator('#choices').getByText('选题二 · 已选择').isVisible(),true);
@@ -78,7 +99,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#approve-form button').isVisible(),false);
   await page.getByRole('button',{name:'03 研究与计划'}).click();
   assert.equal(await title.textContent(),'研究与计划');
-  assert.equal(await page.locator('#candidate-content').textContent(),'当前研究计划');
+  assert.equal(await content.locator('p').textContent(),'当前研究计划');
   assert.equal(await page.locator('#approve-form').isVisible(),true);
   assert.equal(requests.some(request=>request.method === 'POST'),false);
   await page.getByRole('button',{name:'✓ 选题'}).click();
@@ -94,6 +115,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'查看演示'}).click();
   await page.getByRole('button',{name:'✓ 研究与计划'}).click();
   assert.equal(await page.locator('#demo-feedback-form').isVisible(),true);
+  assert.equal(await content.locator('ol > li').count(),5);
   await page.getByRole('button',{name:'✓ 视频制作'}).click();
   assert.equal(await page.locator('#motion-frame').isVisible(),true);
   assert.equal(await page.locator('#video-steps button').count(),4);

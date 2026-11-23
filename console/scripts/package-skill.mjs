@@ -13,11 +13,25 @@ const skillEntries = [
   'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
 ];
+const videoSkillEntries = [
+  ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
+  ...[
+    'SKILL.md', 'references/integration.md', 'references/production.md', 'references/shots.md',
+    ...['README.md', 'config.json', 'index.html', 'scene.js', 'storyboard.md', 'timeline.js', 'watch.html']
+      .map(name => 'examples/transformer-v3/' + name),
+  ].map(name => 'mx-studio/' + name),
+  ...[
+    'SKILL.md', 'actions.js', 'actor.js', 'atlas.json', 'index.html',
+    ...['classroom', 'expression', 'teacher'].map(name => 'assets/xixi-' + name + '.png'),
+  ].map(name => 'xixi-motion/' + name),
+  ...['SKILL.md', 'sample-script.json', 'timing.js', 'voices.json'].map(name => 'voice-sync/' + name),
+].map(name => '.agents/skills/' + name);
 const runtimeEntries = [
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
   'vendor/licenses/garden-skills-LICENSE',
+  ...videoSkillEntries,
   ...[
     'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
     'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
@@ -29,6 +43,8 @@ const runtimeEntries = [
   ].map(name=>'console/tests/'+name),
   ...[
     'app.js','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
+    'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
+    'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),
     ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
     ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),

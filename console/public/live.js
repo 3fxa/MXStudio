@@ -1,6 +1,8 @@
 import { stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoPlan } from './demo-data.mjs';
+import { marked } from './third-party/marked/marked.esm.js';
+import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'Codex 正在执行', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
@@ -30,6 +32,21 @@ const demoCopy = [
   ['预览与修改', '播放整片，检查字幕与画面。\n\n这是演示内容。要提交修改，请返回工作台并选择真实任务。'],
   ['材料包', '竖屏成片、封面、口播稿与小红书文案。'],
 ];
+function renderCandidateContent(markdown) {
+  const content = DOMPurify.sanitize(marked.parse(markdown, { breaks:true }), {
+    ALLOWED_TAGS: ['h1','h2','h3','h4','h5','h6','p','br','hr','ul','ol','li','strong','em','del','code','pre','blockquote','table','thead','tbody','tr','th','td','a'],
+    ALLOWED_ATTR: ['href','title','start'],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    ALLOWED_URI_REGEXP: /^https?:\/\//i,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  for (const link of content.querySelectorAll('a[href]')) {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  $('#candidate-content').replaceChildren(content);
+}
 function notice(message = '') { $('#notice').textContent = message; }
 async function request(route, data, raw = false) {
   const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { 'X-Workbench-Token': token, ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
@@ -196,9 +213,9 @@ function renderDemo() {
   $('#candidate-panel').hidden = false;
   $('#candidate-summary').textContent = demoCopy[demoStage - 1][0];
   $('#candidate-version').textContent = '示例内容';
-  $('#candidate-content').textContent = demoCopy[demoStage - 1][1];
+  let content = demoCopy[demoStage - 1][1];
   if (demoTopic !== 0 && demoStage >= 3) {
-    $('#candidate-content').textContent += '\n\n后续展示 KV Cache 示例内容。';
+    content += '\n\n后续展示 KV Cache 示例内容。';
   }
   $('#draft-preview').hidden = true;
   $('#keyframes').replaceChildren();
@@ -216,7 +233,7 @@ function renderDemo() {
       demoStyles, demoStyles.findIndex(style => style.id === demoStyle),
       index => { demoStyle = demoStyles[index].id; },
     ));
-    $('#candidate-content').textContent += '\n\n以下是风格参考，视频预览保留原有示例工程。';
+    content += '\n\n以下是风格参考，视频预览保留原有示例工程。';
   }
   if (demoStage === 6) {
     const names = ['一个重复的问题', 'Query、Key 与 Value', '把历史留下来', '新 token 读取缓存', '时间与空间的取舍', '一句话回顾'];
@@ -232,8 +249,9 @@ function renderDemo() {
       figure.append(picture, caption);
       $('#keyframes').append(figure);
     });
-    $('#candidate-content').textContent += '\n\n关键帧来自原有视频工程。';
+    content += '\n\n关键帧来自原有视频工程。';
   }
+  renderCandidateContent(content);
 
   const showMotion = videoStages().includes(demoStage);
   if (showMotion) {
@@ -286,7 +304,7 @@ function showCandidate(candidate, canApprove) {
   $('#candidate-panel').hidden = !candidate;
   if (!candidate) return;
   $('#candidate-summary').textContent = candidate.summary;
-  $('#candidate-content').textContent = candidate.content;
+  renderCandidateContent(candidate.content);
   $('#draft-preview').hidden = !candidate.xhs_draft;
   if (candidate.xhs_draft) {
     const draft = candidate.xhs_draft;

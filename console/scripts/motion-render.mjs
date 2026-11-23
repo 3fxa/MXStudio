@@ -1,5 +1,5 @@
 // Task-local Motion worker. Codex supplies artwork as SVG images and motion as data.
-// Only repository-owned JS is executed by Node. Browsers load SVGs in image mode.
+// Browsers load task SVGs in image mode and run only the bundled player and actor.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,15 @@ const scripts = path.resolve(
   consoleRoot,
   "../vendor/skills/motion-showreel/scripts",
 );
+const characterSkill = path.resolve(consoleRoot, "../.agents/skills/xixi-motion");
+const characterFiles = [
+  "actor.js",
+  "atlas.json",
+  "assets/xixi-classroom.png",
+  "assets/xixi-expression.png",
+  "assets/xixi-teacher.png",
+];
+const characterVariants = ["explain", "remember", "inspire", "emphasize", "warn"];
 function check(ok, message) {
   if (!ok) throw Error(message);
 }
@@ -92,6 +101,31 @@ function readPlan(workspace, format) {
           "图层变换为 [横移像素,纵移像素,缩放,透明度]",
         );
     }
+    if (shot.character !== undefined) {
+      const { variant, position, height } = shot.character ?? {};
+      check(
+        characterVariants.includes(variant) &&
+          Array.isArray(position) && position.length === 2 &&
+          position.every((n) => Number.isFinite(n) && n >= 0 && n <= 1) &&
+          Number.isFinite(height) && height > 0 && height <= position[1],
+        "曦曦动作需要有效的 variant、归一化脚底坐标 position 和可见高度 height",
+      );
+    }
+    if (shot.captions !== undefined) {
+      check(Array.isArray(shot.captions) && shot.captions.length <= 120, "每镜最多 120 条字幕");
+      let previousEnd = 0;
+      for (const caption of shot.captions) {
+        check(Array.isArray(caption) && caption.length === 3, "字幕格式为 [起点, 终点, 文本]");
+        const [start, end, text] = caption;
+        check(
+          Number.isFinite(start) && Number.isFinite(end) &&
+            start >= previousEnd && end > start && end <= shot.seconds &&
+            typeof text === "string" && text.trim().length > 0 && text.length <= 160,
+          "字幕须按顺序落在当前镜头内，且文本为 1–160 字",
+        );
+        previousEnd = end;
+      }
+    }
   }
   check(duration <= 1200, "视频时长超出限制");
   return plan;
@@ -121,6 +155,13 @@ function project(folder, plan, shots) {
     path.join(consoleRoot, "scripts/motion-player.html"),
     path.join(folder, "index.html"),
   );
+  if (shots.some((shot) => shot.character)) {
+    const character = path.join(folder, "xixi-motion");
+    fs.mkdirSync(path.join(character, "assets"), { recursive: true });
+    for (const file of characterFiles) {
+      fs.copyFileSync(path.join(characterSkill, file), path.join(character, file));
+    }
+  }
 }
 function checkedRevision(root, id) {
   check(/^\d+-[a-f0-9]{8}$/.test(id || ""), "缺少已确认的视频版本");
