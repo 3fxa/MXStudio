@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>曦曦 · 六场景动效库审核</title>
+    <link rel="stylesheet" href="gallery.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="eyebrow">XIXI / MOTION LIBRARY</span>
+        <h1>六个场景，同一个曦曦。</h1>
+        <p>
+          先审表演，再放进课程。选择场景，检查表情、移动路线和停稳后的节奏。
+        </p>
+      </header>
+      <section class="workspace">
+        <div class="screen">
+          <canvas
+            id="stage"
+            width="1080"
+            height="1440"
+            aria-label="当前场景动作审核"
+          ></canvas>
+        </div>
+        <aside>
+          <div id="sceneTabs" class="tabs" aria-label="选择场景"></div>
+          <span class="badge">待审核 · 大头贴纸动效</span>
+          <h2 id="sceneName"></h2>
+          <p id="description"></p>
+          <div class="controls">
+            <button id="play" class="primary">暂停</button
+            ><button id="replay">重播</button
+            ><select id="speed" aria-label="播放速度">
+              <option value="1">1× 原速</option>
+              <option value="0.5">0.5× 慢放</option>
+              <option value="0.25">0.25× 慢放</option>
+            </select>
+          </div>
+          <input
+            id="seek"
+            type="range"
+            min="0"
+            max="6.8"
+            step="0.001"
+            value="0"
+            aria-label="时间轴"
+          />
+          <div class="time">
+            <output id="time"></output><span id="phase"></span>
+          </div>
+          <div class="controls">
+            <button id="previous">前一帧</button
+            ><button id="next">后一帧</button
+            ><button id="target">换目标位置</button>
+          </div>
+          <div id="greetingOptions" hidden>
+            <label
+              >出入场版本
+              <select id="variant">
+                <option value="opening">开场探入</option>
+                <option value="farewell">告别离场</option>
+              </select></label
+            >
+          </div>
+          <label
+            >头部宽度
+            <input
+              id="size"
+              type="range"
+              min="110"
+              max="260"
+              value="180"
+              step="10"
+            /><output id="sizeValue">180</output></label
+          ><label
+            ><input id="actorOnly" type="checkbox" /> 仅看透明角色叠层</label
+          ><label
+            ><input id="loop" type="checkbox" /> 重复播放（每轮复位）</label
+          >
+          <div class="controls">
+            <button id="png">下载当前透明帧</button
+            ><a class="button" href="README.md">下载与接入说明</a>
+          </div>
+          <p class="note">
+            12
+            张原表情图，直接切换表情、连续移动与轻微歪头，不扭曲五官、不叠化双脸。本套不含身体、走路、教鞭、手势、配音或口型；开场与告别用大头进出场表现。
+          </p>
+        </aside>
+      </section>
+      <section class="overview">
+        <div class="section-head">
+          <h2>六种表演预览</h2>
+          <p>点击卡片，在上方逐帧检查。小预览自动重播。</p>
+        </div>
+        <div id="gallery"></div>
+      </section>
+      <section class="assets">
+        <h2>12 张表情，原图保留</h2>
+        <div id="palette"></div>
+      </section>
+      <footer>
+        组件按视频时间取帧，可指定位置、目标框、尺寸、持续时间与语义节点。<a
+          href="README.md"
+          >接入说明</a
+        >
+      </footer>
+    </main>
+    <script type="module" src="./gallery.js"></script>
+  </body>
+</html>

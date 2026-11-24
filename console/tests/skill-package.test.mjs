@@ -50,6 +50,17 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   ]) {
     assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
   }
+  const headMotion = path.join(runtime, 'production/xixi-motion/head-motion-library');
+  for (const relative of ['README.md', 'index.html', 'library.js', 'motions.js', 'render.html', 'scripts/export.cjs']) {
+    assert.ok(fs.existsSync(path.join(headMotion, relative)), relative);
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(headMotion, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.expressions.length, 12);
+  assert.equal(manifest.motions.length, 6);
+  for (const expression of manifest.expressions) {
+    assert.ok(fs.existsSync(path.join(headMotion, expression.file)), expression.file);
+  }
+  assert.equal(fs.existsSync(path.join(headMotion, 'checks')), false);
   for (const removed of ['motion', 'template']) {
     assert.equal(fs.existsSync(path.join(runtime, '.agents/skills/mx-studio', removed)), false);
   }

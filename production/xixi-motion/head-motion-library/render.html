@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8" /><title>Transparent actor renderer</title
+><style>
+  html,
+  body {
+    margin: 0;
+    background: transparent;
+  }
+  canvas {
+    display: block;
+  }</style
+><canvas id="actor"></canvas>
+<script type="module">
+  import { createHeadLibrary } from "./library.js";
+  const library = await createHeadLibrary(),
+    canvas = document.querySelector("canvas"),
+    ctx = canvas.getContext("2d");
+  let motion, viewport;
+  window.actorRenderer = {
+    ready: true,
+    configure({
+      type = "explain",
+      width = 1080,
+      height = 1440,
+      ...options
+    } = {}) {
+      canvas.width = width;
+      canvas.height = height;
+      viewport = options.viewport ?? {
+        width: 720,
+        height: (720 * height) / width,
+      };
+      options.viewport = viewport;
+      motion = library.createMotion(type, options);
+      return { duration: motion.duration, timing: motion.timing };
+    },
+    render(time) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(canvas.width / viewport.width, canvas.height / viewport.height);
+      return motion.render(ctx, time, { showConnector: false });
+    },
+  };
+</script>

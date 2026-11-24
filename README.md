@@ -49,6 +49,12 @@ node .agents/skills/mxstudio/scripts/install.mjs
 | 控制台开发 | [接口设计](docs/console-interface.md)、[代码约定](docs/code-conventions.md)、[运行环境](docs/video-runtime.md) |
 | 设计依据 | [设计文档](docs/inputs/设计文档.md)、[参考取舍](docs/reference-analysis.md) |
 
+## 曦曦六场景动效库
+
+[审核与调用说明](production/xixi-motion/head-motion-library/README.md) · [制作 Skill](.agents/skills/xixi-motion/SKILL.md)
+
+使用 12 张透明大头表情，提供讲解、帮助记忆、灵感、强调、警告及开场/告别。支持目标位置、尺寸、时长与主视频时间配置，也可导出透明 PNG、WebM、MOV。当前为待审核候选，不包含全身动作或配音。仓库根目录启动静态服务后，打开 `/production/xixi-motion/head-motion-library/` 查看六场景。
+
 ## 当前进度与说明
 
 - 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
