@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
 
 export function courseUrl(request) {
   const match = request.match(
@@ -13,11 +14,20 @@ export function courseUrl(request) {
   return result.href;
 }
 
-export async function readCourse(request, runDirectory, signal) {
+export async function readCourse(request, runDirectory, signal, { session, skipLogin = false } = {}) {
   const url = courseUrl(request);
-  if (!url) return "";
+  if (!url) return { context: "" };
   const destination = path.join(runDirectory, "course");
   fs.mkdirSync(destination, { recursive: true });
+  const credential = session?.credential();
+  let result;
+  try { result = await readBilibiliSubtitles(url, signal, { credential }); }
+  catch { signal.throwIfAborted(); }
+  if (result?.state === "found") {
+    const file = path.join(destination, "course.zh.srt");
+    fs.writeFileSync(file, result.srt);
+    return { context: `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
+  }
   const code = await new Promise((resolve) => {
     const proc = spawn(
       "yt-dlp",
@@ -50,16 +60,20 @@ export async function readCourse(request, runDirectory, signal) {
       .readdirSync(destination)
       .filter((name) => /^course\.[\w.-]+\.(srt|vtt|json|ttml)$/i.test(name));
     if (subtitles.length)
-      return (
+      return { context: (
         "已取得公开字幕。来源 " +
         url +
         "。读取本轮目录中的字幕文件作为课程资料：" +
         JSON.stringify(subtitles.map((name) => path.join(destination, name)))
-      );
+      ) };
   }
-  return (
-    "未取得该链接的公开中文字幕：" +
+  if (result?.state === "login_required") {
+    if (credential) session.invalidate(credential);
+    if (!skipLogin) return { loginRequired: true };
+  }
+  return { context: (
+    "未取得该链接的中文字幕：" +
     url +
     "。使用用户已提供的原文或附件；如果只有链接，返回 blocked，请用户补充字幕或课程原文。"
-  );
+  ) };
 }

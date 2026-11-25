@@ -36,7 +36,11 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | POST /api/tasks/{task_id}/chat | 按草稿版本发送 `{message, version}`，以 SSE 返回 `delta`、`done` 或 `error` 事件 |
 | POST /api/tasks/{task_id}/workspace | 以 `{content, version}` 保存独立文字草稿 |
 | POST /api/tasks/{task_id}/workspace/undo | 以 `{version}` 撤销上一次草稿修改 |
-| POST /api/tasks/{task_id}/start | 启动/重试当前阶段；请求体 `{}` |
+| POST /api/tasks/{task_id}/start | 启动或重试当前阶段。课程字幕扫码后可传原 `run_id` 防止重复启动，也可传 `skip_bilibili_login: true` 使用现有课程资料 |
+| POST /api/tasks/{task_id}/bilibili/qr | 字幕获取返回 `bilibili_login_required` 后传 `run_id` 生成登录二维码 |
+| POST /api/tasks/{task_id}/bilibili/poll | 传 `run_id` 查询扫码进度，返回等待扫码、等待确认、过期或已登录状态 |
+| POST /api/tasks/{task_id}/bilibili/cancel | 传 `run_id` 取消本轮扫码 |
+| POST /api/bilibili/logout | 清除本机工作台的 B 站登录状态。请求体 `{}` |
 | GET /api/tasks/{task_id}/events?after=N | SSE，递增event_id；也接受Last-Event-ID |
 | POST /api/tasks/{task_id}/approve | 确认当前候选并开始下一阶段 |
 | POST /api/tasks/{task_id}/feedback | 停止当前执行，保存意见，返修指定阶段 |
