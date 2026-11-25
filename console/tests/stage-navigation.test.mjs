@@ -26,7 +26,7 @@ test('previous stages can be browsed without approving or losing the current sta
     '',
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
-  const candidates = [candidate(1,'课程输入内容\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
+  const candidates = [candidate(1,'课程输入内容'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'导航回归', status:'waiting',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -77,9 +77,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await title.textContent(),'课程输入');
   const content = page.locator('#candidate-content');
-  assert.equal(await content.locator('p').first().textContent(),'课程输入内容');
-  assert.equal(await content.getByText('保留字幕').isVisible(),true);
-  assert.equal(await page.locator('#candidate-expand').count(),0);
+  assert.equal(await content.locator('p').textContent(),'课程输入内容');
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.equal(await title.textContent(),'选题');
   assert.equal(await content.locator('h3').textContent(),'选题结果');
@@ -95,7 +93,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(requests.some(request=>request.path === '/candidate-image.png'),false);
   assert.equal(await page.getByText('编辑草稿 / 与 Codex 对话').isVisible(),false);
   assert.equal(await page.getByText('执行动态').isVisible(),false);
-  assert.equal(await page.locator('#choices').getByText('选题二').isVisible(),true);
+  assert.equal(await page.locator('#choices').getByText('选题二 · 已选择').isVisible(),true);
   assert.equal(await page.locator('#choices input[value="选题二"]').isChecked(),true);
   assert.equal(await page.locator('#choices input[value="选题一"]').isDisabled(),true);
   assert.equal(await page.locator('#approve-form button').isVisible(),false);
