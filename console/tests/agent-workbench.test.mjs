@@ -202,6 +202,15 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
     return { status:response.status, ...(await response.json()) };
   };
   assert.equal((await call('/api/tasks', undefined,'wrong')).status,401);
+  const longRequest = '课'.repeat(50_000) + '\u0001'.repeat(50_000);
+  assert.ok(Buffer.byteLength(JSON.stringify({ request:longRequest })) > 256_000);
+  const longTask = await call('/api/tasks', { request:longRequest });
+  assert.equal(longTask.status, 201);
+  assert.ok(longTask.task.request === longRequest);
+  const tooLong = await call('/api/tasks', { request:longRequest + '课' });
+  assert.equal(tooLong.status, 400);
+  assert.match(tooLong.error, /最多 10 万字/);
+
   const created = await call('/api/tasks',{request:'集成夹具'}); const id = created.task.task_id, base = `/api/tasks/${id}`;
   const running = await call(base+'/start',{}); const runId = running.task.run_id;
   assert.equal(launches,1); assert.equal((await call(base+'/start',{})).status,409);

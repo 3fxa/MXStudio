@@ -226,10 +226,28 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await page.getByText('本机已连接').waitFor();
   const panel = page.getByRole('complementary', { name: '登录 B 站获取字幕' });
   assert.equal(await panel.isVisible(), false);
-  await page.getByLabel('任务与课程资料').fill('课程原文：缓存复用已有的数据。');
+  const request = page.getByLabel('任务与课程资料');
+  const overLimit = '课'.repeat(100_001);
+  await request.fill(overLimit);
+  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
+  assert.equal((await request.inputValue()).length, overLimit.length);
+  assert.equal(api.store.list().length, 0);
+
+  await request.fill('整理课程原文。');
+  const source = '课'.repeat(90_000);
+  const input = page.locator('#course-file');
+  await input.setInputFiles({ name:'course.txt', mimeType:'text/plain', buffer:Buffer.from(source) });
+  await page.waitForFunction(() => document.querySelector('#request').value.length > 90_000);
+  const previousRequest = await request.inputValue();
+  await input.setInputFiles({ name:'second.txt', mimeType:'text/plain', buffer:Buffer.from('课'.repeat(11_000)) });
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
+  assert.ok(await request.inputValue() === previousRequest);
+
   await page.getByRole('button', { name: '交给 Codex' }).click();
   await page.getByRole('heading', { name: '课程已读取' }).waitFor();
   assert.equal(await panel.isVisible(), false);
+  assert.ok(launches[0].request === '整理课程原文。\n\ncourse.txt\n' + source);
   await page.getByRole('button', { name: '新任务' }).click();
   await page.getByLabel('任务与课程资料').fill('https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2');
   await page.getByRole('button', { name: '交给 Codex' }).click();

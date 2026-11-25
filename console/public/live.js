@@ -1,4 +1,4 @@
-import { stagesFor, workflow } from './production-workflow.mjs';
+import { maxTaskRequestLength, stagesFor, taskRequestLimitMessage, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoPlan } from './demo-data.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
@@ -532,19 +532,21 @@ $('#task-list').onchange = event => action(() => selectTask(event.target.value |
 $('#course-file').onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
   try {
-    if (file.size > 100000) throw Error('请截取要制作的课程片段，任务与原文合计最多两万字');
-    const source = (await file.text()).trim();
+    if (file.size > maxTaskRequestLength * 3 + 3) throw Error(taskRequestLimitMessage);
+    const source = (await file.text()).replace(/\r\n?/g, '\n').trim();
     if (!source) throw Error('文件为空，请选择有内容的课程原文');
     const field = $('#request');
     const value = [field.value.trim(), file.name+'\n'+source].filter(Boolean).join('\n\n');
-    if (value.length > field.maxLength) throw Error('任务与原文合计最多两万字，请选取所需片段');
+    if (value.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
     field.value = value; notice();
   } catch (error) { notice(error.message); }
   event.target.value = '';
 };
 $('#create-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   const data = new FormData(event.target);
-  const result = await request('/api/tasks', { request:$('#request').value, platforms:data.getAll('platforms'), formats:data.getAll('formats'), provider:'codex' });
+  const taskRequest = $('#request').value;
+  if (taskRequest.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
+  const result = await request('/api/tasks', { request:taskRequest, platforms:data.getAll('platforms'), formats:data.getAll('formats'), provider:'codex' });
   await selectTask(result.task.task_id); await request(`/api/tasks/${currentId}/start`, {}); await refresh(currentId); await taskList();
 }); };
 $('#approve-form').onsubmit = event => { event.preventDefault(); void action(async () => {

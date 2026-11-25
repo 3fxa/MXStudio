@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { TaskStore, digest, requireThat, safeFile, textField } from './agent-store.mjs';
-import { workflow, productionStages } from '../public/production-workflow.mjs';
+import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { CodexRunner } from './codex-runner.mjs';
 import { ChatService } from './codex-chat.mjs';
@@ -16,10 +16,12 @@ const json = (res, status, value) => {
   res.writeHead(status, { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify({ schema_version: 1, ...value }));
 };
-async function body(req) {
+// JSON can use six bytes per UTF-16 code unit, plus the task metadata.
+const taskRequestBodyLimit = maxTaskRequestLength * 6 + 1024;
+async function body(req, limit = 256000, limitMessage = '请求过大') {
   requireThat(req.headers['content-type']?.split(';')[0] === 'application/json', '需要 application/json', 415);
   let size = 0; const chunks = [];
-  for await (const chunk of req) { size += chunk.length; requireThat(size <= 256000, '请求过大', 413); chunks.push(chunk); }
+  for await (const chunk of req) { size += chunk.length; requireThat(size <= limit, limitMessage, 413); chunks.push(chunk); }
   try { const data = JSON.parse(Buffer.concat(chunks)); requireThat(data && typeof data === 'object' && !Array.isArray(data), '需要 JSON 对象'); return data; }
   catch { throw Object.assign(Error('无效 JSON'), { status: 400 }); }
 }
@@ -227,7 +229,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       }
       if (url.pathname === '/api/tasks') {
         if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
-        else { requireThat(req.method === 'POST', '方法不支持', 405); json(res, 201, { task: store.create(await body(req)) }); }
+        else {
+          requireThat(req.method === 'POST', '方法不支持', 405);
+          const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
+          json(res, 201, { task: store.create(input) });
+        }
         return true;
       }
       if (url.pathname === '/api/tasks/demo-feedback') {
