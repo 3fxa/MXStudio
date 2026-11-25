@@ -1,6 +1,6 @@
 # 协作约定
 
-每项任务指定一位负责人，写明目标、输入、输出位置和验收标准。分工见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)，任务与共享文件入口在对应Issue维护。
+每项任务指定一位负责人，写明目标、输入、输出位置和验收标准。分工见 [RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1)，任务与共享文件入口在对应Issue维护。
 
 ## 工作入口
 
