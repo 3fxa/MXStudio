@@ -2,7 +2,7 @@
 
 从B站课程提炼知识点，制作面向有编程基础的初学者的1–3分钟中文动效视频，并将制作经验用于下一期。
 
-[GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio) · [工作台参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
+[GitLink 仓库](https://www.gitlink.org.cn/p75298136/xixi-ai-infra) · [工作台参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
 
 ## 使用本机创作工作台
 
@@ -20,7 +20,7 @@ node .agents/skills/mxstudio/scripts/install.mjs
 
 | 要做什么 | 入口 |
 | --- | --- |
-| 找任务与分工 | [工作安排 RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)、[Issue列表](https://www.gitlink.org.cn/p75298136/MXStudio/issues) |
+| 找任务与分工 | [工作安排 RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1)、[Issue列表](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues) |
 | 找视频资料与最新验收版 | [视频索引](episodes/README.md) |
 | 查找复用素材与思路 | [resources](resources/README.md) |
 | 编写口播稿 | [narration](narration/README.md) |
