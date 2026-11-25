@@ -1,1 +1,58 @@
-IyBNWFN0dWRpbyDCtyBBSSBJbmZyYSDop4bpopHlt6XkvZzlj7AKCuS7jkLnq5nor77nqIvmj5Dngrznn6Xor4bngrnvvIzliLbkvZzpnaLlkJHmnInnvJbnqIvln7rnoYDnmoTliJ3lrabogIXnmoQx4oCTM+WIhumSn+S4reaWh+WKqOaViOinhumike+8jOW5tuWwhuWItuS9nOe7j+mqjOeUqOS6juS4i+S4gOacn+OAggoKW0dpdExpbmsg5LuT5bqTXShodHRwczovL3d3dy5naXRsaW5rLm9yZy5jbi9wNzUyOTgxMzYvTVhTdHVkaW8pIMK3IFvlt6XkvZzlj7Dlj4LogINdKGh0dHBzOi8veGl4aS1haS1pbmZyYS13b3JrYmVuY2guamF6enktdHVsaXAtNzExMi5jaGF0Z3B0LnNpdGUvKQoKIyMg5L2/55So5pys5py65Yib5L2c5bel5L2c5Y+wCgrku47lm6LpmJ/liIblj5HljIXop6PljovlkI7vvIzlnKggYG14c3R1ZGlvYCDmlofku7blpLnkuK3ov5DooYwgYG5vZGUgc2NyaXB0cy9pbnN0YWxsLm1qc2DjgILkvb/nlKjmupDnoIHml7bvvIzlnKjku5PlupPmoLnnm67lvZXov5DooYzvvJoKCmBgYHNoCm5vZGUgLmFnZW50cy9za2lsbHMvbXhzdHVkaW8vc2NyaXB0cy9pbnN0YWxsLm1qcwpgYGAKCuWcqCBDb2RleCBBcHAg5paw5bu65pys5Zyw5a+56K+d77yM6L6T5YWl44CM55SoICRteHN0dWRpbyDmiZPlvIAgTVhTdHVkaW/jgI3jgILlt6XkvZzlj7DlnKjmtY/op4jlmajkuK3miZPlvIDvvIzkvb/nlKjlvZPliY3miJDlkZjoh6rlt7HnmoQgQ29kZXgg55m75b2V44CC546v5aKD6KaB5rGC44CB6aaW5qyh6K+V55So56S65L6L5ZKM5Lu75Yqh5a2Y5pS+5L2N572u6KeBW+WuieijheivtOaYjl0oLmFnZW50cy9za2lsbHMvbXhzdHVkaW8vSU5TVEFMTC5tZCnjgIIKCuivvueoi+i+k+WFpSDihpIg6YCJ6aKYIOKGkiDnoJTnqbbkuI7orqHliJIg4oaSIOWPo+aSreeovyDihpIg6YCJ5oup6aOO5qC8IOKGkiDnlJ/miJDkuI7noa7orqTlhbPplK7luKcg4oaSIOinhumikeWItuS9nCDihpIg6aKE6KeI5LiO5L+u5pS5IOKGkiDmnZDmlpnljIXjgIIKCiMjIOWboumYn+aXpeW4uOWFpeWPowoKfCDopoHlgZrku4DkuYggfCDlhaXlj6MgfAp8IC0tLSB8IC0tLSB8Cnwg5om+5Lu75Yqh5LiO5YiG5belIHwgW+W3peS9nOWuieaOkiBSRkMgIzFdKGh0dHBzOi8vd3d3LmdpdGxpbmsub3JnLmNuL3A3NTI5ODEzNi9NWFN0dWRpby9pc3N1ZXMvMSnjgIFbSXNzdWXliJfooahdKGh0dHBzOi8vd3d3LmdpdGxpbmsub3JnLmNuL3A3NTI5ODEzNi9NWFN0dWRpby9pc3N1ZXMpIHwKfCDmib7op4bpopHotYTmlpnkuI7mnIDmlrDpqozmlLbniYggfCBb6KeG6aKR57Si5byVXShlcGlzb2Rlcy9SRUFETUUubWQpIHwKfCDmn6Xmib7lpI3nlKjntKDmnZDkuI7mgJ3ot68gfCBbcmVzb3VyY2VzXShyZXNvdXJjZXMvUkVBRE1FLm1kKSB8Cnwg57yW5YaZ5Y+j5pKt56i/IHwgW25hcnJhdGlvbl0obmFycmF0aW9uL1JFQURNRS5tZCkgfAp8IOehruiupOaWh+S7tuaUvuWTquOAgeS4i+S4gOatpeS6pOe7meiwgSB8IFvliLbkvZzmtYHnqItdKGRvY3Mvd29ya2Zsb3cubWQpIHwKfCDkuobop6Pnm67lvZXkuI7lvIDlj5HlhaXlj6MgfCBb5LuT5bqT5p625p6EXShkb2NzL2FyY2hpdGVjdHVyZS5tZCnjgIFb5o6n5Yi25Y+wXShjb25zb2xlL1JFQURNRS5tZCkgfAoKIyMg5o6l5LiA6aG55Lu75YqhCgoxLiDnoa7orqTotJ/otKPkurrjgIHnm67moIfjgIHovpPlhaXniYjmnKzjgIHovpPlh7rkvY3nva7kuI7pqozmlLbmoIflh4bjgIIKMi4g57uZQWdlbnTmj5DkvpsgW0FHRU5UUy5tZF0oQUdFTlRTLm1kKeOAgeinhumikee8luWPt+WSjOWvueW6lElzc3Vl77yM5oyJ5LiL6KGo6YCJ5oupU2tpbGzjgIIKMy4g5Lqk5LuY5rqQ5paH5Lu244CB5Y+v6K6/6Zeu5oiQ5p6c5ZKM5qOA5p+l57uT5p6c77yb6aqM5pS25ZCO5pu05paw6KeG6aKR57Si5byV44CC5o2i5Lq65pe25L2/55SoIFvkuqTmjqXmqKHmnb9dKGRvY3MvdGVtcGxhdGVzL2hhbmRvZmYubWQp44CCCgrliIbmlK/kuI7lkIjlubbop4TliJnop4EgW0NPTlRSSUJVVElOR10oQ09OVFJJQlVUSU5HLm1kKeOAggoKIyMg5Yi25L2c5LiO5byA5Y+R6LWE5paZCgp8IOW3peS9nCB8IOWFpeWPoyB8CnwgLS0tIHwgLS0tIHwKfCAwMeivvueoi+i+k+WFpeOAgTAy6YCJ6aKYIHwgW2NvdXJzZS10by10b3BpY3NdKC5hZ2VudHMvc2tpbGxzL2NvdXJzZS10by10b3BpY3MvU0tJTEwubWQpIHwKfCAwM+eglOeptuS4juiuoeWIkuOAgTA05Y+j5pKt56i/IHwgW3RvcGljLXRvLXNjcmlwdF0oLmFnZW50cy9za2lsbHMvdG9waWMtdG8tc2NyaXB0L1NLSUxMLm1kKSB8CnwgMDXop4bop4npo47moLzjgIEwNuWItuS9nOOAgTA36L+U5L+uIHwgW3NjcmlwdC10by12aWRlb10oLmFnZW50cy9za2lsbHMvc2NyaXB0LXRvLXZpZGVvL1NLSUxMLm1kKSB8CnwgMDfpooTop4jpqozmlLblj4rlkITpmLbmrrXlrqHmn6UgfCBbcmV2aWV3LWRlbGl2ZXJ5XSguYWdlbnRzL3NraWxscy9yZXZpZXctZGVsaXZlcnkvU0tJTEwubWQpIHwKfCAwOOWPkeW4g+WMheOAgTA55Y+R5biD5LiO5rKJ5reAIHwgW3ByZXBhcmUtcHVibGljYXRpb25dKC5hZ2VudHMvc2tpbGxzL3ByZXBhcmUtcHVibGljYXRpb24vU0tJTEwubWQpIHwKfCDkuIrmuLjop4bpopHog73lipsgfCBb5Lik5Lu95a6M5pW0U2tpbGzkuI7lm7rlrprniYjmnKxdKHZlbmRvci9SRUFETUUubWQpIHwKfCDnlLvpnaLorr7orqHjgIHop5LoibLliqjkvZzjgIHphY3pn7Pml7bpl7TovbQgfCBbbVggU3R1ZGlvXSguYWdlbnRzL3NraWxscy9teC1zdHVkaW8vU0tJTEwubWQp44CBW+abpuabpuWKqOS9nF0oLmFnZW50cy9za2lsbHMveGl4aS1tb3Rpb24vU0tJTEwubWQp44CBW+mFjemfs+WMuemFjV0oLmFnZW50cy9za2lsbHMvdm9pY2Utc3luYy9TS0lMTC5tZCkgfAp8IOaOp+WItuWPsOW8gOWPkSB8IFvmjqXlj6Porr7orqFdKGRvY3MvY29uc29sZS1pbnRlcmZhY2UubWQp44CBW+S7o+eggee6puWuml0oZG9jcy9jb2RlLWNvbnZlbnRpb25zLm1kKeOAgVvov5DooYznjq/looNdKGRvY3MvdmlkZW8tcnVudGltZS5tZCkgfAp8IOiuvuiuoeS+neaNriB8IFvorr7orqHmlofmoaNdKGRvY3MvaW5wdXRzL+iuvuiuoeaWh+ahoy5tZCnjgIFb5Y+C6ICD5Y+W6IiNXShkb2NzL3JlZmVyZW5jZS1hbmFseXNpcy5tZCkgfAoKIyMg5b2T5YmN6L+b5bqm5LiO6K+05piOCgotIOW3suW7uueri+WFseS6q+S7k+W6k+S4juW3peS9nOWuieaOkklzc3Vl77yM5pW055CG5LqU5Liq5Lit5paH5rWB56iLU2tpbGzlkozkuKTku73kuIrmuLjop4bpopFTa2lsbOOAguWFseS6q+WtmOWCqOOAgeaIkOWRmOadg+mZkOWPiuaOkuacn+W+heiQveWunuOAggotIOacrOacuuW3peS9nOWPsOW3suaOpeWFpSBDb2RleCDljZXpmLbmrrXmiafooYzjgIHnvZHpobXnoa7orqTjgIHlhbPplK7luKfmuLLmn5PjgIFNb3Rpb24g6aKE6KeI5LiO5oiQ54mH5p2Q5paZ5YyF44CCW+WQr+WKqOS4jumqjOivgV0oY29uc29sZS9SRUFETUUubWQp44CCCi0g56ys5LiA5p2h6KeG6aKR562J5b6F6K++56iL6L6T5YWl77yM5pqC5peg5Y+j5pKt56i/5ZKM5bey6aqM5pS25oiQ54mH44CC5Y+C6ICD5bel5L2c5Y+w5Lit55qE5ryU56S65YaF5a655LiN6K6h5YWl6aG555uu5oiQ5p6c44CCCi0g6K6+6K6h5paH5qGj5L+d55WZ5Li66ZyA5rGC5b+r54Wn77yM5YiG5bel5LiO6L+b5bqm57uf5LiA5ZyoUkZD5ZKM5a+55bqUSXNzdWXkuK3nu7TmiqTjgIIKLSDljp/liJvlhoXlrrnph4fnlKggW01JVCBMaWNlbnNlXShMSUNFTlNFKeOAguesrOS4ieaWueWGheWuueeahOadpea6kOS4juiuuOWPr+ingSBbdmVuZG9y6K+05piOXSh2ZW5kb3IvUkVBRE1FLm1kKe+8jOacrOmhueebrk1JVOiuuOWPr+S4jeabv+S7o+aIluihpeaOiOesrOS4ieaWueaOiOadg+OAggo=
+# MXStudio · AI Infra 视频工作台
+
+从B站课程提炼知识点，制作面向有编程基础的初学者的1–3分钟中文动效视频，并将制作经验用于下一期。
+
+[GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio) · [工作台参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
+
+## 使用本机创作工作台
+
+从团队分发包解压后，在 `mxstudio` 文件夹中运行 `node scripts/install.mjs`。使用源码时，在仓库根目录运行：
+
+```sh
+node .agents/skills/mxstudio/scripts/install.mjs
+```
+
+在 Codex App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。工作台在浏览器中打开，使用当前成员自己的 Codex 登录。环境要求、首次试用示例和任务存放位置见[安装说明](.agents/skills/mxstudio/INSTALL.md)。
+
+课程输入 → 选题 → 研究与计划 → 口播稿 → 选择风格 → 生成与确认关键帧 → 视频制作 → 预览与修改 → 材料包。
+
+## 团队日常入口
+
+| 要做什么 | 入口 |
+| --- | --- |
+| 找任务与分工 | [工作安排 RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)、[Issue列表](https://www.gitlink.org.cn/p75298136/MXStudio/issues) |
+| 找视频资料与最新验收版 | [视频索引](episodes/README.md) |
+| 查找复用素材与思路 | [resources](resources/README.md) |
+| 编写口播稿 | [narration](narration/README.md) |
+| 确认文件放哪、下一步交给谁 | [制作流程](docs/workflow.md) |
+| 了解目录与开发入口 | [仓库架构](docs/architecture.md)、[控制台](console/README.md) |
+
+## 接一项任务
+
+1. 确认负责人、目标、输入版本、输出位置与验收标准。
+2. 给Agent提供 [AGENTS.md](AGENTS.md)、视频编号和对应Issue，按下表选择Skill。
+3. 交付源文件、可访问成果和检查结果；验收后更新视频索引。换人时使用 [交接模板](docs/templates/handoff.md)。
+
+分支与合并规则见 [CONTRIBUTING](CONTRIBUTING.md)。
+
+## 制作与开发资料
+
+| 工作 | 入口 |
+| --- | --- |
+| 01课程输入、02选题 | [course-to-topics](.agents/skills/course-to-topics/SKILL.md) |
+| 03研究与计划、04口播稿 | [topic-to-script](.agents/skills/topic-to-script/SKILL.md) |
+| 05视觉风格、06制作、07返修 | [script-to-video](.agents/skills/script-to-video/SKILL.md) |
+| 07预览验收及各阶段审查 | [review-delivery](.agents/skills/review-delivery/SKILL.md) |
+| 08发布包、09发布与沉淀 | [prepare-publication](.agents/skills/prepare-publication/SKILL.md) |
+| 上游视频能力 | [两份完整Skill与固定版本](vendor/README.md) |
+| 画面设计、角色动作、配音时间轴 | [mX Studio](.agents/skills/mx-studio/SKILL.md)、[曦曦动作](.agents/skills/xixi-motion/SKILL.md)、[配音匹配](.agents/skills/voice-sync/SKILL.md) |
+| 控制台开发 | [接口设计](docs/console-interface.md)、[代码约定](docs/code-conventions.md)、[运行环境](docs/video-runtime.md) |
+| 设计依据 | [设计文档](docs/inputs/设计文档.md)、[参考取舍](docs/reference-analysis.md) |
+
+## 当前进度与说明
+
+- 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
+- 本机工作台已接入 Codex 单阶段执行、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
+- 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
+- 设计文档保留为需求快照，分工与进度统一在RFC和对应Issue中维护。
+- 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。
