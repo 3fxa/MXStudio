@@ -4,7 +4,7 @@
 
 ## 开始工作
 
-1. 从用户请求或实际Issue确定目标、输入、输出位置和完成标准；整体安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1)。
+1. 从用户请求或实际Issue确定目标、输入、输出位置和完成标准；整体安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
 2. 制作视频时，读取 [九步流程](docs/workflow.md) 和对应Issue；开发控制台时，读取 [console入口](console/README.md) 与 [Agent协作说明](docs/agent-collaboration.md)。接入其他 Agent 或修改执行器时，先阅读 [其他 Agent 接入指南](docs/agent-integration.md)。
 3. 从 [能力索引](README.md#制作与开发资料) 选择本阶段Skill，按需读取引用材料。
 4. 核对文件、输入版本、运行环境与命令，再开始执行。
