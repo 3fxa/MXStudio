@@ -35,6 +35,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     fs.unlinkSync(lockFile);
   }
   fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
+  // Migrate a legacy plaintext session only after this server owns the data directory.
+  try { bilibiliSession.credential(); }
+  catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
   const store = new TaskStore(path.join(root, 'tasks'));
   const chat = new ChatService(store);
   const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot, bilibiliSession });
