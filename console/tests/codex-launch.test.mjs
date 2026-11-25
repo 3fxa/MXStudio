@@ -12,7 +12,7 @@ test('macOS and Windows keep sandbox defaults; full access requires an explicit 
     const settings = executionSettings({ platform, permissions: 'workspace' });
     assert.equal(settings.sandbox, 'workspace-write');
     assert.equal(settings.approval, 'never');
-    assert.deepEqual(execArguments(settings, ['--json', '-']), ['-a', 'never', 'exec', '--sandbox', 'workspace-write', '--json', '-']);
+    assert.deepEqual(execArguments(settings, ['--json', '-'], {}), ['-a', 'never', 'exec', '--sandbox', 'workspace-write', '--json', '-']);
     const full = executionSettings({ platform, permissions: 'full-access' });
     assert.equal(execArguments(full, [])[4], 'danger-full-access');
     assert.notEqual(full.hint, settings.hint);
@@ -20,6 +20,27 @@ test('macOS and Windows keep sandbox defaults; full access requires an explicit 
   assert.match(executionSettings({ platform: 'darwin', permissions: 'workspace' }).hint, /Seatbelt/);
   assert.match(executionSettings({ platform: 'win32', permissions: 'workspace' }).hint, /初始化/);
   assert.throws(() => executionSettings({ permissions: 'typo' }), /权限模式/);
+});
+
+test('the Windows workbench keeps loopback proxies out of sandboxed commands only', () => {
+  const env = {
+    HTTP_PROXY: 'http://127.0.0.1:7890',
+    https_proxy: 'http://localhost:7890',
+    ALL_PROXY: 'http://proxy.example.test:8080',
+    NO_PROXY: 'localhost',
+  };
+  const settings = executionSettings({ platform: 'win32', permissions: 'workspace' });
+  assert.deepEqual(execArguments(settings, [], env), [
+    '-a', 'never',
+    '-c', 'shell_environment_policy.set.HTTP_PROXY=""',
+    '-c', 'shell_environment_policy.set.https_proxy=""',
+    'exec', '--sandbox', 'workspace-write',
+  ]);
+  assert.equal(env.HTTP_PROXY, 'http://127.0.0.1:7890');
+  for (const [platform, permissions] of [['win32', 'full-access'], ['linux', 'workspace']]) {
+    const other = executionSettings({ platform, permissions });
+    assert.deepEqual(execArguments(other, [], env), execArguments(other, [], {}));
+  }
 });
 
 test('Windows finds a native binary or runs the npm JS entry without executing a shell shim', t => {

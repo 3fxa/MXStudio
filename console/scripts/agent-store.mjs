@@ -4,7 +4,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { approvedDraft } from './xiaohongshu.mjs';
 
-import { workflow } from '../public/production-workflow.mjs';
+import { maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
@@ -102,7 +102,8 @@ export class TaskStore extends EventEmitter {
     return task;
   }
   create(input, { taskId = randomUUID(), provenance = null } = {}) {
-    const request = textField(input.request);
+    if (typeof input.request === 'string') requireThat(input.request.length <= maxTaskRequestLength, taskRequestLimitMessage);
+    const request = textField(input.request, maxTaskRequestLength);
     const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
     requireThat(Array.isArray(formats) && formats.length && formats.length <= 3 && formats.every(p => ['portrait', 'landscape', 'square'].includes(p)), '请选择画幅');
