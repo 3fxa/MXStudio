@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="live.css">
 </head>
 <body class="live">
-  <header class="live-header"><a class="live-brand" href="/">✳ MXStudio <span>创作工作台</span></a><div><span id="execution-mode" class="muted"></span><span id="connection" class="muted">正在连接</span> <button id="demo-toggle" class="textbtn" type="button">查看演示</button></div></header>
+  <header class="live-header"><a class="live-brand" href="/">✳ MXStudio <span>创作工作台</span></a><div><span id="execution-mode" class="muted"></span><span id="connection" class="muted">正在连接</span><button id="bilibili-logout" class="textbtn" type="button" hidden>断开 B 站</button><button id="demo-toggle" class="textbtn" type="button">查看演示</button></div></header>
   <main class="live-layout">
     <aside class="live-sidebar"><button id="new-task" class="button primary">＋ 新任务</button><label for="task-list">我的任务</label><select id="task-list" aria-label="切换任务"><option value="">选择任务</option></select><nav id="steps" aria-label="创作流程"></nav><small class="muted">本机工作区 · 每步由你确认</small></aside>
     <section class="live-main">
@@ -34,6 +34,14 @@
 
       </section>
     </section>
+    <aside id="bilibili-login" class="live-card" aria-labelledby="bilibili-title" hidden>
+      <h2 id="bilibili-title">登录 B 站获取字幕</h2>
+      <p class="muted">用哔哩哔哩 App 扫码并确认。登录后，工作台会自动重试这条链接。</p>
+      <img id="bilibili-qr" alt="B 站登录二维码" width="224" height="224" hidden>
+      <p id="bilibili-state" role="status"></p>
+      <button id="bilibili-refresh" class="button" type="button" hidden>刷新二维码</button>
+      <button id="bilibili-skip" class="textbtn" type="button">使用已有课程资料</button>
+    </aside>
   </main>
   <script type="module" src="live.js"></script>
 </body>

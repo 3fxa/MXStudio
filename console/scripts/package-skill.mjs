@@ -42,16 +42,16 @@ const runtimeEntries = [
   ...videoSkillEntries,
   ...headMotionEntries,
   ...[
-    'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
+    'agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
     'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
-    'agent-workbench.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
+    'agent-workbench.test.mjs','bilibili-course.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
     'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
+    'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),

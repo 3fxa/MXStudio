@@ -108,16 +108,17 @@ export function codexInvocation(executable = codexExecutable()) {
 }
 
 export class CodexRunner {
-  constructor({ store, repositoryRoot, executable = codexExecutable(), permissions, spawnProcess = spawn }) {
+  constructor({ store, repositoryRoot, executable = codexExecutable(), permissions, spawnProcess = spawn, bilibiliSession }) {
     this.store = store; this.repositoryRoot = repositoryRoot; this.invocation = codexInvocation(executable); this.spawnProcess = spawnProcess; this.jobs = new Map();
     this.settings = executionSettings({ permissions });
+    this.bilibiliSession = bilibiliSession;
   }
   availability() {
     const { command, args } = this.invocation;
     const result = spawnSync(command, [...args, '--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
     return { id: 'codex', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null, execution: this.settings };
   }
-  launch(task) {
+  launch(task, { skipLogin = false } = {}) {
     const id = task.task_id, runId = task.run_id;
     const workspace = this.store.workspace(id), runDir = path.join(this.store.directory(id), 'runs', runId);
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
@@ -225,9 +226,17 @@ export class CodexRunner {
     child.stdin.on('error', () => {});
     const prompt = makePrompt(task, this.repositoryRoot, workspace);
     if (task.stage === 1 && task.workflow === workflow) {
-      readCourse(task.request, runDir, courseAbort.signal)
-        .then(context => { if (!job.stopped) child.stdin.end(prompt+'\n'+context); })
-        .catch(() => { if (!job.stopped) child.stdin.end(prompt+'\n未取得公开字幕。请核对用户提供的课程原文。'); });
+      readCourse(task.request, runDir, courseAbort.signal, { session: this.bilibiliSession, skipLogin })
+        .then(({ context, loginRequired }) => {
+          if (job.stopped || finished) return;
+          if (loginRequired) {
+            this.store.fail(id, runId, '未取得这个视频的字幕。可扫码登录 B 站后重试，或继续使用已有的课程资料。', 'bilibili_login_required');
+            void this.stop(id);
+            return;
+          }
+          child.stdin.end(prompt+'\n'+context);
+        })
+        .catch(() => { if (!job.stopped && !finished) child.stdin.end(prompt+'\n未取得字幕。请核对用户提供的课程原文。'); });
     } else child.stdin.end(prompt);
     return job;
   }

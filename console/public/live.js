@@ -1,6 +1,7 @@
 import { stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoPlan } from './demo-data.mjs';
+import { bindBilibiliLogin } from './bilibili-login.mjs';
 import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
@@ -53,6 +54,13 @@ async function request(route, data, raw = false) {
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
+const bilibili = bindBilibiliLogin(request, async ({ taskId, runId }, skip) => {
+  if (currentId !== taskId || demo) return;
+  await request(`/api/tasks/${taskId}/start`, { run_id: runId, skip_bilibili_login: skip });
+  if (currentId === taskId) notice();
+  await refresh(taskId);
+  await taskList();
+}, notice);
 async function action(fn) {
   if (pending) return; pending = true;
   const buttons = [...document.querySelectorAll('button')].map(button => ({ button, disabled:button.disabled }));
@@ -281,6 +289,7 @@ function renderDemo() {
 }
 
 function enterDemo() {
+  bilibili.stop();
   stream?.abort();
   clearTimeout(refreshTimer);
   restoreDemoFeedbackOptions();
@@ -363,6 +372,7 @@ function showCandidate(candidate, canApprove) {
   previewSelectedStyle();
 }
 function render() {
+  bilibili.sync(demo ? null : task);
   if (demo) { renderDemo(); return; }
   $('#demo-feedback-form').hidden = true;
   $('#demo-toggle').textContent = '查看演示';
@@ -449,6 +459,7 @@ async function connectEvents(id, controller) {
   }
 }
 async function selectTask(id) {
+  if (currentId !== id) bilibili.stop();
   if (demo) {
     const url = new URL(location.href);
     url.searchParams.delete('example');
@@ -526,6 +537,7 @@ const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParam
 if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
+  bilibili.setConnected(session.bilibili_connected === true);
   const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Codex · ${provider.version}` : 'Codex 未安装或不在 PATH 中';
   if (provider.execution) {
     $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}`;

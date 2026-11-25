@@ -123,6 +123,7 @@ export class TaskStore extends EventEmitter {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
       task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
+      delete task.error_code;
     });
   }
   current(task, runId) { requireThat(task.status === 'running' && task.run_id === runId, '执行已结束或版本已过期', 409); }
@@ -228,8 +229,13 @@ export class TaskStore extends EventEmitter {
       task.stage = target; task.status = 'cancelled'; task.candidate = null;
     }, { message });
   }
-  fail(id, runId, message) {
-    return this.change(id, 'failed', task => { this.current(task, runId); task.status = 'failed'; task.error = String(message).slice(0, 6000); });
+  fail(id, runId, message, errorCode) {
+    return this.change(id, 'failed', task => {
+      this.current(task, runId);
+      task.status = 'failed';
+      task.error = String(message).slice(0, 6000);
+      if (errorCode) task.error_code = errorCode;
+    });
   }
   cancel(id) {
     return this.change(id, 'cancelled', task => {

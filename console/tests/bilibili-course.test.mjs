@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createAgentApi } from '../scripts/agent-api.mjs';
+import { BilibiliSession } from '../scripts/bilibili-session.mjs';
+import { readBilibiliSubtitles } from '../scripts/bilibili-subtitles.mjs';
+import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+
+const key = 'a'.repeat(32);
+const credential = 'test%2Csession';
+const bytes = (field, content) => {
+  const buffer = Buffer.from(content);
+  assert.ok(buffer.length < 128);
+  return Buffer.concat([Buffer.from([field * 8 + 2, buffer.length]), buffer]);
+};
+
+test('selects the requested part, handles logged-out metadata and reads logged-in AI subtitles without forwarding cookies to the CDN', async () => {
+  const transcriptUrl = 'https://aisubtitle.hdslb.com/fixture.json';
+  const requests = [];
+  const fetch = async (address, options) => {
+    const url = new URL(address);
+    requests.push(url.pathname);
+    const cookie = options.headers.Cookie;
+    if (url.pathname === '/x/web-interface/view') {
+      assert.equal(url.searchParams.get('bvid'), 'BV1BbKw6XEWq');
+      assert.equal(cookie, undefined);
+      return Response.json({ code: 0, data: { aid: 123, pages: [{ page: 1, cid: 2, duration: 10 }, { page: 2, cid: 3, duration: 32 }] } });
+    }
+    if (url.pathname === '/x/player/wbi/v2') {
+      assert.equal(url.searchParams.get('cid'), '3');
+      return Response.json({ code: 0, data: { need_login_subtitle: !cookie, subtitle: { subtitles: [] } } });
+    }
+    if (url.pathname === '/x/v2/subtitle/web/view') {
+      assert.equal(url.searchParams.get('oid'), '3');
+      assert.equal(url.searchParams.get('pid'), '123');
+      assert.equal(cookie, 'SESSDATA=' + credential);
+      return new Response(bytes(1, bytes(3, Buffer.concat([bytes(3, 'ai-zh'), bytes(5, transcriptUrl)]))));
+    }
+    assert.equal(url.href, transcriptUrl);
+    assert.equal(cookie, undefined);
+    return Response.json({ body: [{ from: 0.001, to: 1.5, content: '测试字幕' }] });
+  };
+  const source = 'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2';
+  const signal = AbortSignal.timeout(5000);
+  assert.deepEqual(await readBilibiliSubtitles(source, signal, { fetch }), { state: 'login_required' });
+  assert.ok(!requests.includes('/fixture.json'));
+  assert.deepEqual(await readBilibiliSubtitles(source, signal, { fetch, credential: { sessdata: credential } }), {
+    state: 'found', srt: '1\n00:00:00,001 --> 00:00:01,500\n测试字幕\n', ai: true, part: 2, cid: 3,
+  });
+});
+
+test('workbench opens the QR only after a subtitle block and retries the same course after scan confirmation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-test-'));
+  let polls = 0;
+  let clock = Date.now();
+  const session = new BilibiliSession(root, {
+    now: () => clock,
+    fetch: async address => {
+      const url = new URL(address);
+      assert.equal(url.hostname, 'passport.bilibili.com');
+      if (url.pathname.endsWith('/generate')) {
+        return Response.json({ code: 0, data: {
+          qrcode_key: key, url: 'https://account.bilibili.com/h5/account-h5/auth/scan-web?qrcode_key=' + key,
+        } });
+      }
+      assert.equal(url.searchParams.get('qrcode_key'), key);
+      clock += 3000;
+      if (++polls === 1) return Response.json({ code: 0, data: { code: 86090 } });
+      return Response.json({ code: 0, data: { code: 0, refresh_token: 'must-not-save' } }, {
+        headers: { 'set-cookie': 'SESSDATA=' + credential + '; Secure; HttpOnly' },
+      });
+    },
+  });
+  const launches = [];
+  const repositoryRoot = path.resolve(import.meta.dirname, '../..');
+  const api = createAgentApi({ root, repositoryRoot, bilibiliSession: session, runnerFactory: store => ({
+    availability: () => ({ available: true, version: 'fixture' }),
+    launch(task, options) {
+      launches.push(task);
+      if (task.request.startsWith('https://') && !session.credential() && !options?.skipLogin) {
+        store.fail(task.task_id, task.run_id, '字幕需要登录', 'bilibili_login_required');
+      } else {
+        store.result(task.task_id, task.run_id, { kind: 'candidate', summary: '课程已读取', content: '示例课程字幕' });
+      }
+    },
+    stop: async () => {},
+    close: async () => {},
+  }) });
+  const assets = path.join(repositoryRoot, 'console/public');
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (await api.handle(req, res, url)) return;
+    const file = path.join(assets, url.pathname === '/' ? 'live.html' : url.pathname);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end(); return; }
+    const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css' };
+    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
+    res.end(fs.readFileSync(file));
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections(); server.close();
+    await api.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const browser = await launch(await loadChromium(path.join(repositoryRoot, 'console')));
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1300, height: 820 } });
+  await page.goto(url + '/#token=' + api.uiToken);
+  await page.getByText('本机已连接').waitFor();
+  const panel = page.getByRole('complementary', { name: '登录 B 站获取字幕' });
+  assert.equal(await panel.isVisible(), false);
+  await page.getByLabel('任务与课程资料').fill('课程原文：缓存复用已有的数据。');
+  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await page.getByRole('heading', { name: '课程已读取' }).waitFor();
+  assert.equal(await panel.isVisible(), false);
+  await page.getByRole('button', { name: '新任务' }).click();
+  await page.getByLabel('任务与课程资料').fill('https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2');
+  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
+  const main = await page.locator('.live-main').boundingBox();
+  const side = await panel.boundingBox();
+  assert.ok(side.x >= main.x + main.width - 1);
+  await panel.getByText('已扫码，请在手机上确认。').waitFor();
+  await page.getByRole('heading', { name: '课程已读取' }).waitFor();
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(launches[1].task_id, launches[2].task_id);
+  assert.notEqual(launches[1].run_id, launches[2].run_id);
+  assert.equal(launches[1].request, launches[2].request);
+  const file = path.join(root, 'bilibili-session.json');
+  assert.equal(fs.readFileSync(file, 'utf8').includes('must-not-save'), false);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(new BilibiliSession(root).credential().sessdata, credential);
+  await page.getByRole('button', { name: '断开 B 站' }).click();
+  await page.getByText('已断开 B 站登录。').waitFor();
+  assert.equal(fs.existsSync(file), false);
+});

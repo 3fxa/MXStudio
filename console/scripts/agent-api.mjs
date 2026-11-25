@@ -7,6 +7,7 @@ import { workflow, productionStages } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { CodexRunner } from './codex-runner.mjs';
 import { ChatService } from './codex-chat.mjs';
+import { BilibiliSession } from './bilibili-session.mjs';
 
 function matches(value, expected) {
   return typeof value === 'string' && typeof expected === 'string' && value.length === expected.length && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
@@ -23,7 +24,7 @@ async function body(req) {
   catch { throw Object.assign(Error('无效 JSON'), { status: 400 }); }
 }
 
-export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = randomBytes(32).toString('hex') }) {
+export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root), uiToken = randomBytes(32).toString('hex') }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
   if (fs.existsSync(lockFile)) {
@@ -36,12 +37,12 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
   fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
   const store = new TaskStore(path.join(root, 'tasks'));
   const chat = new ChatService(store);
-  const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot });
+  const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot, bilibiliSession });
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
-  const start = id => {
+  const start = (id, options) => {
     const task = store.start(id);
-    try { runner.launch(task); } catch (error) { store.fail(id, task.run_id, error.message); }
+    try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
   // Convert the user-visible example into a real task only when the user sends feedback.
@@ -200,7 +201,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
     return motion.get(source);
   };
   async function handle(req, res, url) {
-    if (!url.pathname.startsWith('/api/tasks') && url.pathname !== '/api/agent/session') return false;
+    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/bilibili/logout'].includes(url.pathname)) return false;
     try {
       const agentMatch = /^\/api\/tasks\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/(events|result)$/.exec(url.pathname);
       if (agentMatch) {
@@ -213,7 +214,13 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages }); return true;
+        json(res, 200, { providers: [runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
+      }
+      if (url.pathname === '/api/bilibili/logout') {
+        requireThat(req.method === 'POST', '方法不支持', 405);
+        await body(req);
+        bilibiliSession.logout();
+        json(res, 200, { bilibili_connected: false }); return true;
       }
       if (url.pathname === '/api/tasks') {
         if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
@@ -230,6 +237,17 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       const [, id, action = ''] = match;
       const task = store.get(id);
       if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
+      if (['bilibili/qr', 'bilibili/poll', 'bilibili/cancel'].includes(action)) {
+        requireThat(req.method === 'POST', '方法不支持', 405);
+        const { run_id: runId } = await body(req);
+        const current = store.get(id);
+        requireThat(current.run_id === runId && current.stage === 1 && current.status === 'failed' &&
+          current.error_code === 'bilibili_login_required', '当前课程无需扫码，请刷新后重试。', 409);
+        const owner = id + '/' + runId;
+        if (action === 'bilibili/cancel') { bilibiliSession.cancel(owner); json(res, 200, {}); }
+        else json(res, 200, await (action === 'bilibili/qr' ? bilibiliSession.begin(owner) : bilibiliSession.poll(owner)));
+        return true;
+      }
       if (action === 'chat' && req.method === 'GET') { json(res, 200, chat.view(id)); return true; }
       if (action === 'workspace' && req.method === 'POST') { json(res, 200, chat.save(id, await body(req))); return true; }
       if (action === 'workspace/undo' && req.method === 'POST') { json(res, 200, chat.undo(id, await body(req))); return true; }
@@ -281,14 +299,24 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, uiToken = 
       requireThat(!locks.has(id), '任务正在更新，请稍后重试', 409);
       locks.add(id);
       try {
-        if (action === 'start') json(res, 200, { task: start(id) });
+        if (action === 'start') {
+          const current = store.get(id);
+          requireThat(current.status !== 'running', '当前状态不能启动', 409);
+          if (data.run_id !== undefined) requireThat(current.run_id === data.run_id && current.status === 'failed', '课程输入版本已更新', 409);
+          if (current.error_code === 'bilibili_login_required') await runner.stop(id);
+          bilibiliSession.cancel(id + '/' + current.run_id);
+          json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true }) });
+        }
         else if (action === 'approve') {
           const result = store.answer(id, data);
           if (!result.duplicate && result.task.status === 'idle') { await runner.stop(id); start(id); }
           json(res, 200, { task: store.get(id), duplicate: result.duplicate });
         } else if (action === 'feedback') {
-          store.feedback(id, data); await runner.stop(id); json(res, 200, { task: start(id) });
+          store.feedback(id, data); await runner.stop(id);
+          bilibiliSession.cancel(id + '/' + data.run_id);
+          json(res, 200, { task: start(id, { skipLogin: task.error_code === 'bilibili_login_required' }) });
         } else if (action === 'cancel') {
+          bilibiliSession.cancel(id + '/' + store.get(id).run_id);
           store.cancel(id); await runner.stop(id); json(res, 200, { task: store.get(id) });
         } else if (action === 'motion') {
           const editor = await openMotion(task,data.format,data.view_stage); json(res, 200, { url: editor.url });
