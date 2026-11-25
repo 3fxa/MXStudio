@@ -36,7 +36,7 @@ npm start
 
 示例使用内置内容，风格图、关键帧和 Motion 视频预览用于展示操作。在研究计划示例发送修改意见后，工作台会创建独立的真实任务并调用 Codex；其他示例用于浏览。
 
-正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1)。
+正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
 
 ## 预览与导出
 
