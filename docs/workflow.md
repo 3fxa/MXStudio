@@ -22,7 +22,7 @@
 
 ## 工作安排
 
-内容负责人提炼课程时，视频负责人可先做样片，发布负责人可调查发布方式。分工与验收要求统一在 [RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1) 维护。
+内容负责人提炼课程时，视频负责人可先做样片，发布负责人可调查发布方式。分工与验收要求统一在 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1) 维护。
 
 ## 口播与视频生成如何衔接
 
