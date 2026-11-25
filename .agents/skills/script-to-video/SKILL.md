@@ -7,6 +7,8 @@ description: 根据已确认的中文口播制作本项目的1–3分钟AI Infra
 
 负责05视觉风格、06视频制作及07返修，交付1–3分钟中文动效视频和可继续修改的工程。
 
+口播与文字分镜按 [topic-to-script](../topic-to-script/SKILL.md) 的统一规范交接，制作时引用对应确认版本。
+
 ## 输入与工具
 
 从Issue读取目标、确认记录和已有工程，从 `narration/<视频ID>.md` 读取已确认稿件。制作目标可用 `docs/templates/episode-brief.md` 补充到Issue或工具工作目录。
