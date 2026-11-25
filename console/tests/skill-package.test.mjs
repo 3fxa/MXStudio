@@ -13,6 +13,10 @@ function verifyRouting(repositoryRoot) {
     const task = { workflow: 'codex-materials-v1', stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
     assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if ([3, 4, 6].includes(stage)) {
+      assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
+    }
+    if (stage === 6) assert.ok(prompt.includes('storyboard.md 并列入 artifacts'));
     if (stage >= 5 && stage <= 8) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/script-to-video/SKILL.md')));
       assert.ok(fs.existsSync(path.join(repositoryRoot, '.agents/skills/mx-studio/SKILL.md')));

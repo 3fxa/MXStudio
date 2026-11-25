@@ -40,7 +40,7 @@ node .agents/skills/mxstudio/scripts/install.mjs
 | 工作 | 入口 |
 | --- | --- |
 | 01课程输入、02选题 | [course-to-topics](.agents/skills/course-to-topics/SKILL.md) |
-| 03研究与计划、04口播稿 | [topic-to-script](.agents/skills/topic-to-script/SKILL.md) |
+| 03研究与计划、04口播稿、逐镜分镜设计 | [topic-to-script](.agents/skills/topic-to-script/SKILL.md) |
 | 05视觉风格、06制作、07返修 | [script-to-video](.agents/skills/script-to-video/SKILL.md) |
 | 07预览验收及各阶段审查 | [review-delivery](.agents/skills/review-delivery/SKILL.md) |
 | 08发布包、09发布与沉淀 | [prepare-publication](.agents/skills/prepare-publication/SKILL.md) |

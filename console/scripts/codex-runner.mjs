@@ -27,6 +27,9 @@ export function makePrompt(task, repositoryRoot, workspace) {
   const production = task.workflow === workflow;
   const videoSkills = path.join(repositoryRoot, '.agents', 'skills');
   const skillPath = (name) => path.join(videoSkills, name, 'SKILL.md');
+  const scriptInstructions = production && [3, 4, 6].includes(task.stage)
+    ? `先读取 ${skillPath('topic-to-script')}。使用其中当前阶段的口播或分镜规范，按本轮交付要求提交。`
+    : '';
   const videoInstructions = production && task.stage >= 5 && task.stage <= 8
     ? `先读取 ${skillPath('script-to-video')} 与 ${skillPath('mx-studio')}。涉及角色时读取 ${skillPath('xixi-motion')}，安排字幕或配音时读取 ${skillPath('voice-sync')}。使用当前阶段交付格式；其中的样片只用于参考。`
     : '';
@@ -36,7 +39,7 @@ export function makePrompt(task, repositoryRoot, workspace) {
     '写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿/字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。',
     '先选视觉风格。提供三个不同主题的风格方向，choices 与三个 PNG/JPG 风格参考图按顺序一一对应。只做风格提案。可复用 '+repositoryRoot+'/console/public/motion/style-examples 中 A 工程蓝图、B 扁平插画、C 编辑拼贴三张主题样图，复制到工作目录，按图说明风格。等待网页选定风格。',
-    '已确认风格后，为已选口播稿制作本片分镜关键帧，覆盖主要镜头，优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台用 Motion 渲染为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
+    '已确认风格后，按 topic-to-script 为已选口播稿编写 storyboard.md 并列入 artifacts，逐镜关联口播原句和预计或实际时间；据此制作本片分镜关键帧，覆盖主要镜头，优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台用 Motion 渲染为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
     '依据已选风格与已确认的关键帧创作所有镜头。为每个选定画幅编写 motion/<format>.json。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，需要曦曦时用 character 指定动作和构图；配音任务按实际 WAV 对齐。工作台用 Motion Showreel 逐镜渲染和发布，完成后才会给用户确认。将各 JSON 列入 artifacts。此阶段不导出 MP4。',
     '复核第7步确认的分镜 JSON、内容、时间轴和已生成的逐镜预览（可读取上步快照目录）。提交复核说明供人观看整片。工作台从已确认的工程生成最终预览，不要直接运行 progress.mjs。需要改镜头时反馈到第7步。',
     '准备每个目标平台的标题与正文，保存 copy-<platform>.md，并返回已确认的 narration.md，均位于 workspace 根目录，列入 artifacts。工作台会从确认的各画幅预览用 Motion Showreel 导出 MP4、封面、ZIP；不自行重复导出、存草稿或发布。'
@@ -49,6 +52,7 @@ export function makePrompt(task, repositoryRoot, workspace) {
   界面会完整展示你的输出。面向用户简洁撰写：summary 使用简短标题；content 直接给出本阶段需要审核或选择的结果，删除重复的阶段状态、确认提示、无关的过程说明和技术细节。已在其他字段显示的内容不要重复。根据任务保留必要的来源、制作要求、限制和完整口播稿，确保用户可以作出判断；缺少资料或存在阻塞时说明具体问题。
   每个确认附件的只读快照位于任务目录 candidates/<candidate_id>/<sha256>，可从工作目录上一级读取；请依据这些确认版本创作。
   当前阶段交付要求：${production ? instructions[task.stage - 1] : '沿用 docs/workflow.md 的旧任务阶段要求。'}
+  ${scriptInstructions}
   ${videoInstructions}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
