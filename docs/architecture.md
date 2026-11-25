@@ -25,7 +25,7 @@
 
 候选通过后，交付负责人将口播、成片和复用材料归档到三个正式目录。完整工程沿用制作目录或共享存储，在 Issue 留入口。
 
-选题、计划、分工、团队确认和发布结果记在对应 Issue；[RFC #1](https://www.gitlink.org.cn/p75298136/xixi-ai-infra/issues/1) 管整体安排，[九步流程](workflow.md) 管制作交接。
+选题、计划、分工、团队确认和发布结果记在对应 Issue；[RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1) 管整体安排，[九步流程](workflow.md) 管制作交接。
 
 ## 当前限制
 
