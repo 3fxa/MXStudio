@@ -212,7 +212,6 @@ function renderDemo() {
   $('#candidate-empty').hidden = true;
   $('#candidate-panel').hidden = false;
   $('#candidate-summary').textContent = demoCopy[demoStage - 1][0];
-  $('#candidate-version').textContent = '示例内容';
   let content = demoCopy[demoStage - 1][1];
   if (demoTopic !== 0 && demoStage >= 3) {
     content += '\n\n后续展示 KV Cache 示例内容。';
@@ -311,7 +310,6 @@ function showCandidate(candidate, canApprove) {
     $('#draft-preview-text').textContent = `${draft.title}\n\n${draft.content}\n\n视频 · ${draft.video}`;
   }
   const decision = task.decisions.find(d => d.candidate_id === candidate.candidate_id);
-  $('#candidate-version').textContent = [decision?.choice, 'v'+candidate.revision, candidate.sha256.slice(0,10)].filter(Boolean).join(' · ');
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
   $('#decision-note').hidden = !canApprove;
   $('#approve-form .live-actions').hidden = !canApprove;
@@ -324,7 +322,7 @@ function showCandidate(candidate, canApprove) {
     input.type = 'radio'; input.name = 'choice'; input.value = choice; input.required = canApprove;
     input.disabled = !canApprove;
     input.checked = decision?.choice ? decision.choice === choice : i === 0;
-    label.append(input, document.createTextNode(choice + (!canApprove && input.checked ? ' · 已选择' : ''))); return label;
+    label.append(input, document.createTextNode(choice)); return label;
   }));
   const pictures = candidate.artifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));
   for (const [index, file] of pictures.entries()) {
@@ -381,8 +379,8 @@ function render() {
   const total = stagesFor(task).length - video.length + 1;
   const mainStage = task.stage > video.at(-1) ? task.stage - video.length + 1 : Math.min(task.stage, 5);
   $('#stage-title').textContent = inVideo ? '视频制作' : stagesFor(task)[stage - 1];
-  $('#task-meta').textContent = `${statuses[task.status]} · 第 ${mainStage} / ${total} 步 · v${task.revision}`;
-  if (viewedStage) $('#task-meta').textContent = `已确认 · ${stagesFor(task)[stage - 1]} · 当前进度 ${mainStage} / ${total}`;
+  $('#task-meta').textContent = `${statuses[task.status]} · 第 ${mainStage} / ${total} 步`;
+  if (viewedStage) $('#task-meta').textContent = `当前进度 ${mainStage} / ${total}`;
   renderVideoSteps(stage);
   $('#retry').hidden = !['failed','interrupted','cancelled','idle'].includes(task.status);
   $('#cancel').hidden = task.status === 'complete' || task.status === 'cancelled';
