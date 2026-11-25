@@ -33,6 +33,7 @@ const demoCopy = [
   ['材料包', '竖屏成片、封面、口播稿与小红书文案。'],
 ];
 function renderCandidateContent(markdown) {
+  $('#candidate-content').hidden = false;
   const content = DOMPurify.sanitize(marked.parse(markdown, { breaks:true }), {
     ALLOWED_TAGS: ['h1','h2','h3','h4','h5','h6','p','br','hr','ul','ol','li','strong','em','del','code','pre','blockquote','table','thead','tbody','tr','th','td','a'],
     ALLOWED_ATTR: ['href','title','start'],
@@ -304,7 +305,14 @@ function showCandidate(candidate, canApprove) {
   $('#candidate-panel').hidden = !candidate;
   if (!candidate) return;
   $('#candidate-summary').textContent = candidate.summary;
-  renderCandidateContent(candidate.content);
+  const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
+    && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
+  if (topicDetails) {
+    $('#candidate-content').replaceChildren();
+    $('#candidate-content').hidden = true;
+  } else {
+    renderCandidateContent(candidate.content);
+  }
   $('#draft-preview').hidden = !candidate.xhs_draft;
   if (candidate.xhs_draft) {
     const draft = candidate.xhs_draft;
@@ -319,6 +327,7 @@ function showCandidate(candidate, canApprove) {
     5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.xhs_draft ? '确认并让 Agent 保存草稿' : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
   $('#decision-note').value = '';
+  $('#choices').classList.toggle('topic-choices', Boolean(topicDetails));
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'radio'; input.name = 'choice'; input.value = choice; input.required = canApprove;
@@ -326,6 +335,23 @@ function showCandidate(candidate, canApprove) {
     input.checked = decision?.choice ? decision.choice === choice : i === 0;
     label.append(input, document.createTextNode(choice + (!canApprove && input.checked ? ' · 已选择' : ''))); return label;
   }));
+  if (topicDetails) {
+    for (const [i, label] of Array.from($('#choices').children).entries()) {
+      const input = label.querySelector('input');
+      const text = document.createElement('span');
+      const title = document.createElement('strong');
+      title.id = `topic-title-${i}`;
+      title.textContent = candidate.choices[i];
+      const detail = document.createElement('span');
+      detail.id = `topic-detail-${i}`;
+      detail.className = 'topic-knowledge';
+      detail.textContent = topicDetails[i];
+      input.setAttribute('aria-labelledby', title.id);
+      input.setAttribute('aria-describedby', detail.id);
+      text.append(title, detail);
+      label.replaceChildren(input, text);
+    }
+  }
   const pictures = candidate.artifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');

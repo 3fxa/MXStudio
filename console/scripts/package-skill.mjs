@@ -13,6 +13,8 @@ const skillEntries = [
   'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
 ];
+const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'scripts/transcribe-course.py']
+  .map(name => '.agents/skills/course-to-topics/' + name);
 const videoSkillEntries = [
   ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
   ...[
@@ -27,6 +29,7 @@ const videoSkillEntries = [
   ...['SKILL.md', 'sample-script.json', 'timing.js', 'voices.json'].map(name => 'voice-sync/' + name),
 ].map(name => '.agents/skills/' + name);
 const runtimeEntries = [
+  ...courseSkillEntries,
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',

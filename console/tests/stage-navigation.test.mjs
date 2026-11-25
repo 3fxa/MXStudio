@@ -38,7 +38,7 @@ test('previous stages can be browsed without approving or losing the current sta
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
     requests.push(request);
-    if (url.pathname === `/api/tasks/${taskId}/feedback` && req.method === 'POST') {
+    if ([`/api/tasks/${taskId}/feedback`, `/api/tasks/${taskId}/approve`].includes(url.pathname) && req.method === 'POST') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
@@ -123,4 +123,21 @@ test('previous stages can be browsed without approving or losing the current sta
   await title.getByText('研究与计划').waitFor();
   assert.equal(await title.textContent(),'研究与计划');
   assert.equal(await page.locator('#feedback-form').isVisible(),true);
+
+  const choices = Array.from({ length: 10 }, (_, i) => `选题 ${i + 1}`);
+  const knowledge = choices.map((_, i) => `一句话说明知识点 ${i + 1}。`);
+  const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge };
+  Object.assign(task, { stage: 2, status: 'waiting', candidates: [candidates[0], topics], candidate: topics, decisions: task.decisions.slice(0, 1) });
+  await page.reload();
+  await title.getByText('选题').waitFor();
+  const list = page.locator('#choices');
+  assert.equal(await list.getByRole('radio').count(), 10);
+  assert.deepEqual(await list.locator('.topic-knowledge').allTextContents(), knowledge);
+  assert.equal(await content.isVisible(), false);
+  await list.getByRole('radio', { name: '选题 10', exact: true }).check();
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
+    page.getByRole('button', { name: '确认并继续' }).click(),
+  ]);
+  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 10');
 });
