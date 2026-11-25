@@ -22,11 +22,18 @@ export const resultSchema = {
   },
 };
 
-export function makePrompt(task, repositoryRoot, workspace) {
+function usesTopicSkill(task) {
+  return task.workflow === workflow && task.stage === 2;
+}
+
+export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []) {
   const confirmed = task.decisions.map(d => ({ ...d, candidate: task.candidates.find(c => c.candidate_id === d.candidate_id) }));
   const production = task.workflow === workflow;
   const videoSkills = path.join(repositoryRoot, '.agents', 'skills');
   const skillPath = (name) => path.join(videoSkills, name, 'SKILL.md');
+  const topicInstructions = usesTopicSkill(task)
+    ? `先读取 ${skillPath('course-to-topics')}，按其中「02 选题」的工作台规则执行。`
+    : '';
   const scriptInstructions = production && [3, 4, 6].includes(task.stage)
     ? `先读取 ${skillPath('topic-to-script')}。使用其中当前阶段的口播或分镜规范，按本轮交付要求提交。`
     : '';
@@ -35,8 +42,8 @@ export function makePrompt(task, repositoryRoot, workspace) {
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。粘贴的课程原文可直接使用。无法取得的链接明确说明。提出时长、声音和分镜规格供确认。',
-    '根据已确认课程给出至少三个选题，列入 choices。',
-    '写出有来源的研究与撰写计划；可引用已提供的原文。',
+    '根据已确认课程按推荐顺序给出恰好十个不同的可选标题，列入 choices。choice_details 按相同顺序给出每题对应的一句话知识点，写清机制、操作、判断或取舍。界面从这两个字段展示完整选题，content 只留一句简短的选题说明。资料不足以支撑十项时返回 blocked，并将 choices 和 choice_details 留空。',
+    '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿/字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。',
     '先选视觉风格。提供三个不同主题的风格方向，choices 与三个 PNG/JPG 风格参考图按顺序一一对应。只做风格提案。可复用 '+repositoryRoot+'/console/public/motion/style-examples 中 A 工程蓝图、B 扁平插画、C 编辑拼贴三张主题样图，复制到工作目录，按图说明风格。等待网页选定风格。',
     '已确认风格后，按 topic-to-script 为已选口播稿编写 storyboard.md 并列入 artifacts，逐镜关联口播原句和预计或实际时间；据此制作本片分镜关键帧，覆盖主要镜头，优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台用 Motion 渲染为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
@@ -52,6 +59,8 @@ export function makePrompt(task, repositoryRoot, workspace) {
   界面会完整展示你的输出。面向用户简洁撰写：summary 使用简短标题；content 直接给出本阶段需要审核或选择的结果，删除重复的阶段状态、确认提示、无关的过程说明和技术细节。已在其他字段显示的内容不要重复。根据任务保留必要的来源、制作要求、限制和完整口播稿，确保用户可以作出判断；缺少资料或存在阻塞时说明具体问题。
   每个确认附件的只读快照位于任务目录 candidates/<candidate_id>/<sha256>，可从工作目录上一级读取；请依据这些确认版本创作。
   当前阶段交付要求：${production ? instructions[task.stage - 1] : '沿用 docs/workflow.md 的旧任务阶段要求。'}
+  ${topicInstructions}
+  ${courseSubtitles.length ? '已确认课程对应的带时间字幕（只读）。先阅读原文再选题：' + JSON.stringify(courseSubtitles) : ''}
   ${scriptInstructions}
   ${videoInstructions}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
@@ -124,7 +133,12 @@ export class CodexRunner {
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
     stageDraftVideo(task, this.store, digest);
     const schemaFile = path.join(runDir, 'schema.json'), outputFile = path.join(workspace, `.result-${runId}.json`);
-    fs.writeFileSync(schemaFile, JSON.stringify(resultSchema));
+    const schema = usesTopicSkill(task) ? {
+      ...resultSchema,
+      required: [...resultSchema.required, 'choice_details'],
+      properties: { ...resultSchema.properties, choice_details: { type: 'array', items: { type: 'string' } } },
+    } : resultSchema;
+    fs.writeFileSync(schemaFile, JSON.stringify(schema));
     fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({ schema_version: 1, ...this.settings }));
     fs.writeFileSync(path.join(workspace, 'agent-progress.jsonl'), '');
     const token = randomBytes(32).toString('hex');
@@ -224,7 +238,21 @@ export class CodexRunner {
     child.once('error', error => finish(null, error));
     child.once('close', code => finish(code));
     child.stdin.on('error', () => {});
-    const prompt = makePrompt(task, this.repositoryRoot, workspace);
+    const courseSubtitles = [];
+    if (usesTopicSkill(task)) {
+      const decision = task.decisions.find(item => item.stage === 1);
+      const candidate = task.candidates.find(item => item.candidate_id === decision?.candidate_id);
+      if (/^[a-f0-9-]{36}$/.test(candidate?.run_id)) {
+        const directory = `runs/${candidate.run_id}/course`;
+        const taskDirectory = this.store.directory(id);
+        const sourceDir = path.join(taskDirectory, directory);
+        const names = fs.existsSync(sourceDir) ? fs.readdirSync(sourceDir).sort() : [];
+        for (const name of names.filter(file => /\.(srt|vtt|json|ttml)$/i.test(file))) {
+          try { courseSubtitles.push(safeFile(taskDirectory, `${directory}/${name}`)); } catch { /* No readable subtitle. */ }
+        }
+      }
+    }
+    const prompt = makePrompt(task, this.repositoryRoot, workspace, courseSubtitles);
     if (task.stage === 1 && task.workflow === workflow) {
       readCourse(task.request, runDir, courseAbort.signal, { session: this.bilibiliSession, skipLogin })
         .then(({ context, loginRequired }) => {

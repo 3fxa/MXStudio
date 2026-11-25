@@ -85,6 +85,8 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
+正式任务第 2 步使用 `course-to-topics`。候选包含恰好十个不同的 `choices` 标题和十条同序的 `choice_details` 知识点，每条用一句话说清。页面将两组数据合并成可选列表。资料不足时可返回 `blocked`。
+
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
 可替换执行器的接口见 `CodexRunner`：availability、launch、stop、close；jobs维护当前runId和token。Agent HTTP写入使用 `Authorization: Bearer <run_token>`，地址通过 `XIXI_WORKBENCH_URL`、令牌通过 `XIXI_RUN_TOKEN` 注入子进程环境，不能用于网页审批。事件包含 client_event_id/message，结果使用上述JSON。当前Codex通过stdout和文件回传即可，不依赖沙箱允许localhost网络。

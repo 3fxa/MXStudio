@@ -60,6 +60,14 @@
 .feedback-options { color:var(--muted); font-size:12px; }
 .feedback-options summary { cursor:pointer; margin-bottom:10px; }
 
+.live #choices.topic-choices { gap: 0; padding: 0; }
+.topic-choices label { align-items: flex-start; gap: 12px; padding: 13px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.topic-choices label:has(:enabled) { cursor: pointer; }
+.topic-choices label:has(:checked) { background: var(--pale); }
+.topic-choices label:focus-within { outline: 2px solid var(--purple); outline-offset: -2px; }
+.topic-choices input { flex: none; margin: 4px 0 0; }
+.topic-knowledge { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
 .candidate-markdown { margin:20px 0; line-height:1.8; overflow-wrap:anywhere; }
 .candidate-markdown > * { margin:0 0 .85em; }
 .candidate-markdown > :last-child { margin-bottom:0; }

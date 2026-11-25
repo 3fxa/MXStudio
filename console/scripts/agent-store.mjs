@@ -147,6 +147,16 @@ export class TaskStore extends EventEmitter {
     if (input.kind === 'blocked') return this.fail(id, runId, summary + '\n' + content);
     const choices = input.choices || [], artifacts = input.artifacts || [];
     requireThat(Array.isArray(choices) && choices.length <= 12 && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
+    let choiceDetails;
+    if (task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap) {
+      requireThat(choices.length === 10 && new Set(choices.map(choice => choice.trim())).size === 10, '请选择十个不同的选题标题');
+      requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一句对应的知识点');
+      choiceDetails = input.choice_details.map(detail => {
+        const sentence = textField(detail, 240);
+        requireThat(!/[\r\n]/.test(sentence), '每个选题的知识点请写成一句话');
+        return sentence;
+      });
+    }
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);
     let totalBytes = 0;
@@ -189,6 +199,7 @@ export class TaskStore extends EventEmitter {
     fs.mkdirSync(snapshot, { recursive: true });
     for (const file of files) fs.writeFileSync(path.join(snapshot, file.sha256), file.bytes);
     const candidate = { candidate_id: candidateId, run_id: runId, stage: task.stage, revision: task.revision, summary, content, choices, artifacts: files.map(({ bytes, ...file }) => file), motion_revision: motion?.id || null, submission_hash: submissionHash };
+    if (choiceDetails) candidate.choice_details = choiceDetails;
     if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
     if (draft) candidate.xhs_draft = draft;
     if (receipt) candidate.draft_receipt = receipt;

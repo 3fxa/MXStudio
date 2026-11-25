@@ -13,6 +13,12 @@ function verifyRouting(repositoryRoot) {
     const task = { workflow: 'codex-materials-v1', stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
     assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if (stage === 2) {
+      const skill = path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md');
+      assert.ok(fs.existsSync(skill));
+      assert.ok(prompt.includes(skill));
+      assert.match(prompt, /恰好十个.*choice_details/);
+    }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
     }
@@ -45,6 +51,8 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     assert.equal(fs.existsSync(path.join(runtime, relative)), false, relative);
   }
   for (const relative of [
+    'course-to-topics/references/local-transcription.md',
+    'course-to-topics/scripts/transcribe-course.py',
     'mx-studio/SKILL.md',
     'mx-studio/examples/transformer-v3/index.html',
     'xixi-motion/SKILL.md',

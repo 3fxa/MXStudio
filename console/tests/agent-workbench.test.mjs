@@ -137,7 +137,13 @@ test('from course to a downloadable package, with independent style, frame and p
     const run=store.start(id), input=candidate('阶段 '+stage);
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
-    if (stage===2 || stage===5) input.choices=['甲','乙','丙'];
+    if (stage===2) {
+      input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
+      input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 9) }), /十个不同/);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一句对应/);
+    }
+    if (stage===5) input.choices=['甲','乙','丙'];
     let media;
     if (stage===5 || stage===6) {
       assert.throws(()=>store.result(id,run.run_id,input),/参考图|关键帧/);
