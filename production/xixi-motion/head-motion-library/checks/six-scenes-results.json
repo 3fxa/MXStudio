@@ -1,0 +1,778 @@
+{
+  "errors": [],
+  "alpha": 0,
+  "configurations": 63,
+  "samples": 50823,
+  "usedExpressions": [
+    "curious",
+    "thinking",
+    "explaining",
+    "emphasis",
+    "approval",
+    "encouraging",
+    "puzzled",
+    "inspiration",
+    "laughing",
+    "caution",
+    "mistake",
+    "farewell"
+  ],
+  "cases": [
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.466600974134394
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.058713513277553
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.66190443207745
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.741398100422657
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.297657125391652
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.936701558365712
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.01619522671092
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.536600737505637
+    },
+    {
+      "type": "explain",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.211498684653975
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.57887712383183
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.178652786030625
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.774180581774885
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.925122709018524
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.493921389896741
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.120426166961579
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.271368294205217
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.809189993762743
+    },
+    {
+      "type": "memory",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 5.492081104166459
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.510707733680647
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.092276547264191
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.706011191623588
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.813572797861866
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.352578453733372
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.008876255804921
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.116437862043199
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.612880360202553
+    },
+    {
+      "type": "inspiration",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.31174131998614
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.286087689558485
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.847125429771836
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.500294670857556
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.587482572740896
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.114545053487177
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.801689554039967
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.88887745592342
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.381964677202404
+    },
+    {
+      "type": "emphasis",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 10.103084437222378
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.484896766152474
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.097516825048615
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.680200224095529
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.771336669179504
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.36115345374435
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.96664012712256
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.057776572206535
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.624790082440086
+    },
+    {
+      "type": "warning",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.253080030149476
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.578299487723484
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.205018892579005
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.77360294566654
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.924177486295775
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.53706592788501
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.119480944238717
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 9.270055484867953
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 8.8691129631909
+    },
+    {
+      "type": "greeting",
+      "variant": "opening",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 5.492130135030834
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 110,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 11.437320802552449
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 110,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 10.939631263717274
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 110,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 11.697716036542374
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 180,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 11.898474861568047
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 180,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 11.38234470240809
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 180,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 12.158870095558086
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 250,
+      "target": {
+        "x": 305,
+        "y": 420,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 12.359628920583646
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 250,
+      "target": {
+        "x": 80,
+        "y": 470,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 11.82505814109902
+    },
+    {
+      "type": "greeting",
+      "variant": "farewell",
+      "size": 250,
+      "target": {
+        "x": 250,
+        "y": 340,
+        "width": 330,
+        "height": 145
+      },
+      "maxStepPer120fps": 7.322576500576588
+    }
+  ]
+}

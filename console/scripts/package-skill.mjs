@@ -26,12 +26,21 @@ const videoSkillEntries = [
   ].map(name => 'xixi-motion/' + name),
   ...['SKILL.md', 'sample-script.json', 'timing.js', 'voices.json'].map(name => 'voice-sync/' + name),
 ].map(name => '.agents/skills/' + name);
+const headMotionEntries = [
+  'README.md', 'package.json', 'index.html', 'gallery.css', 'gallery.js',
+  'scene-renderer.js', 'library.js', 'motions.js', 'manifest.json', 'render.html',
+  'scripts/export.cjs',
+  ...['approval', 'caution', 'curious', 'emphasis', 'encouraging', 'explaining',
+    'farewell', 'inspiration', 'laughing', 'mistake', 'puzzled', 'thinking']
+    .map(name => 'assets/' + name + '.png'),
+].map(name => 'production/xixi-motion/head-motion-library/' + name);
 const runtimeEntries = [
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
+  ...headMotionEntries,
   ...[
     'agent-api.mjs','agent-store.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
     'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',

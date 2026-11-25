@@ -7,6 +7,20 @@ description: 根据用户角色原图制作讲解、记忆提示、灵感、强�
 
 让用户角色围绕教学对象表演。先检查原图、分层和本次任务，复用已确认的外观、衣着和配件。新角色默认复用动作意图与时序，按身体比例重设锚点；缺少部位时跳过对应动作，不假设任意PNG都有完整骨骼。
 
+## 大头表情动效库（待审核）
+
+用户选定的 12 张大头表情已编排为六类可调用动作：讲解、帮助记忆、灵感、强调、警告、开场与告别。当前为待审核候选，先独立检查再插入课程。
+
+- [使用与接入说明](../../../production/xixi-motion/head-motion-library/README.md)
+- [六场景审核页](../../../production/xixi-motion/head-motion-library/index.html)
+- [组件](../../../production/xixi-motion/head-motion-library/library.js) 与 [动作定义](../../../production/xixi-motion/head-motion-library/motions.js)
+
+默认采用这套大头贴纸时，传入真实目标框、画幅、角色尺寸、主视频起始时间、时长与语义节点；按主视频绝对时间取帧。移动后停在知识点旁，避开目标正文和字幕；片头片尾可以放大，讲解与 recap 缩小。换目标位置后重新规划，检查整段路线而不只看最终站位。
+
+这是原表情换图、连续位移和整体歪头，不是全身走路、教鞭、手势或连续面部骨骼。不要用大头素材声称完成了原全身参考中的动作。需要全身角色时仍按下面规则独立制作。角色组件不画课程内容，不生成声音；录音完成后按语义重设时序。
+
+预览：从仓库根目录执行 `python3 -m http.server 8080 --bind 127.0.0.1`，访问 `/production/xixi-motion/head-motion-library/`。复用时可将整个库目录复制到其他工程；网页运行不依赖 npm，离线透明序列导出需按说明安装 Playwright，WebM/MOV 编码另需 FFmpeg。
+
 ## 动作与插入时机
 
 | 动作 | 表演目的 | 典型位置 |

@@ -1,0 +1,5 @@
+exports/
+export-*/
+*.zip
+checks/*.png
+!checks/six-scenes-contact.png
