@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
-import { codexExecutable, codexInvocation } from '../scripts/codex-runner.mjs';
+import { codexInvocation } from '../scripts/codex-runner.mjs';
 
 test('an installed skill stores tasks and demo previews outside its package', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'MXStudio team '));
@@ -37,9 +37,9 @@ test('a Codex executable override remains usable after changing to a task direct
     else process.env.XIXI_CODEX_BIN = previous;
   });
   process.env.XIXI_CODEX_BIN = './tools/codex';
-  assert.equal(codexExecutable(), path.resolve('tools','codex'));
+  assert.deepEqual(codexInvocation(), { command: path.resolve('tools','codex'), args: [] });
   process.env.XIXI_CODEX_BIN = 'team-codex';
-  assert.equal(codexExecutable(), 'team-codex');
+  assert.deepEqual(codexInvocation(), { command: 'team-codex', args: [] });
   process.env.XIXI_CODEX_BIN = './队列试验/Codex 工具.mjs';
   assert.deepEqual(codexInvocation(), {
     command: process.execPath, args: [path.resolve('队列试验', 'Codex 工具.mjs')],

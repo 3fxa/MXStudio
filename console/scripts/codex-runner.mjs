@@ -9,7 +9,7 @@ import { safeFile, digest } from './agent-store.mjs';
 
 import { browserDraftInstructions, stageDraftVideo } from './xiaohongshu.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
-import { executionSettings, execArguments } from './codex-launch.mjs';
+import { codexCommand, executionSettings, execArguments } from './codex-launch.mjs';
 
 export const resultSchema = {
   type: 'object', additionalProperties: false,
@@ -70,54 +70,13 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   下列JSON是任务及已确认版本。只执行当前阶段，已有决定直接复用；返修反馈优先。\n${JSON.stringify({ task_id: task.task_id, run_id: task.run_id, revision: task.revision, stage: task.stage, request: task.request, confirmed, feedback: task.feedback, previous_candidates: task.candidates.filter(c => c.stage === task.stage).slice(-2) })}`;
 }
 
-export function codexExecutable() {
-  const override = process.env.XIXI_CODEX_BIN;
-  if (override) {
-    if (/[\\/]/.test(override) || /\.[cm]?js$/i.test(override)) return path.resolve(override);
-    if (process.platform !== 'win32' || override.toLowerCase() !== 'codex') return override;
-  }
-  if (process.platform === 'win32') return windowsCodex();
-  const bundled = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
-  return process.platform === 'darwin' && fs.existsSync(bundled) ? bundled : 'codex';
-}
-
-function windowsCodex() {
-  for (const entry of (process.env.Path || process.env.PATH || '').split(path.delimiter)) {
-    const directory = entry.replace(/^"(.*)"$/, '$1');
-    if (!path.isAbsolute(directory) || /\\WindowsApps(?:\\|$)/i.test(directory)) continue;
-    const binary = path.join(directory, 'codex.exe');
-    if (fs.existsSync(binary)) return binary;
-    const npmLauncher = path.join(directory, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
-    if (fs.existsSync(npmLauncher)) return npmLauncher;
-  }
-  if (process.env.LOCALAPPDATA) {
-    const appRuntime = path.join(process.env.LOCALAPPDATA, 'OpenAI', 'Codex', 'bin', 'codex.exe');
-    if (fs.existsSync(appRuntime)) return appRuntime;
-  }
-  // Query the registered Store app without enumerating Program Files or launching the Electron shell.
-  const command = [
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    "Get-AppxPackage -Name 'OpenAI.*' | Where-Object { $_.Name -in 'OpenAI.Codex', 'OpenAI.ChatGPT-Desktop' } | Select-Object -ExpandProperty InstallLocation",
-  ].join('; ');
-  const app = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
-    encoding: 'utf8', timeout: 5000, windowsHide: true,
-  });
-  for (const location of (app.stdout || '').trim().split(/\r?\n/)) {
-    if (!path.isAbsolute(location)) continue;
-    const binary = path.join(location, 'app', 'resources', 'codex.exe');
-    if (fs.existsSync(binary)) return binary;
-  }
-  return 'codex.exe';
-}
-
-export function codexInvocation(executable = codexExecutable()) {
-  return /\.[cm]?js$/i.test(executable)
-    ? { command: process.execPath, args: [path.resolve(executable)] }
-    : { command: executable, args: [] };
+export function codexInvocation(executable) {
+  const { command, prefix } = codexCommand({ executable });
+  return { command, args: prefix };
 }
 
 export class CodexRunner {
-  constructor({ store, repositoryRoot, executable = codexExecutable(), permissions, spawnProcess = spawn, bilibiliSession }) {
+  constructor({ store, repositoryRoot, executable, permissions, spawnProcess = spawn, bilibiliSession }) {
     this.store = store; this.repositoryRoot = repositoryRoot; this.invocation = codexInvocation(executable); this.spawnProcess = spawnProcess; this.jobs = new Map();
     this.settings = executionSettings({ permissions });
     this.bilibiliSession = bilibiliSession;
