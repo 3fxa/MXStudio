@@ -18,6 +18,117 @@ const bytes = (field, content) => {
   return Buffer.concat([Buffer.from([field * 8 + 2, buffer.length]), buffer]);
 };
 
+test('automatically encrypts existing sessions and keeps them usable after restart', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-migration-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'bilibili-session.json');
+  const keyFile = path.join(root, 'bilibili-session.key');
+  const now = Date.now();
+  const legacy = { sessdata: credential, expires_at: now + 60_000 };
+  fs.writeFileSync(file, JSON.stringify(legacy));
+
+  const session = new BilibiliSession(root, { now: () => now });
+  const api = createAgentApi({ root, repositoryRoot: path.resolve(import.meta.dirname, '../..'), bilibiliSession: session });
+  t.after(() => api.close());
+  assert.equal(fs.readFileSync(file, 'utf8').includes(credential), false);
+  assert.deepEqual(session.credential(), legacy);
+  const encrypted = fs.readFileSync(file, 'utf8');
+  assert.equal(encrypted.includes(credential), false);
+  assert.equal(encrypted.includes('sessdata'), false);
+  assert.equal(JSON.parse(encrypted).algorithm, 'aes-256-gcm');
+  assert.equal(fs.readFileSync(keyFile).length, 32);
+  assert.deepEqual(new BilibiliSession(root, { now: () => now }).credential(), legacy);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600);
+  }
+
+  // Re-encrypting the same value uses a fresh IV, even with the same local key.
+  fs.writeFileSync(file, JSON.stringify(legacy));
+  assert.deepEqual(new BilibiliSession(root, { now: () => now }).credential(), legacy);
+  assert.notEqual(JSON.parse(fs.readFileSync(file, 'utf8')).iv, JSON.parse(encrypted).iv);
+
+  // Expired legacy credentials are also converted when read.
+  fs.writeFileSync(file, JSON.stringify({ ...legacy, expires_at: now - 1 }));
+  assert.equal(new BilibiliSession(root, { now: () => now }).credential(), null);
+  assert.equal(fs.readFileSync(file, 'utf8').includes(credential), false);
+});
+
+test('rejects tampered sessions and can save a new login after the key is lost', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-tamper-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'bilibili-session.json');
+  const keyFile = path.join(root, 'bilibili-session.key');
+  const now = Date.now();
+  fs.writeFileSync(file, JSON.stringify({ sessdata: credential, expires_at: now + 60_000 }));
+  const fetch = async address => {
+    if (new URL(address).pathname.endsWith('/generate')) {
+      return Response.json({ code: 0, data: {
+        qrcode_key: key, url: 'https://account.bilibili.com/h5/account-h5/auth/scan-web?qrcode_key=' + key,
+      } });
+    }
+    return Response.json({ code: 0, data: { code: 0 } }, {
+      headers: { 'set-cookie': 'SESSDATA=' + credential + '; Secure; HttpOnly' },
+    });
+  };
+  const session = new BilibiliSession(root, { now: () => now, fetch });
+  assert.equal(session.credential().sessdata, credential);
+  const encrypted = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const tag = Buffer.from(encrypted.tag, 'base64');
+  tag[0] ^= 1;
+  fs.writeFileSync(file, JSON.stringify({ ...encrypted, tag: tag.toString('base64') }));
+  assert.equal(session.credential(), null);
+  await session.begin('task/run');
+  assert.equal((await session.poll('task/run')).state, 'connected');
+  assert.equal(session.credential().sessdata, credential);
+
+  fs.rmSync(keyFile);
+  assert.equal(session.credential(), null);
+  await session.begin('task/retry');
+  assert.equal((await session.poll('task/retry')).state, 'connected');
+  assert.equal(new BilibiliSession(root, { now: () => now }).credential().sessdata, credential);
+  assert.equal(fs.readFileSync(file, 'utf8').includes(credential), false);
+
+  fs.writeFileSync(keyFile, Buffer.from([0]));
+  assert.equal(session.credential(), null);
+  await session.begin('task/repair');
+  assert.equal((await session.poll('task/repair')).state, 'connected');
+  assert.equal(new BilibiliSession(root, { now: () => now }).credential().sessdata, credential);
+  session.logout();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(keyFile), false);
+});
+
+test('keeps the original legacy session if encryption cannot be initialized', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-migration-fail-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'bilibili-session.json');
+  const legacy = JSON.stringify({ sessdata: credential, expires_at: Date.now() + 60_000 });
+  fs.writeFileSync(file, legacy);
+  fs.mkdirSync(path.join(root, 'bilibili-session.key'));
+  assert.throws(() => new BilibiliSession(root).credential(), /无法加密保存/);
+  assert.equal(fs.readFileSync(file, 'utf8'), legacy);
+});
+
+test('does not migrate credentials without the workbench lock and releases the lock on migration failure', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-lock-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryRoot = path.resolve(import.meta.dirname, '../..');
+  const file = path.join(root, 'bilibili-session.json');
+  const lockFile = path.join(root, 'server.lock');
+  const legacy = JSON.stringify({ sessdata: credential, expires_at: Date.now() + 60_000 });
+  fs.writeFileSync(file, legacy);
+  fs.writeFileSync(lockFile, String(process.pid));
+  assert.throws(() => createAgentApi({ root, repositoryRoot }), /已有工作台服务/);
+  assert.equal(fs.readFileSync(file, 'utf8'), legacy);
+
+  fs.rmSync(lockFile);
+  fs.mkdirSync(path.join(root, 'bilibili-session.key'));
+  assert.throws(() => createAgentApi({ root, repositoryRoot }), /无法加密保存/);
+  assert.equal(fs.existsSync(lockFile), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), legacy);
+});
+
 test('selects the requested part, handles logged-out metadata and reads logged-in AI subtitles without forwarding cookies to the CDN', async () => {
   const transcriptUrl = 'https://aisubtitle.hdslb.com/fixture.json';
   const requests = [];
@@ -133,10 +244,14 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.notEqual(launches[1].run_id, launches[2].run_id);
   assert.equal(launches[1].request, launches[2].request);
   const file = path.join(root, 'bilibili-session.json');
-  assert.equal(fs.readFileSync(file, 'utf8').includes('must-not-save'), false);
+  const stored = fs.readFileSync(file, 'utf8');
+  assert.equal(stored.includes('must-not-save'), false);
+  assert.equal(stored.includes(credential), false);
+  assert.equal(stored.includes('sessdata'), false);
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(new BilibiliSession(root).credential().sessdata, credential);
   await page.getByRole('button', { name: '断开 B 站' }).click();
   await page.getByText('已断开 B 站登录。').waitFor();
   assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(path.join(root, 'bilibili-session.key')), false);
 });

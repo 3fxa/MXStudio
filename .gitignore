@@ -7,3 +7,5 @@ __pycache__/
 !.env.example
 .cache/
 .DS_Store
+bilibili-session.json
+bilibili-session.key
