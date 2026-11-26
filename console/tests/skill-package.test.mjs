@@ -17,7 +17,7 @@ function verifyRouting(repositoryRoot) {
       const skill = path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md');
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
-      assert.match(prompt, /恰好十个.*choice_details/);
+      assert.match(prompt, /恰好五个.*choice_details/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));

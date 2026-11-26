@@ -138,9 +138,9 @@ test('from course to a downloadable package, with independent style, frame and p
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
     if (stage===2) {
-      input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
+      input.choices = Array.from({ length:5 }, (_, index) => `选题 ${index + 1}`);
       input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
-      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 9) }), /十个不同/);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /五个不同/);
       assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一句对应/);
     }
     if (stage===5) input.choices=['甲','乙','丙'];
@@ -428,4 +428,27 @@ test('XHS draft handoff binds the human-reviewed video, draft text and browser r
   assert.equal(saved.candidate.draft_receipt.title, manifest.title);
   assert.equal(saved.status, 'waiting');
   assert.equal(submit(receipt).candidate.candidate_id, saved.candidate.candidate_id);
+});
+
+
+test('topic tags and source times survive storage and reject mismatched metadata', t => {
+  const store = new TaskStore(temporary(t));
+  let task = store.start(store.create({ request: '选题来源元数据验证' }).task_id);
+  task = store.result(task.task_id, task.run_id, candidate());
+  store.answer(task.task_id, { candidate_id: task.candidate.candidate_id, sha256: task.candidate.sha256 });
+  task = store.start(task.task_id);
+  const choices = Array.from({ length: 5 }, (_, index) => `题目 ${index + 1}`);
+  const result = {
+    ...candidate(), choices,
+    choice_details: choices.map(() => '本题的推荐理由。'),
+    choice_tags: ['推荐首选 · 反直觉爆点', '悬念追问', '荒诞反差', '拆错觉', '避大坑'],
+    choice_sources: choices.map(() => '第二课 36:00–40:00'),
+  };
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_tags: ['缺少四条'] }), /对应的特点标签与来源时间/);
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_sources: choices.map(() => '第二课\n36:00') }), /单行/);
+  task = store.result(task.task_id, task.run_id, result);
+  const saved = new TaskStore(store.root).get(task.task_id).candidate;
+  assert.deepEqual(saved.choice_tags, result.choice_tags);
+  assert.deepEqual(saved.choice_sources, result.choice_sources);
+  assert.equal(saved.sha256, task.candidate.sha256);
 });
