@@ -15,3 +15,7 @@ Codex 在第 7 步按确认稿和关键帧为每种画幅创作真实分镜。�
 可在镜头添加 `character: {"variant":"explain","position":[0.75,0.85],"height":0.24}`。`position` 是角色停留位置的归一化脚底坐标，`height` 是角色可见高度占画面高度的比例。动作可选 `explain`、`remember`、`inspire`、`emphasize` 和 `warn`。工作台将这段动作的进场、停留、离场映射到镜头时长。先预览实际位移、角色与图解的遮挡，再确认构图。动作和原图由 [曦曦动作 Skill](../../.agents/skills/xixi-motion/SKILL.md) 提供。
 
 可在镜头添加 `captions: [[0.25, 2.75, "缓存命中时直接读取数据。"]]`。字幕时间从该镜开始计算，区间左闭右开，按顺序排列且互不重叠。工作台将字幕烧入预览、封面和 MP4；按语义拆行，给底部字幕留空间。[配音匹配 Skill](../../.agents/skills/voice-sync/SKILL.md) 说明如何按实际录音校准字幕与动作锚点。无录音时可使用临时时间轴，并在候选中注明。
+
+## 本地配音 Skill
+
+配音任务从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../production/voice-sync/references/workbench.md) 生成音轨并对齐。先依据真实时长与事件调整分镜，再调用 `workbench.py bind-motion` 生成最终 JSON：audio 为工作目录内 WAV，captions 为每镜局部时间。voice_sync 元数据记录原稿、音频哈希、对齐方法、粒度和事件，供 Agent 核对。适配器不自动修改镜头长度；缺少模型或实际时间戳时明确阻塞。未要求配音的任务保留原流程。
