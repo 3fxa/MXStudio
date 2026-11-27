@@ -36,7 +36,15 @@ const headMotionEntries = [
     'farewell', 'inspiration', 'laughing', 'mistake', 'puzzled', 'thinking']
     .map(name => 'assets/' + name + '.png'),
 ].map(name => 'production/xixi-motion/head-motion-library/' + name);
+const voiceSyncEntries = [
+  'SKILL.md','README.md','catalog.json',
+  'scripts/voice_sync.py','scripts/worker.py','scripts/timing.py','scripts/workbench.py',
+  'references/engines.md','references/input-output.md','references/workbench.md',
+  'assets/qinghe/reference.wav','assets/qinghe/reference.txt',
+  'tests/test_voice_sync.py','tests/test_workbench.py',
+].map(name => 'production/voice-sync/' + name);
 const runtimeEntries = [
+  ...voiceSyncEntries,
   ...courseSkillEntries,
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
@@ -46,12 +54,12 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...[
     'agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
-    'motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
+    'voice-context.mjs','motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
     'agent-workbench.test.mjs','bilibili-course.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
-    'skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
+    'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
     'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',

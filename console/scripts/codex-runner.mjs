@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { snapshotVoiceInput } from './voice-context.mjs';
 import { readCourse } from './course-input.mjs';
 import { workflow, stagesFor } from '../public/production-workflow.mjs';
 import { safeFile, digest } from './agent-store.mjs';
@@ -63,6 +64,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   ${courseSubtitles.length ? '已确认课程对应的带时间字幕（只读）。先阅读原文再选题：' + JSON.stringify(courseSubtitles) : ''}
   ${scriptInstructions}
   ${videoInstructions}
+  ${production && task.stage === 7 ? `若本次要求配音，读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md。该目录是第4步确认稿的哈希校验副本；不从当前草稿或样片取词。通过 workbench.py prepare 创建本轮请求，按用户选声生成、对齐，再用 bind-motion 接到本轮各画幅 JSON。用户指定声音优先；清禾 qinghe 是可选的课程克隆女声，四种模型内置声音仍可选择。没有配音要求不自动合成；缺少模型、权限或可靠时间戳就明确阻塞，不用估计秒数冒充已对齐。` : ''}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
   ${task.stage >= 5 ? '使用 '+repositoryRoot+'/vendor/skills/motion-showreel/SKILL.md。制作工程为 ./motion，网页已提供原生进度窗口。'+(production ? '工作台负责逐镜发布、预览和导出，任务只提交当前阶段所需文件。' : '参照 references/progress.md，用确定性的 render(t) 组织实际镜头。只有预览已确认且进入材料包步骤后才导出。') : ''}
@@ -91,6 +93,7 @@ export class CodexRunner {
     const workspace = this.store.workspace(id), runDir = path.join(this.store.directory(id), 'runs', runId);
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
     stageDraftVideo(task, this.store, digest);
+    if (task.workflow === workflow && task.stage === 7) snapshotVoiceInput(task, this.store.directory(id), workspace);
     const schemaFile = path.join(runDir, 'schema.json'), outputFile = path.join(workspace, `.result-${runId}.json`);
     const schema = usesTopicSkill(task) ? {
       ...resultSchema,

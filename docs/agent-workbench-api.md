@@ -108,3 +108,11 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 `cd console && npm run check && npm test` 检查既有编辑器行为与新增任务状态、候选版本、附件安全、幂等确认、过期回传、SSE续传、重启恢复、角色权限及Codex进程协议。测试夹具明确标识，不代替真实模型连通验证。
 
 Codex协议参考：[OpenAI 官方非交互模式说明](https://learn.chatgpt.com/docs/non-interactive-mode)。
+
+## 本地 voice-sync 接入
+
+第7步启动时，执行器通过 `console/scripts/voice-context.mjs` 校验第4步确认记录与 narration.md 附件哈希，写入本轮 workspace/voice-input/<run_id>/narration.md 和 context.json。副本携带任务、run、候选和原稿版本，不读取正在编辑的草稿，不生成新的审批。没有确认稿时不伪造内容。
+
+用户要求配音时，Agent 调用 [voice-sync](../production/voice-sync/SKILL.md) 和 [工作台适配脚本](../production/voice-sync/references/workbench.md)。声音先生成并对齐，画面再按真实时间编排，bind-motion 把同版本 WAV、字幕与动作锚点接到 motion/<format>.json，由既有制作器继续预览与导出。未要求配音时不触发生成。缺少模型/权限/可靠时间戳时报告具体阻塞，不把已有无声预演时间冒充实录。
+
+清禾 qinghe 与四种内置音色位于同一声音目录配置；其参考是用户明确授权随本次仓库分发的 Transformer 第一课音轨片段。其他个人上传的声音、权重和任务运行记录均不打包。此改动不新增网页选声面板，不改变 Edge TTS 的独立实现；跨系统模型实推与完整声音端到端仍待实测。
