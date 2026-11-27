@@ -8,7 +8,8 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
-import { courseUrl } from '../scripts/course-input.mjs';
+import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 import { stageDraftVideo } from '../scripts/xiaohongshu.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
@@ -25,6 +26,58 @@ function temporary(t) {
 test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
   assert.equal(courseUrl('直接提供原文'),null);
+});
+
+test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
+  const store = new TaskStore(temporary(t));
+  const request = '课程 https://www.bilibili.com/video/BV123abc/?p=2';
+  const raw = '1\n00:00:01,000 --> 00:00:03,000\n这里讲缓存命中\n';
+  assert.ok(hasSubtitleCues(`lecture.srt\n${raw}`));
+  assert.ok(hasSubtitleCues('WEBVTT\n\n00:01.000 --> 00:03.000 align:start\n这里讲缓存命中'));
+  assert.equal(hasSubtitleCues('课程中的 00:01 出现了缓存命中。'), false);
+
+  const initial = store.start(store.create({ request }).task_id);
+  const id = initial.task_id;
+  const workspace = store.workspace(id);
+  const initialRun = path.join(store.directory(id), 'runs', initial.run_id);
+  const source = path.join(initialRun, 'course', 'course.zh.srt');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, raw);
+  assert.throws(() => store.result(id, initial.run_id, candidate()), /课程逐字稿尚未提交/);
+
+  const firstArtifact = courseTranscriptPath(initial.run_id);
+  fs.mkdirSync(path.dirname(path.join(workspace, firstArtifact)), { recursive: true });
+  assert.match(makePrompt(initial, repositoryRoot, workspace), /删除字幕序号、时间戳/);
+  fs.writeFileSync(path.join(workspace, firstArtifact), '## 缓存命中\n\n这里讲缓存命中。\n');
+  store.result(id, initial.run_id, { ...candidate(), artifacts: [firstArtifact] });
+  store.feedback(id, { run_id: initial.run_id, revision: initial.revision, target_stage: 1, message: '调整分段' });
+  const revised = store.start(id);
+  const runDirectory = path.join(store.directory(id), 'runs', revised.run_id);
+  const reused = await readCourse(request, runDirectory, new AbortController().signal, {
+    previousRunDirectory: initialRun,
+    session: { credential: () => assert.fail('Previously saved subtitles should be used before login') },
+  });
+  assert.equal(reused.hasSubtitles, true);
+  assert.match(reused.context, /\?p=2/);
+  assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
+  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [firstArtifact] }), /课程逐字稿尚未提交/);
+
+  const revisedArtifact = courseTranscriptPath(revised.run_id);
+  const revisedFile = path.join(workspace, revisedArtifact);
+  fs.mkdirSync(path.dirname(revisedFile), { recursive: true });
+  fs.writeFileSync(revisedFile, ' \n');
+  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [revisedArtifact] }), /内容为空/);
+  const markdown = '## 缓存命中\n\n这里讲缓存命中。\n\n确认命中之后，就能读取缓存中的数据。\n';
+  fs.writeFileSync(revisedFile, markdown);
+  const { candidate: current } = store.result(id, revised.run_id, { ...candidate(), artifacts: [revisedArtifact] });
+  const { task: next } = store.answer(id, { candidate_id: current.candidate_id, sha256: current.sha256 });
+  fs.writeFileSync(revisedFile, '尚未确认的改动');
+  const snapshot = path.join(store.directory(id), 'candidates', current.candidate_id, current.artifacts[0].sha256);
+  assert.equal(fs.readFileSync(snapshot, 'utf8'), markdown);
+  assert.ok(makePrompt(next, repositoryRoot, workspace).includes(snapshot));
+
+  const imported = store.start(store.create({ request: raw }).task_id);
+  assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
 });
 
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {

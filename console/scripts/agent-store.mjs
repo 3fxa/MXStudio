@@ -4,7 +4,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { approvedDraft } from './xiaohongshu.mjs';
 
-import { maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { courseTranscriptPath, maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
@@ -176,6 +177,12 @@ export class TaskStore extends EventEmitter {
     const workspace = this.workspace(id);
     let motion;
     if (task.workflow === workflow) {
+      if (task.stage === 1) {
+        const transcript = files.find(file => file.path === courseTranscriptPath(runId));
+        const runDirectory = path.join(this.directory(id), 'runs', runId);
+        const hasSubtitles = hasSubtitleCues(task.request) || courseSubtitleFiles(runDirectory).length > 0;
+        if (hasSubtitles || transcript) requireThat(transcript?.bytes.toString('utf8').trim(), '课程逐字稿尚未提交或内容为空，请重试课程输入。');
+      }
       if (task.stage >= 7) requireThat(media, '需要本机制作器完成渲染校验');
       if (task.stage === 7 || task.stage === 8) {
         for (const format of task.formats) {

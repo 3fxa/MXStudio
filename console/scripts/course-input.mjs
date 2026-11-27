@@ -3,6 +3,18 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
 
+export function hasSubtitleCues(text) {
+  return /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m.test(text);
+}
+
+export function courseSubtitleFiles(runDirectory) {
+  const directory = path.join(runDirectory, 'course');
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /^course\.[\w.-]+\.(srt|vtt|json|ttml)$/i.test(entry.name))
+    .map(entry => entry.name).sort();
+}
+
 export function courseUrl(request) {
   const match = request.match(
     /https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]+|av\d+)(?:\/)?(?:\?[^\s<>]*)?/i,
@@ -14,11 +26,20 @@ export function courseUrl(request) {
   return result.href;
 }
 
-export async function readCourse(request, runDirectory, signal, { session, skipLogin = false } = {}) {
+export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory } = {}) {
   const url = courseUrl(request);
-  if (!url) return { context: "" };
+  if (!url) return { context: "", hasSubtitles: hasSubtitleCues(request) };
   const destination = path.join(runDirectory, "course");
   fs.mkdirSync(destination, { recursive: true });
+  const previousSubtitles = previousRunDirectory ? courseSubtitleFiles(previousRunDirectory) : [];
+  if (previousSubtitles.length) {
+    const files = previousSubtitles.map(name => {
+      const file = path.join(destination, name);
+      fs.copyFileSync(path.join(previousRunDirectory, 'course', name), file);
+      return file;
+    });
+    return { hasSubtitles: true, context: `沿用同一课程已取得的原始字幕。来源 ${url}。请读取带时间轴的字幕文件：${JSON.stringify(files)}` };
+  }
   const credential = session?.credential();
   let result;
   try { result = await readBilibiliSubtitles(url, signal, { credential }); }
@@ -26,7 +47,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
   if (result?.state === "found") {
     const file = path.join(destination, "course.zh.srt");
     fs.writeFileSync(file, result.srt);
-    return { context: `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
+    return { hasSubtitles: true, context: `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
   }
   const code = await new Promise((resolve) => {
     const proc = spawn(
@@ -56,11 +77,9 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     proc.once("close", resolve);
   });
   if (code === 0) {
-    const subtitles = fs
-      .readdirSync(destination)
-      .filter((name) => /^course\.[\w.-]+\.(srt|vtt|json|ttml)$/i.test(name));
+    const subtitles = courseSubtitleFiles(runDirectory);
     if (subtitles.length)
-      return { context: (
+      return { hasSubtitles: true, context: (
         "已取得公开字幕。来源 " +
         url +
         "。读取本轮目录中的字幕文件作为课程资料：" +
@@ -71,7 +90,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     if (credential) session.invalidate(credential);
     if (!skipLogin) return { loginRequired: true };
   }
-  return { context: (
+  return { hasSubtitles: hasSubtitleCues(request), context: (
     "未取得该链接的中文字幕：" +
     url +
     "。使用用户已提供的原文或附件；如果只有链接，返回 blocked，请用户补充字幕或课程原文。"

@@ -13,7 +13,7 @@ const skillEntries = [
   'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
 ];
-const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'scripts/transcribe-course.py']
+const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
   .map(name => '.agents/skills/course-to-topics/' + name);
 const videoSkillEntries = [
   ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
