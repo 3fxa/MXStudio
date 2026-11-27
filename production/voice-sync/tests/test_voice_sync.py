@@ -193,6 +193,27 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(r1['lines'][1]['speaker'], 'xixi')
         self.assertEqual([x['line_id'] for x in r1['lines']], [x['line_id'] for x in r2['lines'][1:]])
 
+    def test_markdown_headings_do_not_discard_following_narration(self):
+        cases = [
+            ('# 开场\n旁白：先看输入是怎么进来的。\n\n接着看结果。',
+             [('narrator', '先看输入是怎么进来的。'), ('narrator', '接着看结果。')]),
+            ('# 开场\r\n旁白：先看输入。\r\n## 提醒\r\n曦曦：再看结果。',
+             [('narrator', '先看输入。'), ('xixi', '再看结果。')]),
+            ('###\n#hashtag不是标题。\n\n旁白：保留正文里的 # 符号。',
+             [('narrator', '#hashtag不是标题。'), ('narrator', '保留正文里的 # 符号。')]),
+        ]
+        for index, (content, expected) in enumerate(cases):
+            with self.subTest(index=index):
+                source = self.root / f'heading-{index}.md'
+                source.write_text(content, encoding='utf-8')
+                args = type('Args', (), dict(source=str(source), out=str(self.root / f'heading-{index}.json'),
+                                            script_id='fixture', revision='1', confirmed=True,
+                                            narrator='serena', character='vivian'))()
+                cli.prepare(args)
+                lines = cli.read(args.out)['lines']
+                self.assertEqual([(line['speaker'], line['display_text']) for line in lines], expected)
+                self.assertEqual([line['spoken_text'] for line in lines], [text for _, text in expected])
+
     def test_package_is_self_contained_and_excludes_personal_material(self):
         import zipfile
         output = self.root / 'skill.zip'

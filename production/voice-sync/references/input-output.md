@@ -83,3 +83,5 @@ python scripts/voice_sync.py align --bundle "/path/to/voice-v1" --out "/path/to/
 ## 使用已有本地 ASR 核对内容
 
 `check-audio --bundle <版本包> --model-path <已有MLX-ASR快照> --python <MLX环境Python> --out <新报告JSON>` 可以在不下载模型的情况下，对比各片段的自动识别文本与已知原稿。它不返回词级时间，不是强制对齐；同音字和专业术语差异需试听核对，不自动把文本相似度当成发音质量。
+
+Markdown 输入按行识别 ATX 标题（`#` 至 `######` 后接空白或行尾）；标题后的正文即使没有空行也会保留。标题作为分段边界，后续旁白或角色标签独立解析；正文中的 `#` 不按标题删除。

@@ -153,10 +153,15 @@ def prepare(args):
         content = source.read_text(encoding='utf-8')
         if any(marker in content for marker in ('$$', '```', '【画面')):
             raise VoiceError('Source mixes narration and production notes; supply confirmed structured JSON')
+        # A heading ends at its newline, even without a blank line before prose.
+        # Keep a paragraph boundary so the next speaker label is parsed independently.
+        content = '\n'.join(
+            '' if re.fullmatch(r' {0,3}#{1,6}(?:[ \t]+.*)?', line) else line
+            for line in content.splitlines())
         lines, occurrences = [], {}
         for paragraph in re.split(r'\n\s*\n', content.strip()):
             paragraph = paragraph.strip()
-            if not paragraph or paragraph.startswith('#'):
+            if not paragraph:
                 continue
             speaker = 'narrator'
             match = re.match(r'^(旁白|曦曦|narrator|xixi)[：:]\s*', paragraph)
