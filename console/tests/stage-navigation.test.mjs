@@ -126,20 +126,24 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await title.textContent(),'研究与计划');
   assert.equal(await page.locator('#feedback-form').isVisible(),true);
 
-  const choices = Array.from({ length: 10 }, (_, i) => `选题 ${i + 1}`);
+  const choices = Array.from({ length: 5 }, (_, i) => `选题 ${i + 1}`);
   const knowledge = choices.map((_, i) => `一句话说明知识点 ${i + 1}。`);
-  const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge };
+  const tags = ['推荐首选 · 反直觉爆点', '划边界 · 悬念追问', '荒诞反差', '拆错觉', '避大坑'];
+  const sources = choices.map((_, index) => `第二课 ${30 + index}:00–${31 + index}:00`);
+  const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge, choice_tags: tags, choice_sources: sources };
   Object.assign(task, { stage: 2, status: 'waiting', candidates: [candidates[0], topics], candidate: topics, decisions: task.decisions.slice(0, 1) });
   await page.reload();
   await title.getByText('选题').waitFor();
   const list = page.locator('#choices');
-  assert.equal(await list.getByRole('radio').count(), 10);
-  assert.deepEqual(await list.locator('.topic-knowledge').allTextContents(), knowledge);
+  assert.equal(await list.getByRole('radio').count(), 5);
+  assert.deepEqual(await list.locator('.topic-card-reason').allTextContents(), knowledge);
   assert.equal(await content.isVisible(), false);
-  await list.getByRole('radio', { name: '选题 10', exact: true }).check();
+  assert.deepEqual(await list.locator('.topic-badge').allTextContents(), tags);
+  assert.deepEqual(await list.locator('.topic-card-source').allTextContents(), sources);
+  await list.getByRole('radio', { name: '选题 5', exact: true }).check();
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
     page.getByRole('button', { name: '确认并继续' }).click(),
   ]);
-  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 10');
+  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 5');
 });

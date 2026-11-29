@@ -345,7 +345,6 @@ function showCandidate(candidate, canApprove) {
   if (topicDetails) {
     for (const [i, label] of Array.from($('#choices').children).entries()) {
       const input = label.querySelector('input');
-      const text = document.createElement('span');
       const title = document.createElement('strong');
       title.id = `topic-title-${i}`;
       title.textContent = candidate.choices[i];
@@ -355,8 +354,25 @@ function showCandidate(candidate, canApprove) {
       detail.textContent = topicDetails[i];
       input.setAttribute('aria-labelledby', title.id);
       input.setAttribute('aria-describedby', detail.id);
-      text.append(title, detail);
-      label.replaceChildren(input, text);
+      label.classList.add('topic-card');
+      const top = document.createElement('div');
+      top.className = 'topic-card-top';
+      const meta = document.createElement('div');
+      meta.className = 'topic-card-meta';
+      const number = document.createElement('span');
+      number.className = 'topic-num';
+      number.textContent = String(i + 1).padStart(2, '0');
+      const badge = document.createElement('span');
+      badge.className = `topic-badge${i === 0 ? ' primary' : ''}`;
+      badge.textContent = candidate.choice_tags?.[i] || (i === 0 ? '推荐首选' : '备选');
+      meta.append(number, badge);
+      top.append(meta, input);
+      title.className = 'topic-card-title';
+      detail.classList.add('topic-card-reason');
+      const source = document.createElement('span');
+      source.className = 'topic-card-source';
+      source.textContent = candidate.choice_sources?.[i] || '原片时间待定位';
+      label.replaceChildren(top, source, title, detail);
     }
   }
   const pictures = candidate.artifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));

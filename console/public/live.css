@@ -107,3 +107,26 @@
   .live-header>div { gap: 12px; }
   .live-header #execution-mode { display: none; }
 }
+
+/* Topic cards reuse the workbench palette and leave surrounding panels intact. */
+.live #choices.topic-choices { display: grid; gap: 14px; margin: 16px 0 20px; padding: 0; }
+.live label.topic-card { display: grid; align-items: stretch; gap: 10px; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.live label.topic-card:hover { border-color: var(--purple); }
+.live label.topic-card:has(input:checked) { background: var(--pale); border-color: var(--purple); box-shadow: 0 0 0 2px color-mix(in srgb, var(--purple) 20%, transparent); }
+.live label.topic-card:focus-within { outline: 2px solid var(--purple); outline-offset: 3px; }
+.live .topic-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.live .topic-card-top input { width: 16px; height: 16px; margin: 0; flex: none; }
+.live .topic-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.live .topic-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: var(--muted); }
+.live .topic-card:has(input:checked) .topic-num { color: var(--purple); }
+.live .topic-badge { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-size: 12px; }
+.live .topic-badge.primary { background: var(--purple); border-color: var(--purple); color: white; font-weight: 500; }
+.live .topic-card-title { display: block; font-size: 18px; font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.live .topic-card-reason { display: block; margin: 0; font-size: 14px; line-height: 1.75; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .live label.topic-card { padding: 16px; }
+  .live .topic-card-title { font-size: 16px; }
+  .live .topic-card-reason { font-size: 13px; }
+}
+
+.live .topic-card-source { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--purple); }
