@@ -1,4 +1,4 @@
-import { maxTaskRequestLength, stagesFor, taskRequestLimitMessage, workflow } from './production-workflow.mjs';
+import { courseTranscriptPath, maxTaskRequestLength, stagesFor, taskRequestLimitMessage, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoPlan } from './demo-data.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
@@ -33,8 +33,8 @@ const demoCopy = [
   ['预览与修改', '播放整片，检查字幕与画面。\n\n这是演示内容。要提交修改，请返回工作台并选择真实任务。'],
   ['材料包', '竖屏成片、封面、口播稿与小红书文案。'],
 ];
-function renderCandidateContent(markdown) {
-  $('#candidate-content').hidden = false;
+function renderMarkdown(target, markdown) {
+  target.hidden = false;
   const content = DOMPurify.sanitize(marked.parse(markdown, { breaks:true }), {
     ALLOWED_TAGS: ['h1','h2','h3','h4','h5','h6','p','br','hr','ul','ol','li','strong','em','del','code','pre','blockquote','table','thead','tbody','tr','th','td','a'],
     ALLOWED_ATTR: ['href','title','start'],
@@ -47,7 +47,7 @@ function renderCandidateContent(markdown) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
   }
-  $('#candidate-content').replaceChildren(content);
+  target.replaceChildren(content);
 }
 function notice(message = '') { $('#notice').textContent = message; }
 async function request(route, data, raw = false) {
@@ -220,12 +220,15 @@ function renderDemo() {
   $('#demo-feedback-form').hidden = demoStage !== 3;
   $('#candidate-empty').hidden = true;
   $('#candidate-panel').hidden = false;
+  $('#candidate-summary').hidden = false;
   $('#candidate-summary').textContent = demoCopy[demoStage - 1][0];
   let content = demoCopy[demoStage - 1][1];
   if (demoTopic !== 0 && demoStage >= 3) {
     content += '\n\n后续展示 KV Cache 示例内容。';
   }
   $('#draft-preview').hidden = true;
+  $('#course-transcript').hidden = true;
+  $('#course-transcript-body').replaceChildren();
   $('#keyframes').replaceChildren();
   $('#artifacts').replaceChildren();
   $('#approve-form').hidden = true;
@@ -259,7 +262,7 @@ function renderDemo() {
     });
     content += '\n\n关键帧来自原有视频工程。';
   }
-  renderCandidateContent(content);
+  renderMarkdown($('#candidate-content'), content);
 
   const showMotion = videoStages().includes(demoStage);
   if (showMotion) {
@@ -304,6 +307,30 @@ function enterDemo() {
   renderDemo();
 }
 
+function showCourseTranscript(artifactRoute) {
+  const section = $('#course-transcript');
+  const body = $('#course-transcript-body');
+  section.hidden = !artifactRoute;
+  body.replaceChildren();
+  if (!artifactRoute) return;
+
+  const article = document.createElement('article');
+  article.className = 'candidate-markdown transcript-text';
+  article.tabIndex = 0;
+  article.setAttribute('aria-labelledby', 'course-transcript-title');
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.textContent = '正在载入逐字稿…';
+  article.append(status);
+  body.append(article);
+  request(artifactRoute, undefined, true).then(async response => {
+    const markdown = await response.text();
+    if (article.isConnected) renderMarkdown(article, markdown);
+  }).catch(() => {
+    if (article.isConnected) status.textContent = '逐字稿暂时无法显示，可刷新页面重试或下载文件。';
+  });
+}
+
 function showCandidate(candidate, canApprove) {
   previewUrls.forEach(url => URL.revokeObjectURL(url));
   previewUrls = [];
@@ -311,15 +338,21 @@ function showCandidate(candidate, canApprove) {
   displayedCandidate = candidate?.candidate_id || null;
   displayedCanApprove = canApprove;
   $('#candidate-panel').hidden = !candidate;
+  const transcript = candidate?.stage === 1
+    ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id))
+    : null;
+  const artifactRoute = file => `/api/tasks/${task.task_id}/artifacts/${candidate.candidate_id}/${file.sha256}`;
+  showCourseTranscript(transcript ? artifactRoute(transcript) : null);
   if (!candidate) return;
+  $('#candidate-summary').hidden = Boolean(transcript);
   $('#candidate-summary').textContent = candidate.summary;
   const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  if (topicDetails) {
+  if (transcript || topicDetails) {
     $('#candidate-content').replaceChildren();
     $('#candidate-content').hidden = true;
   } else {
-    renderCandidateContent(candidate.content);
+    renderMarkdown($('#candidate-content'), candidate.content);
   }
   $('#draft-preview').hidden = !candidate.xhs_draft;
   if (candidate.xhs_draft) {
@@ -330,7 +363,7 @@ function showCandidate(candidate, canApprove) {
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
   $('#decision-note').hidden = !canApprove;
   $('#approve-form .live-actions').hidden = !canApprove;
-  $('#approve-form button').textContent = task.workflow === workflow && candidate.stage >= 5 ? ({
+  $('#approve-form button').textContent = transcript ? '确认逐字稿，开始选题' : task.workflow === workflow && candidate.stage >= 5 ? ({
     5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.xhs_draft ? '确认并让 Agent 保存草稿' : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
   $('#decision-note').value = '';
@@ -375,7 +408,8 @@ function showCandidate(candidate, canApprove) {
       label.replaceChildren(top, source, title, detail);
     }
   }
-  const pictures = candidate.artifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));
+  const visibleArtifacts = transcript ? [transcript] : candidate.artifacts;
+  const pictures = visibleArtifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');
     caption.textContent = candidate.stage === 5 ? candidate.choices[index] || file.path : file.path;
@@ -394,7 +428,7 @@ function showCandidate(candidate, canApprove) {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
       });
     }
-    request(`/api/tasks/${task.task_id}/artifacts/${candidate.candidate_id}/${file.sha256}`, undefined, true)
+    request(artifactRoute(file), undefined, true)
       .then(async response => {
         const bytes = await response.arrayBuffer();
         if (!figure.isConnected) return;
@@ -403,12 +437,13 @@ function showCandidate(candidate, canApprove) {
         previewUrls.push(url); figure.prepend(img);
       }).catch(() => { if (figure.isConnected) caption.textContent += ' · 图片加载失败'; });
   }
-  $('#artifacts').replaceChildren(...candidate.artifacts.map(file => {
-    const button = document.createElement('button'); button.className = 'button'; button.textContent = file.path === 'MXStudio.zip' ? '下载完整材料包 ZIP' : file.path;
-    const owner = task.task_id;
+  $('#artifacts').replaceChildren(...visibleArtifacts.map(file => {
+    const button = document.createElement('button'); button.className = 'button';
+    button.textContent = file === transcript ? '下载逐字稿 Markdown' : file.path === 'MXStudio.zip' ? '下载完整材料包 ZIP' : file.path;
+    const route = artifactRoute(file);
     button.addEventListener('click', () => action(async () => {
-      const response = await request(`/api/tasks/${owner}/artifacts/${candidate.candidate_id}/${file.sha256}`, undefined, true);
-      const url = URL.createObjectURL(await response.blob()), a = document.createElement('a'); a.href = url; a.download = file.path.split('/').at(-1); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const response = await request(route, undefined, true);
+      const url = URL.createObjectURL(await response.blob()), a = document.createElement('a'); a.href = url; a.download = file === transcript ? '课程逐字稿.md' : file.path.split('/').at(-1); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     })); return button;
   }));
   previewSelectedStyle();

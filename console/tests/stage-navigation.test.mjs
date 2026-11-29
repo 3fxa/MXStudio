@@ -6,6 +6,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 
 const consoleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(consoleRoot, 'public');
@@ -27,6 +28,14 @@ test('previous stages can be browsed without approving or losing the current sta
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
   const candidates = [candidate(1,'课程输入内容\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
+  const course = candidates[0];
+  course.run_id = '602926fe-528c-4ab0-859f-7d05b669ef31';
+  course.artifacts = [
+    { path:courseTranscriptPath(course.run_id), sha256:'b'.repeat(64) },
+    { path:'course.zh.srt', sha256:'c'.repeat(64) },
+  ];
+  const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
+  const transcript = '## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'导航回归', status:'waiting',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -51,6 +60,7 @@ test('previous stages can be browsed without approving or losing the current sta
     if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{available:true,version:'fixture'}]}));
     if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
     if (url.pathname === `/api/tasks/${taskId}`) return res.end(JSON.stringify({task}));
+    if (url.pathname === transcriptRoute) return res.end(transcript);
     if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
     if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
@@ -77,11 +87,24 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await title.textContent(),'课程输入');
   const content = page.locator('#candidate-content');
-  assert.equal(await content.locator('p').first().textContent(),'课程输入内容');
-  assert.equal(await content.getByText('保留字幕').isVisible(),true);
+  assert.equal(await content.isVisible(),false);
+  assert.equal(await page.locator('#candidate-summary').isVisible(),false);
+  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['下载逐字稿 Markdown']);
+  const reader = page.getByRole('region', { name:'课程逐字稿' });
+  await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
+  assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
+  assert.equal(await reader.locator('img, [onerror]').count(), 0);
+  assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
+  const downloadPending = page.waitForEvent('download');
+  await page.getByRole('button', { name:'下载逐字稿 Markdown' }).click();
+  const download = await downloadPending;
+  assert.equal(download.suggestedFilename(), '课程逐字稿.md');
+  assert.equal(fs.readFileSync(await download.path(), 'utf8'), transcript);
   assert.equal(await page.locator('#candidate-expand').count(),0);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.equal(await title.textContent(),'选题');
+  assert.equal(await reader.isVisible(),false);
+  assert.equal(await page.locator('#candidate-summary').isVisible(),true);
   assert.equal(await content.locator('h3').textContent(),'选题结果');
   assert.equal(await content.locator('ul > li').count(),2);
   assert.equal(await content.locator('strong').textContent(),'课程出处');

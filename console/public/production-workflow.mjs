@@ -1,6 +1,7 @@
 export const workflow = "codex-materials-v1";
 export const maxTaskRequestLength = 100_000;
 export const taskRequestLimitMessage = '任务与课程资料合计最多 10 万字，请截取需要制作的片段。';
+export const courseTranscriptPath = runId => `course/${runId}/course-transcript.md`;
 export const productionStages = [
   "课程输入",
   "选题",
