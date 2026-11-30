@@ -85,7 +85,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 简要记录来源与资料范围。界面的课程输入结果只显示该逐字稿附件快照。第 2 步优先使用已确认的逐字稿，候选包含恰好十个不同的 `choices` 标题和十条同序的 `choice_details` 知识点，每条用一句话说清。页面将两组数据合并成可选列表。资料不足时可返回 `blocked`。
+正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 简要记录来源与资料范围。界面的课程输入结果只显示该逐字稿附件快照。第 2 步优先使用已确认的逐字稿，候选包含恰好五个不同的 `choices` 标题和五条同序的 `choice_details` 推荐理由（每条单行一句话），并可附带同序的 `choice_tags` 特点标签与 `choice_sources` 来源时间。页面将这些字段合并展示为单选卡片列表。资料不足时可返回 `blocked`。
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
