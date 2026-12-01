@@ -157,6 +157,18 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button', {name:'查看演示'}).click();
   assert.equal(await sourceInput.inputValue(), 'https://example.com/courses/kv-cache');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
+  const steps = page.getByRole('navigation', { name:'创作流程' });
+  const workspace = page.locator('#stage-workspace');
+  await page.setViewportSize({ width:1440, height:900 });
+  const sidebarSteps = await steps.boundingBox();
+  assert.ok(sidebarSteps.x + sidebarSteps.width <= (await workspace.boundingBox()).x);
+  await page.setViewportSize({ width:720, height:900 });
+  const topSteps = await steps.boundingBox();
+  assert.ok(topSteps.y + topSteps.height <= (await workspace.boundingBox()).y);
+  assert.ok(await steps.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+    const bounds = button.getBoundingClientRect();
+    return bounds.width > 0 && bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
+  })));
   await page.getByRole('button', {name:'确认逐字稿，开始选题'}).click();
   assert.equal(await page.locator('#choices .topic-card').count(), 5);
   await page.getByRole('button', {name:'确认并继续'}).click();

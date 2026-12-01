@@ -91,10 +91,11 @@ function steps() {
     const done = !!task && group.every(stage => task.decisions.some(decision => decision.stage === stage));
     const target = group.includes(active) ? active : demo ? group[0] : group.find(stage => stage === task?.stage) ?? group.findLast(canViewStage);
     button.className = `live-step ${done ? 'done' : ''} ${group.includes(active) ? 'active' : ''}`;
+    button.disabled = target == null;
     if (group.includes(active)) button.setAttribute('aria-current', 'step');
     const number = document.createElement('span'); number.textContent = done ? '✓' : String(index + 1).padStart(2,'0');
     button.append(number, document.createTextNode(group.length > 1 ? '视频制作' : names[group[0] - 1]));
-    button.addEventListener('click', () => { if (target) showStage(target); });
+    button.addEventListener('click', () => showStage(target));
     return button;
   }));
 }
