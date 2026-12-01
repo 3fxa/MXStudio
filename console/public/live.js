@@ -14,7 +14,6 @@ window.addEventListener('hashchange', () => {
   if (new URLSearchParams(location.hash.slice(1)).has('token')) location.reload();
 });
 let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer;
-const feedbackViews = new Map(), feedbackTargets = new Map();
 let demo = false, demoStage = 1, demoStyle = 'technical', demoTopic = 0;
 const demoStyles = [
   { id:'technical', title:'工程蓝图', image:'a' },
@@ -217,6 +216,7 @@ function renderDemo() {
   $('#draft-receipt').hidden = true;
   $('#feedback-form').hidden = true;
   $('#demo-feedback-form').hidden = demoStage !== 3;
+  $('#demo-feedback-history').hidden = demoStage !== 3;
   $('#candidate-empty').hidden = true;
   $('#candidate-panel').hidden = false;
   $('#candidate-summary').hidden = false;
@@ -455,6 +455,7 @@ function render() {
   bilibili.sync(demo ? null : task);
   if (demo) { renderDemo(); return; }
   $('#demo-feedback-form').hidden = true;
+  $('#demo-feedback-history').hidden = true;
   $('#demo-toggle').textContent = '查看演示';
   $('#feedback-form').hidden = false;
   $('#create-form').hidden = !!task; $('#task-panel').hidden = !task; steps();
@@ -477,14 +478,6 @@ function render() {
   const latestProgress = task.events.filter(event => event.type === 'progress' && event.run_id === task.run_id).at(-1)?.message;
   $('#candidate-empty').textContent = task.status === 'running' ? (latestProgress || '正在处理当前步骤…') : task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
-  if (feedbackViews.get(task.task_id) !== stage) {
-    feedbackTargets.delete(task.task_id);
-    feedbackViews.set(task.task_id, stage);
-  }
-  const selected = feedbackTargets.get(task.task_id);
-  $('#target-stage').replaceChildren(...stagesFor(task).slice(0, task.stage).map((name, i) => new Option(`返回 ${name}`, String(i+1))));
-  const defaultTarget = task.workflow === workflow && stage === 8 ? 7 : stage;
-  $('#target-stage').value = selected && Number(selected) <= task.stage ? selected : String(defaultTarget);
   if (inVideo) {
     const formatSelect = $('#motion-format'), selectedFormat = formatSelect.value;
     formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏',landscape:'横屏',square:'方形'})[f],f)));
@@ -543,7 +536,7 @@ async function selectTask(id) {
   }
   demo = false;
   stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; displayedCandidate = null; motionTask = null;
-  $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; $('#target-stage').value = ''; notice();
+  $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; notice();
   localStorage.setItem('xixi_live_task', id || '');
   if (!id) { task = null; render(); return; }
   await refresh(id); lastEvent = task.events.at(-1)?.event_id || 0;
@@ -553,9 +546,6 @@ async function selectTask(id) {
 $('#motion-format').onchange = () => render();
 $('#choices').onchange = () => previewSelectedStyle();
 $('#motion-frame').onload = () => previewSelectedStyle();
-$('#target-stage').onchange = event => {
-  if (task && !demo) feedbackTargets.set(task.task_id, event.target.value);
-};
 $('#demo-feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   const message = $('#demo-feedback').value;
   if (!message.trim()) throw Error('请填写修改意见。');
@@ -606,8 +596,15 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
 $('#retry').onclick = () => action(async () => { await request(`/api/tasks/${currentId}/start`, {}); await refresh(currentId); });
 $('#cancel').onclick = () => action(async () => { await request(`/api/tasks/${currentId}/cancel`, {}); await refresh(currentId); });
 $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
-  await request(`/api/tasks/${currentId}/feedback`, { message:$('#feedback').value, run_id:task.run_id, revision:task.revision, target_stage:Number($('#target-stage').value), shot:$('#shot').value || null, time_seconds:$('#time').value === '' ? null : Number($('#time').value), motion_revision:$('#motion-revision').value || null });
-  $('#feedback').value = ''; notice(); await refresh(currentId); await taskList();
+  const message = $('#feedback').value.trim();
+  if (!message) throw Error('请填写修改意见。');
+  await request(`/api/tasks/${currentId}/feedback`, {
+    message, run_id: task.run_id, revision: task.revision, target_stage: viewedStage ?? task.stage,
+  });
+  $('#feedback').value = '';
+  await refresh(currentId);
+  if (!task.error) notice('修改意见已发送。');
+  await taskList();
 }); };
 steps();
 const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('example');

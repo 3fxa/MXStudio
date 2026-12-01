@@ -125,10 +125,22 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#approve-form').isVisible(),true);
   assert.equal(requests.some(request=>request.method === 'POST'),false);
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  await page.locator('#feedback').fill('选题请更面向新手');
+  const feedback = page.locator('#feedback-form');
+  assert.equal(await feedback.getByRole('combobox').count(), 0);
+  assert.equal(await feedback.locator('details').count(), 0);
+  const feedbackInput = feedback.getByRole('textbox', {name:'修改意见'});
+  const initialHeight = await feedbackInput.evaluate(input => input.clientHeight);
+  assert.equal(await feedbackInput.evaluate(input => getComputedStyle(input).resize), 'none');
+  await feedbackInput.fill(Array(5).fill('修改意见').join('\n'));
+  const expandedHeight = await feedbackInput.evaluate(input => input.clientHeight);
+  assert.ok(expandedHeight > initialHeight);
+  await feedbackInput.fill(Array(20).fill('修改意见').join('\n'));
+  assert.ok(await feedbackInput.evaluate(input => input.scrollHeight > input.clientHeight));
+  await feedbackInput.fill('选题请更面向新手');
+  assert.equal(await feedbackInput.evaluate(input => input.clientHeight), initialHeight);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/feedback') && response.request().method() === 'POST'),
-    page.locator('#feedback-form button[type="submit"], #feedback-form button:not([type])').click(),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
   ]);
   const sent = requests.find(request=>request.path.endsWith('/feedback') && request.method === 'POST');
   assert.equal(sent.body.message,'选题请更面向新手');
