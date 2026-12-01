@@ -42,10 +42,10 @@ test("repository reader rejects traversal, secrets, oversized files and symlinks
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "narration"));
   fs.writeFileSync(path.join(root, ".env"), "private");
-  fs.symlinkSync(
-    path.join(root, ".env"),
-    path.join(root, "narration/linked.md"),
-  );
+  const outside = path.join(root, "private");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "linked.md"), "private");
+  fs.symlinkSync(outside, path.join(root, "narration/linked"), "junction");
   fs.writeFileSync(
     path.join(root, "narration/large.md"),
     "x".repeat(512 * 1024 + 1),
@@ -54,7 +54,7 @@ test("repository reader rejects traversal, secrets, oversized files and symlinks
     ".env",
     "../README.md",
     "narration/../.env",
-    "narration/linked.md",
+    "narration/linked/linked.md",
     "narration/large.md",
     "narration/secret.json",
     "/README.md",

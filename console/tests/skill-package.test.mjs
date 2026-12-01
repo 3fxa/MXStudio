@@ -54,6 +54,8 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     'course-to-topics/references/local-transcription.md',
     'course-to-topics/references/workbench-transcript.md',
     'course-to-topics/scripts/transcribe-course.py',
+    'topic-to-script/SKILL.md',
+    'topic-to-script/references/technical-review.md',
     'mx-studio/SKILL.md',
     'mx-studio/examples/transformer-v3/index.html',
     'xixi-motion/SKILL.md',

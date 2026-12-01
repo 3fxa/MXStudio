@@ -18,6 +18,13 @@ npm start
 
 打开终端显示的完整本机链接，按 Ctrl+C 停止。端口冲突时可设置 `XIXI_PORT`（例如 `XIXI_PORT=4175 npm start`）。服务仅监听本机，不作为团队服务器。
 
+Windows 源码开发可直接使用 PowerShell。准备 Node.js 22 或更高版本、npm、已登录的 Codex 和带 libx264、ffprobe 的 FFmpeg。在仓库根目录运行以下命令。第一条准备依赖并检查浏览器、编码器和登录状态，检查通过后执行第二条，在空闲端口打开工作台。
+
+```powershell
+node .\.agents\skills\mxstudio\scripts\start.mjs --setup --check
+node .\.agents\skills\mxstudio\scripts\start.mjs --open --port 0
+```
+
 前端无需构建。`public/` 也能单独用于静态预览，但仓库文件读取与本机导出需要这里的 Node 服务。
 
 ## Agent 接入（本地分支）
