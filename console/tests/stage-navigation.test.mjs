@@ -38,7 +38,7 @@ test('previous stages can be browsed without approving or losing the current sta
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
   const transcript = '## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
   const task = {
-    task_id:taskId, workflow:'codex-materials-v1', request:'导航回归', status:'waiting',
+    task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
     decisions:[{stage:1,candidate_id:'candidate-1'},{stage:2,candidate_id:'candidate-2',choice:'选题二'}],
     candidates, candidate:candidates[2], events:[],
@@ -91,7 +91,13 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await content.isVisible(),false);
   assert.equal(await page.locator('#candidate-summary').isVisible(),false);
   assert.equal(await page.locator('#artifacts button').count(), 0);
-  const reader = page.getByRole('region', { name:'课程逐字稿' });
+  const sourceInput = page.getByRole('textbox', {name:'课程输入', exact:true});
+  assert.equal(await sourceInput.inputValue(), task.request);
+  assert.equal(await sourceInput.evaluate(input => input.readOnly), true);
+  await sourceInput.click();
+  assert.equal(await sourceInput.evaluate(input => getComputedStyle(input).outlineStyle), 'none');
+  const reader = page.getByRole('region', { name:'课程整理结果' });
+  assert.equal(await reader.getByRole('heading', {name:'课程逐字稿'}).count(), 0);
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
@@ -100,6 +106,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.match(await currentStep.textContent(), /选题$/);
   assert.equal(await reader.isVisible(),false);
+  assert.equal(await sourceInput.isVisible(), false);
   assert.equal(await page.locator('#candidate-summary').isVisible(),true);
   assert.equal(await content.locator('h3').textContent(),'选题结果');
   assert.equal(await content.locator('ul > li').count(),2);
@@ -148,6 +155,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
+  assert.equal(await sourceInput.inputValue(), 'https://example.com/courses/kv-cache');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   await page.getByRole('button', {name:'确认逐字稿，开始选题'}).click();
   assert.equal(await page.locator('#choices .topic-card').count(), 5);

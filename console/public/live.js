@@ -19,6 +19,7 @@ let liveFeedbackDraft = null;
 const demoChoices = new Map();
 const demoTask = {
   task_id: 'demo', workflow, stage: 1, status: 'waiting',
+  request: 'https://example.com/courses/kv-cache',
   formats: ['portrait', 'landscape', 'square'],
   candidates: demoCandidates, candidate: demoCandidates[0], decisions: [], events: [],
 };
@@ -210,7 +211,6 @@ function showCourseTranscript(loadTranscript) {
   const article = document.createElement('article');
   article.className = 'candidate-markdown transcript-text';
   article.tabIndex = 0;
-  article.setAttribute('aria-labelledby', 'course-transcript-title');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   status.textContent = '正在载入逐字稿…';
@@ -365,6 +365,10 @@ function render() {
   if (!task) return;
   if (viewedStage && !task.decisions.some(d=>d.stage===viewedStage)) viewedStage = null;
   const stage = viewedStage ?? task.stage;
+  const courseSource = $('#course-source');
+  courseSource.hidden = stage !== 1 || !task.request;
+  const courseRequest = $('#course-request');
+  if (!courseSource.hidden && courseRequest.value !== task.request) courseRequest.value = task.request;
   const lastDecision = task.decisions.find(d => d.stage === 9);
   const receipt = (task.candidate || task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id))?.draft_receipt;
   $('#draft-receipt').hidden = !receipt;

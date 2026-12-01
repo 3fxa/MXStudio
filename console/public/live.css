@@ -72,8 +72,19 @@
 .candidate-markdown table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; }
 .candidate-markdown :is(th,td) { border:1px solid var(--line); padding:.35em .7em; text-align:start; }
 .candidate-markdown hr { border:0; border-top:1px solid var(--line); }
-#course-transcript-title { margin:0 0 8px; }
-.transcript-text { max-height:55vh; overflow:auto; margin:0 0 18px; padding:16px; border:1px solid var(--line); border-radius:8px; }
+#course-source label { font-size: 13px; font-weight: 600; }
+.live #course-request {
+  margin: 8px 0 0;
+  background: var(--bg);
+  resize: none;
+  field-sizing: content;
+  min-height: 1lh;
+  max-height: 6lh;
+  overflow-y: auto;
+}
+#course-request:focus { outline: none; }
+#course-source:not([hidden]) ~ #candidate-panel { padding-top: 0; }
+.transcript-text { max-height:55vh; overflow:auto; margin:0 0 18px; }
 
 .live-layout:has(#bilibili-login:not([hidden])) { grid-template-columns: 238px minmax(0, 1fr) 302px; }
 .live-layout:has(#bilibili-login:not([hidden])) .live-main { padding-right: 20px; }

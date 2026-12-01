@@ -26,12 +26,15 @@
         <div id="video-side"></div>
         </div>
         <div id="candidate-home">
+          <div id="course-source" class="live-card" hidden>
+            <label for="course-request">课程输入</label>
+            <textarea id="course-request" rows="2" readonly spellcheck="false"></textarea>
+          </div>
           <div id="candidate-empty" class="stage-empty" hidden role="status"></div>
           <section id="candidate-panel" class="live-card" hidden>
             <h2 id="candidate-summary"></h2>
             <div id="candidate-content" class="candidate-markdown"></div>
-            <section id="course-transcript" aria-labelledby="course-transcript-title" hidden>
-              <h2 id="course-transcript-title">课程逐字稿</h2>
+            <section id="course-transcript" aria-label="课程整理结果" hidden>
               <div id="course-transcript-body"></div>
             </section>
             <div id="draft-preview" hidden><h3>即将保存的小红书草稿</h3><pre id="draft-preview-text"></pre></div>
