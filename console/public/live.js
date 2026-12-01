@@ -326,7 +326,7 @@ function showCourseTranscript(artifactRoute) {
     const markdown = await response.text();
     if (article.isConnected) renderMarkdown(article, markdown);
   }).catch(() => {
-    if (article.isConnected) status.textContent = '逐字稿暂时无法显示，可刷新页面重试或下载文件。';
+    if (article.isConnected) status.textContent = '逐字稿暂时无法显示，请刷新页面重试。';
   });
 }
 
@@ -334,6 +334,7 @@ function showCandidate(candidate, canApprove) {
   previewUrls.forEach(url => URL.revokeObjectURL(url));
   previewUrls = [];
   $('#keyframes').replaceChildren();
+  $('#artifacts').replaceChildren();
   displayedCandidate = candidate?.candidate_id || null;
   displayedCanApprove = canApprove;
   $('#candidate-panel').hidden = !candidate;
@@ -407,8 +408,7 @@ function showCandidate(candidate, canApprove) {
       label.replaceChildren(top, source, title, detail);
     }
   }
-  const visibleArtifacts = transcript ? [transcript] : candidate.artifacts;
-  const pictures = visibleArtifacts.filter(f => /\.(png|jpe?g)$/i.test(f.path));
+  const pictures = transcript ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');
     caption.textContent = candidate.stage === 5 ? candidate.choices[index] || file.path : file.path;
@@ -436,13 +436,17 @@ function showCandidate(candidate, canApprove) {
         previewUrls.push(url); figure.prepend(img);
       }).catch(() => { if (figure.isConnected) caption.textContent += ' · 图片加载失败'; });
   }
-  $('#artifacts').replaceChildren(...visibleArtifacts.map(file => {
+  const packageStage = task.workflow === workflow ? 9 : 8;
+  const downloads = candidate.stage === packageStage
+    ? candidate.artifacts.filter(file => /\.(zip|mp4)$/i.test(file.path))
+    : [];
+  $('#artifacts').replaceChildren(...downloads.map(file => {
     const button = document.createElement('button'); button.className = 'button';
-    button.textContent = file === transcript ? '下载逐字稿 Markdown' : file.path === 'MXStudio.zip' ? '下载完整材料包 ZIP' : file.path;
+    button.textContent = file.path === 'MXStudio.zip' ? '下载完整材料包 ZIP' : file.path;
     const route = artifactRoute(file);
     button.addEventListener('click', () => action(async () => {
       const response = await request(route, undefined, true);
-      const url = URL.createObjectURL(await response.blob()), a = document.createElement('a'); a.href = url; a.download = file === transcript ? '课程逐字稿.md' : file.path.split('/').at(-1); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const url = URL.createObjectURL(await response.blob()), a = document.createElement('a'); a.href = url; a.download = file.path.split('/').at(-1); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     })); return button;
   }));
   previewSelectedStyle();

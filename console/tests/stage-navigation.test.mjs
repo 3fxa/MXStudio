@@ -28,6 +28,7 @@ test('previous stages can be browsed without approving or losing the current sta
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
   const candidates = [candidate(1,'课程输入内容\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
+  candidates[2].artifacts = [{ path:'research-plan.md', sha256:'d'.repeat(64) }];
   const course = candidates[0];
   course.run_id = '602926fe-528c-4ab0-859f-7d05b669ef31';
   course.artifacts = [
@@ -89,17 +90,12 @@ test('previous stages can be browsed without approving or losing the current sta
   const content = page.locator('#candidate-content');
   assert.equal(await content.isVisible(),false);
   assert.equal(await page.locator('#candidate-summary').isVisible(),false);
-  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['下载逐字稿 Markdown']);
+  assert.equal(await page.locator('#artifacts button').count(), 0);
   const reader = page.getByRole('region', { name:'课程逐字稿' });
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
   assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
-  const downloadPending = page.waitForEvent('download');
-  await page.getByRole('button', { name:'下载逐字稿 Markdown' }).click();
-  const download = await downloadPending;
-  assert.equal(download.suggestedFilename(), '课程逐字稿.md');
-  assert.equal(fs.readFileSync(await download.path(), 'utf8'), transcript);
   assert.equal(await page.locator('#candidate-expand').count(),0);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.match(await currentStep.textContent(), /选题$/);
@@ -125,6 +121,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'03 研究与计划'}).click();
   assert.match(await currentStep.textContent(), /研究与计划$/);
   assert.equal(await content.locator('p').textContent(),'当前研究计划');
+  assert.equal(await page.locator('#artifacts button').count(), 0);
   assert.equal(await page.locator('#approve-form').isVisible(),true);
   assert.equal(requests.some(request=>request.method === 'POST'),false);
   await page.getByRole('button',{name:'✓ 选题'}).click();
@@ -170,4 +167,11 @@ test('previous stages can be browsed without approving or losing the current sta
     page.getByRole('button', { name: '确认并继续' }).click(),
   ]);
   assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 5');
+
+  const materials = candidate(9, '材料包已生成');
+  materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
+  Object.assign(task, { stage: 9, candidate: materials });
+  await page.reload();
+  await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
+  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
 });
