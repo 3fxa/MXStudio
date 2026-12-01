@@ -6,25 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 if (process.argv[2] === '--version') {
-  console.log('codex-cli 0.0.0 (MXStudio acceptance fixture)');
+  console.log('hermes-agent 0.0.0 (MXStudio acceptance fixture)');
   process.exit(0);
 }
-if (process.argv.slice(2).join(' ') === 'login status') {
-  console.log('Logged in using ChatGPT (MXStudio acceptance fixture)');
-  process.exit(0);
-}
-
-const args = process.argv.slice(2);
-const arg = (name) => args[args.indexOf(name) + 1];
-assert.equal(fs.realpathSync(arg('-C')), fs.realpathSync(process.cwd()));
-assert.equal(arg('--sandbox'), 'workspace-write');
-assert.equal(arg('-a'), 'never');
-const prompt = fs.readFileSync(0, 'utf8');
+const {prompt} = JSON.parse(fs.readFileSync(0, 'utf8'));
 const task = JSON.parse(prompt.split('\n').findLast((line) => line.startsWith('{"task_id":')));
-assert.equal(task.confirmed.length, task.stage - 1);
-if (task.stage >= 5 && task.stage <= 8) {
+assert.equal(task.confirmed.length, task.stage === 7 ? 5 : task.stage === 8 ? 2 : task.stage === 9 ? 3 : task.stage - 1);
+if (task.stage >= 5 && task.stage <= 7) {
   const skills = path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime', '.agents', 'skills');
-  for (const name of ['script-to-video', 'mx-studio', 'xixi-motion', 'voice-sync']) {
+  for (const name of task.stage === 7 ? ['mx-studio', 'voice-sync'] : ['script-to-video', 'mx-studio', 'xixi-motion', 'voice-sync']) {
     const file = path.join(skills, name, 'SKILL.md');
     assert.ok(prompt.includes(file), file);
     assert.match(fs.readFileSync(file, 'utf8'), new RegExp('name: ' + name + '\\b'));
@@ -52,14 +42,10 @@ function still(cx) {
 const caption = '缓存命中时可读取已经保留的数据。\n';
 switch (task.stage) {
   case 2:
-    result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '缓存容量', '时间局部性', '空间局部性', '读取延迟', '命中率'];
-    result.choice_details = [
-      '缓存命中时可以直接读取保留的数据。', '缓存缺失时需要向下一级存储请求数据。',
-      '读取前需要用地址定位目标数据。', '新数据可以在读取后保存在缓存里。',
-      '缓存空间不足时，替换策略决定保留哪些数据。', '缓存容量决定同时能容纳多少数据。',
-      '时间局部性意味着最近访问的数据有可能再次被访问。', '空间局部性意味着相邻地址的数据可能很快被访问。',
-      '读取延迟是发出请求到取得数据之间的时间。', '命中率是命中缓存的请求占比。',
-    ];
+    result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略'];
+    result.choice_details = result.choices.map(topic => '讲清'+topic+'的工作方式。');
+    result.choice_tags = [...result.choices];
+    result.choice_sources = result.choices.map(() => '课程原文');
     break;
   case 4:
     write('narration.md', caption);
@@ -76,6 +62,7 @@ switch (task.stage) {
     }
     break;
   case 6:
+    write('storyboard.md', '缓存位置与命中动画');
     write('first.svg', still(22));
     write('second.svg', still(45));
     break;
@@ -84,10 +71,13 @@ switch (task.stage) {
       '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
       '-t', '2', 'motion/fixture.wav',
     ]);
+    result.artifacts.push('motion/fixture.wav');
+    write('motion/scene.js', `export function createScene({ctx,width,height,headLibrary}) {return {render(t) {ctx.fillStyle='white';ctx.fillRect(0,0,width,height);ctx.fillStyle='#654eee';ctx.beginPath();ctx.arc(44+t*23,120,26,0,Math.PI*2);ctx.fill();headLibrary.draw(ctx,'explaining',{x:130,y:235,size:54,angle:Math.sin(t*2)*.08});}};}`);
     // Windows PowerShell 5 can write UTF-8 text with this byte-order mark.
     write(
       path.join('motion', 'portrait.json'),
       '\uFEFF' + JSON.stringify({
+        schema_version: 2, engine: 'mx-studio', scene: 'motion/scene.js', assets: [],
         width: 180,
         height: 320,
         fps: 8,
@@ -96,8 +86,6 @@ switch (task.stage) {
           {
             name: '缓存',
             seconds: 2,
-            layers: [{ svg: still(22), from: [0, 0, 1, 1], to: [23, 0, 1, 1] }],
-            character: { variant: 'explain', position: [0.72, 0.84], height: 0.25 },
             captions: [[0.25, 1.25, '缓存命中']],
           },
         ],
@@ -105,9 +93,7 @@ switch (task.stage) {
     );
     break;
   case 9:
-    assert.equal(fs.readFileSync('narration.md', 'utf8'), caption);
-    result.artifacts.push('narration.md');
     write('copy-xhs.md', '# 缓存命中\n' + caption);
     break;
 }
-fs.writeFileSync(arg('--output-last-message'), JSON.stringify(result));
+console.log(JSON.stringify({type:'result', text:JSON.stringify(result), session_id:'acceptance'}));

@@ -6,15 +6,26 @@ import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
-const statuses = { idle:'待启动', running:'Codex 正在执行', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
+const statuses = { idle:'待启动', running:'Hermes 正在执行', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
 const tokenFromLink = new URLSearchParams(location.hash.slice(1)).get('token');
 if (tokenFromLink) { localStorage.setItem('xixi_ui_token', tokenFromLink); sessionStorage.removeItem('xixi_ui_token'); history.replaceState(null, '', location.pathname + location.search); }
 const token = localStorage.getItem('xixi_ui_token') || sessionStorage.getItem('xixi_ui_token') || '';
 window.addEventListener('hashchange', () => {
   if (new URLSearchParams(location.hash.slice(1)).has('token')) location.reload();
 });
-let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer;
-const feedbackViews = new Map(), feedbackTargets = new Map();
+let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer, refreshError;
+const feedbackViews = new Map(), feedbackTargets = new Map(), feedbackDrafts = new Map();
+const feedbackFields = ['#feedback', '#shot', '#time', '#motion-revision'];
+let feedbackDraftKey = null;
+function loadFeedbackDraft(key) {
+  feedbackDraftKey = key;
+  const draft = feedbackDrafts.get(key);
+  feedbackFields.forEach((field, i) => { $(field).value = draft?.[i] || ''; });
+}
+function showFeedbackDraft(taskId, stage) {
+  const key = taskId && stage ? taskId + '/' + stage : null;
+  if (key !== feedbackDraftKey) loadFeedbackDraft(key);
+}
 let demo = false, demoStage = 1, demoStyle = 'technical', demoTopic = 0;
 const demoStyles = [
   { id:'technical', title:'工程蓝图', image:'a' },
@@ -123,7 +134,7 @@ function renderVideoSteps(stage) {
 }
 async function taskList() {
   const { tasks } = await request('/api/tasks');
-  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(`${t.request.slice(0,26)} · ${statuses[t.status]}`, t.task_id)));
+  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(`${t.provenance?.kind === 'fork' ? '分叉 · ' : ''}${t.request.slice(0,26)} · ${statuses[t.status]}`, t.task_id)));
   $('#task-list').value = currentId || '';
 }
 let previewUrls = [];
@@ -204,6 +215,7 @@ function demoChoices(items, current, select) {
 
 function renderDemo() {
   demo = true;
+  showFeedbackDraft(null);
   steps();
   $('#create-form').hidden = true;
   $('#task-panel').hidden = false;
@@ -214,7 +226,9 @@ function renderDemo() {
   $('#stage-title').textContent = inVideo ? '视频制作' : stagesFor(null)[demoStage - 1];
   renderVideoSteps(demoStage);
   $('#retry').hidden = true;
+  $('#fork').hidden = true;
   $('#cancel').hidden = true;
+  $('#run-progress').hidden = true;
   $('#draft-receipt').hidden = true;
   $('#feedback-form').hidden = true;
   $('#demo-feedback-form').hidden = demoStage !== 3;
@@ -448,15 +462,54 @@ function showCandidate(candidate, canApprove) {
   }));
   previewSelectedStyle();
 }
+const activityClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+
+function updateRunClock() {
+  if ($('#run-progress').hidden || !task) return;
+  const started = task.events.find(event => event.run_id === task.run_id && ['started','example_started'].includes(event.type));
+  const latest = task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress') || started;
+  if (!started || !latest) return;
+  const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(started.at)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const elapsed = minutes ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+  $('#run-timing').textContent = `本步用时 ${elapsed} · 最近活动 ${activityClock.format(new Date(latest.at))}`;
+}
+setInterval(updateRunClock,1000);
+
+function renderRunProgress() {
+  const panel = $('#run-progress');
+  panel.hidden = task.status !== 'running';
+  if (panel.hidden) return;
+  const events = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress').slice(-5);
+  $('#run-stage').textContent = `正在执行 · ${stagesFor(task)[task.stage - 1]}`;
+  const topic = task.decisions.find(decision => decision.stage === 2)?.choice;
+  $('#run-topic').hidden = !topic;
+  $('#run-topic').textContent = topic ? `选题 · ${topic}` : '';
+  const operation = events.at(-1)?.message || '正在初始化本轮执行';
+  if ($('#run-operation').textContent !== operation) $('#run-operation').textContent = operation;
+  $('#run-timing').textContent = '';
+  updateRunClock();
+  const history = $('#run-history');
+  history.hidden = events.length <= 1;
+  history.replaceChildren(...events.slice(0,-1).reverse().map(event => {
+    const item = document.createElement('li');
+    const time = document.createElement('time');
+    time.dateTime = event.at;
+    time.textContent = activityClock.format(new Date(event.at));
+    item.append(time, document.createTextNode(event.message));
+    return item;
+  }));
+}
+
 function render() {
   bilibili.sync(demo ? null : task);
   if (demo) { renderDemo(); return; }
   $('#demo-feedback-form').hidden = true;
   $('#demo-toggle').textContent = '查看演示';
   $('#feedback-form').hidden = false;
+  if (viewedStage && !task?.decisions.some(d=>d.stage===viewedStage)) viewedStage = null;
   $('#create-form').hidden = !!task; $('#task-panel').hidden = !task; steps();
-  if (!task) return;
-  if (viewedStage && !task.decisions.some(d=>d.stage===viewedStage)) viewedStage = null;
+  if (!task) { showFeedbackDraft(null); return; }
   const stage = viewedStage ?? task.stage;
   const lastDecision = task.decisions.find(d => d.stage === 9);
   const receipt = (task.candidate || task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id))?.draft_receipt;
@@ -469,15 +522,16 @@ function render() {
   $('#task-meta').textContent = `${statuses[task.status]} · 第 ${mainStage} / ${total} 步`;
   if (viewedStage) $('#task-meta').textContent = `当前进度 ${mainStage} / ${total}`;
   renderVideoSteps(stage);
-  $('#retry').hidden = !['failed','interrupted','cancelled','idle'].includes(task.status);
+  renderRunProgress();
+  $('#retry').hidden = false;
+  $('#fork').hidden = task.workflow !== workflow;
   $('#cancel').hidden = task.status === 'complete' || task.status === 'cancelled';
   if (task.error) notice(task.error);
   const historical = viewedStage && task.decisions.find(d=>d.stage===viewedStage);
   const visible = historical ? task.candidates.find(c=>c.candidate_id===historical.candidate_id) : task.candidate || (task.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
   const canApprove = !historical && task.status === 'waiting';
-  $('#candidate-empty').hidden = !!visible || inVideo;
-  const latestProgress = task.events.filter(event => event.type === 'progress' && event.run_id === task.run_id).at(-1)?.message;
-  $('#candidate-empty').textContent = task.status === 'running' ? ['Codex 正在处理当前步骤…', latestProgress].filter(Boolean).join('\n\n') : task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
+  $('#candidate-empty').hidden = !!visible || inVideo || task.status === 'running';
+  $('#candidate-empty').textContent = task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
   if (feedbackViews.get(task.task_id) !== stage) {
     feedbackTargets.delete(task.task_id);
@@ -487,9 +541,10 @@ function render() {
   $('#target-stage').replaceChildren(...stagesFor(task).slice(0, task.stage).map((name, i) => new Option(`返回 ${name}`, String(i+1))));
   const defaultTarget = task.workflow === workflow && stage === 8 ? 7 : stage;
   $('#target-stage').value = selected && Number(selected) <= task.stage ? selected : String(defaultTarget);
+  showFeedbackDraft(task.task_id, $('#target-stage').value);
   if (inVideo) {
     const formatSelect = $('#motion-format'), selectedFormat = formatSelect.value;
-    formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏',landscape:'横屏',square:'方形'})[f],f)));
+    formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏 9:16',portrait_3_4:'竖屏 3:4',landscape:'横屏',square:'方形'})[f],f)));
     if (task.formats.includes(selectedFormat)) formatSelect.value = selectedFormat;
     const early = task.workflow === workflow && [5, 6].includes(stage);
     const approvedProduction = task.candidates.find(candidate => candidate.candidate_id === task.decisions.find(decision => decision.stage === 7)?.candidate_id);
@@ -507,26 +562,46 @@ function render() {
 }
 async function refresh(id) {
   const result = await request(`/api/tasks/${id}`);
-  if (currentId !== id) return;
+  if (currentId !== id || demo) return;
+  const eventId = result.task.events.at(-1)?.event_id || 0;
+  if (eventId < lastEvent) return;
+  lastEvent = eventId;
+  if (refreshError && $('#notice').textContent === refreshError) notice();
+  refreshError = null;
   task = result.task; render();
+}
+function scheduleRefresh(id, delay = 80) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    if (currentId !== id || demo) return;
+    try { await refresh(id); }
+    catch (error) {
+      if (currentId !== id || demo) return;
+      refreshError = error.message;
+      notice(refreshError);
+      scheduleRefresh(id, 1500);
+    }
+  }, delay);
 }
 async function connectEvents(id, controller) {
   while (!controller.signal.aborted) {
     try {
       const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers: { 'X-Workbench-Token':token }, signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
+      if (controller.signal.aborted) return;
       $('#connection').textContent = '实时连接';
+      scheduleRefresh(id, 0);
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       while (!controller.signal.aborted) {
-        const { value, done } = await reader.read(); if (done) break;
+        const { value, done } = await reader.read(); if (done || controller.signal.aborted) break;
         buffer += decoder.decode(value, { stream:true });
         let end;
         while ((end = buffer.indexOf('\n\n')) >= 0) {
           const block = buffer.slice(0,end); buffer = buffer.slice(end+2);
           const data = block.split('\n').find(line => line.startsWith('data: '));
           if (!data) continue;
-          const event = JSON.parse(data.slice(6)); lastEvent = event.event_id;
-          clearTimeout(refreshTimer); refreshTimer = setTimeout(() => refresh(id).catch(error => notice(error.message)), 80);
+          JSON.parse(data.slice(6));
+          scheduleRefresh(id);
         }
       }
     } catch (error) { if (controller.signal.aborted) return; }
@@ -536,7 +611,7 @@ async function connectEvents(id, controller) {
   }
 }
 async function selectTask(id) {
-  if (currentId !== id) bilibili.stop();
+  if (currentId !== id) { bilibili.stop(); showFeedbackDraft(null); }
   if (demo) {
     const url = new URL(location.href);
     url.searchParams.delete('example');
@@ -544,11 +619,17 @@ async function selectTask(id) {
     history.replaceState(null, '', url.pathname + url.search);
   }
   demo = false;
-  stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; displayedCandidate = null; motionTask = null;
+  stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; refreshError = null; displayedCandidate = null; motionTask = null;
   $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; $('#target-stage').value = ''; notice();
   localStorage.setItem('xixi_live_task', id || '');
+  const url = new URL(location.href);
+  if (url.searchParams.has('task')) {
+    if (id) url.searchParams.set('task', id);
+    else url.searchParams.delete('task');
+    history.replaceState(null, '', url);
+  }
   if (!id) { task = null; render(); return; }
-  await refresh(id); lastEvent = task.events.at(-1)?.event_id || 0;
+  await refresh(id);
   stream = new AbortController(); void connectEvents(id, stream);
   $('#task-list').value = id;
 }
@@ -556,8 +637,16 @@ $('#motion-format').onchange = () => render();
 $('#choices').onchange = () => previewSelectedStyle();
 $('#motion-frame').onload = () => previewSelectedStyle();
 $('#target-stage').onchange = event => {
-  if (task && !demo) feedbackTargets.set(task.task_id, event.target.value);
+  if (!task || demo) return;
+  feedbackTargets.set(task.task_id, event.target.value);
+  showFeedbackDraft(task.task_id, event.target.value);
 };
+$('#feedback-form').addEventListener('input', event => {
+  if (!feedbackDraftKey || !feedbackFields.includes('#' + event.target.id)) return;
+  const values = feedbackFields.map(field => $(field).value);
+  if (values.some(Boolean)) feedbackDrafts.set(feedbackDraftKey, values);
+  else feedbackDrafts.delete(feedbackDraftKey);
+});
 $('#demo-feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   const message = $('#demo-feedback').value;
   if (!message.trim()) throw Error('请填写修改意见。');
@@ -597,7 +686,7 @@ $('#create-form').onsubmit = event => { event.preventDefault(); void action(asyn
   const data = new FormData(event.target);
   const taskRequest = $('#request').value;
   if (taskRequest.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
-  const result = await request('/api/tasks', { request:taskRequest, platforms:data.getAll('platforms'), formats:data.getAll('formats'), provider:'codex' });
+  const result = await request('/api/tasks', { request:taskRequest, platforms:data.getAll('platforms'), formats:data.getAll('formats'), provider:'hermes' });
   await selectTask(result.task.task_id); await request(`/api/tasks/${currentId}/start`, {}); await refresh(currentId); await taskList();
 }); };
 $('#approve-form').onsubmit = event => { event.preventDefault(); void action(async () => {
@@ -605,11 +694,48 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
   await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '', note:$('#decision-note').value });
   notice(); await refresh(currentId); await taskList();
 }); };
-$('#retry').onclick = () => action(async () => { await request(`/api/tasks/${currentId}/start`, {}); await refresh(currentId); });
-$('#cancel').onclick = () => action(async () => { await request(`/api/tasks/${currentId}/cancel`, {}); await refresh(currentId); });
+$('#retry').onclick = () => action(async () => {
+  const { task_id:id, run_id, revision, status } = task;
+  const target = viewedStage ?? task.stage;
+  if (target < task.stage || ['running','waiting','complete'].includes(status)) {
+    const name = stagesFor(task)[target - 1];
+    const effect = target < task.stage ? '从这一步起需要重新确认。' : '本步骤将重新生成。';
+    const stop = status === 'running' ? '当前运行会停止。' : '';
+    if (!window.confirm(`重试「${name}」？${stop}${effect}`)) return;
+  }
+  await request(`/api/tasks/${id}/retry`, { run_id, revision, target_stage:target });
+  await refresh(id); await taskList();
+});
+$('#fork').onclick = () => action(async () => {
+  const { task_id:id, run_id, revision } = task;
+  const target_stage = viewedStage ?? task.stage;
+  const name = stagesFor(task)[target_stage - 1];
+  if (!window.confirm(`从「${name}」分叉？工作台会创建新任务，从这一步开始生成。原任务及其成果继续保留。`)) return;
+  const key = 'mxstudio-fork-pending/' + [id, run_id, revision, target_stage].join('/');
+  const client_request_id = sessionStorage.getItem(key) || crypto.randomUUID();
+  sessionStorage.setItem(key, client_request_id);
+  const { task:forked } = await request(`/api/tasks/${id}/fork`, { run_id, revision, target_stage, client_request_id });
+  sessionStorage.removeItem(key);
+  await selectTask(forked.task_id);
+  await taskList();
+});
+$('#cancel').onclick = () => action(async () => {
+  const { task_id:id, run_id, revision } = task;
+  await request(`/api/tasks/${id}/cancel`, { run_id, revision });
+  await refresh(id); await taskList();
+});
 $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
-  await request(`/api/tasks/${currentId}/feedback`, { message:$('#feedback').value, run_id:task.run_id, revision:task.revision, target_stage:Number($('#target-stage').value), shot:$('#shot').value || null, time_seconds:$('#time').value === '' ? null : Number($('#time').value), motion_revision:$('#motion-revision').value || null });
-  $('#feedback').value = ''; notice(); await refresh(currentId); await taskList();
+  if (task?.task_id !== currentId || !feedbackDraftKey) throw Error('请先打开任务后再提交修改。');
+  const { task_id:id, run_id, revision } = task;
+  const key = feedbackDraftKey, draft = feedbackDrafts.get(key);
+  const [message, shot, time, motion] = feedbackFields.map(field => $(field).value);
+  await request(`/api/tasks/${id}/feedback`, { message, run_id, revision, target_stage:Number($('#target-stage').value),
+    shot:shot || null, time_seconds:time === '' ? null : Number(time), motion_revision:motion || null });
+  if (feedbackDrafts.get(key) === draft) {
+    feedbackDrafts.delete(key);
+    if (feedbackDraftKey === key) loadFeedbackDraft(key);
+  }
+  notice(); await refresh(id); await taskList();
 }); };
 steps();
 const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('example');
@@ -617,9 +743,9 @@ if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
   bilibili.setConnected(session.bilibili_connected === true);
-  const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Codex · ${provider.version}` : 'Codex 未安装或不在 PATH 中';
+  const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Hermes · ${provider.version} · ${provider.execution?.transport === 'plugin-runs' ? 'Runs 原生插件' : 'SDK worker'}` : 'Hermes 未安装或不在 PATH 中';
   if (provider.execution) {
-    $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}`;
+    $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}${provider.execution.transport === 'plugin-runs' ? ' · Runs 原生插件' : ''}`;
     $('#execution-mode').title = provider.execution.hint;
   }
   $('#connection').textContent = '本机已连接';

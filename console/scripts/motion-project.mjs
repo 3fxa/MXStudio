@@ -1,0 +1,98 @@
+// MX Studio scenes run in an opaque browser frame, never as Node modules.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { safeFile } from './agent-store.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const motionRatios = { portrait: 9 / 16, portrait_3_4: 3 / 4, landscape: 16 / 9, square: 1 };
+function check(ok, message) { if (!ok) throw Error(message); }
+
+export function readMotionPlan(workspace, format, relative, submitted) {
+  const file = safeFile(workspace, relative);
+  check(fs.statSync(file).size < 2_000_000, '动画清单过大');
+  const plan = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  check(plan.schema_version === 2 && plan.engine === 'mx-studio',
+    '新制作须提交 mx-studio v2 场景工程；旧 SVG 分层工程仅保留历史预览');
+  check([plan.width, plan.height].every(n => Number.isInteger(n) && n >= 64 && n <= 1920 && n % 2 === 0)
+    && Math.abs(plan.width / plan.height - motionRatios[format]) < 0.005, '动画画幅不符');
+  check(Number.isInteger(plan.fps) && plan.fps >= 1 && plan.fps <= 60, '帧率无效');
+  check(Array.isArray(plan.shots) && plan.shots.length >= 1 && plan.shots.length <= 60, '需要 1–60 个镜头');
+  let duration = 0;
+  for (const shot of plan.shots) {
+    check(typeof shot.name === 'string' && shot.name.trim() && shot.name.length <= 160
+      && Number.isFinite(shot.seconds) && shot.seconds > 0
+      && Math.abs(shot.seconds * plan.fps - Math.round(shot.seconds * plan.fps)) < 0.001, '镜头时长须对齐帧');
+    check(!Object.hasOwn(shot, 'layers') && !Object.hasOwn(shot, 'character'), '用 scene.js 编排连续动画和新版曦曦动作');
+    check(Array.isArray(shot.captions) && shot.captions.length <= 120, '每镜须提供 captions 数组，最多120条');
+    let previousEnd = 0;
+    for (const c of shot.captions) {
+      check(Array.isArray(c) && c.length === 3 && Number.isFinite(c[0]) && Number.isFinite(c[1])
+        && c[0] >= previousEnd && c[1] > c[0] && c[1] <= shot.seconds + 0.000001
+        && typeof c[2] === 'string' && c[2].trim() && c[2].length <= 160, '字幕须按顺序落在镜头内，文本为1–160字');
+      previousEnd = c[1];
+    }
+    duration += shot.seconds;
+  }
+  check(duration <= 1200, '视频时长超出限制');
+  check(typeof plan.scene === 'string' && /\.js$/.test(plan.scene), '需要 scene.js 场景入口');
+  check(Array.isArray(plan.assets) && plan.assets.length <= 24, 'assets 须列出场景依赖，无依赖时用空数组');
+  const dependencies = [plan.scene, ...plan.assets, ...(plan.audio ? [plan.audio] : [])];
+  check(new Set(dependencies).size === dependencies.length, '工程依赖不能重复');
+  for (const name of dependencies) {
+    check(typeof name === 'string' && /^[\w./-]+$/.test(name) && !name.split('/').some(p => !p || p === '.' || p === '..')
+      && !name.startsWith('/') && !/\.(?:html?|mjs|cjs|exe|py)$/i.test(name), '工程依赖须使用安全的相对资源路径');
+    check(submitted.includes(name), '请在 artifacts 同时提交工程依赖：' + name);
+    const dependency = safeFile(workspace, name);
+    check(fs.statSync(dependency).size <= 64 * 1024 * 1024, '工程依赖超过64MB');
+  }
+  return plan;
+}
+
+export function createMotionProject(folder, workspace, plan, { start = 0, shots = plan.shots } = {}) {
+  fs.mkdirSync(folder, { recursive: true });
+  let time = 0;
+  const timeline = shots.map((s, i) => { const t0 = time; time += s.seconds; return { id: 's' + (i + 1), t0, t1: time }; });
+  fs.writeFileSync(path.join(folder, 'editor.json'), JSON.stringify({size: plan.width + 'x' + plan.height, fps: plan.fps, duration: time, shots: timeline}));
+  // Authored files are namespaced under assets/content/. In particular, the upstream
+  // editor must never import an authored timeline.js into its Node process.
+  for (const name of [plan.scene, ...plan.assets]) {
+    const to = path.join(folder, 'assets/content', name);
+    fs.mkdirSync(path.dirname(to), {recursive: true});
+    fs.copyFileSync(safeFile(workspace, name), to);
+  }
+  fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
+  for (const name of ['index.html', 'player.js', 'runtime.js'])
+    fs.copyFileSync(path.join(root, 'console/scripts/motion-scene', name), path.join(folder, name));
+  fs.copyFileSync(path.join(root, 'console/public/motion/scene/xixi-sans.woff'), path.join(folder, 'assets/xixi-sans.woff'));
+  const library = path.join(root, 'production/xixi-motion/head-motion-library');
+  fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});
+  for (const name of ['library.js', 'motions.js', 'manifest.json', ...JSON.parse(fs.readFileSync(path.join(library, 'manifest.json'))).expressions.map(e => e.file)])
+    fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
+}
+
+// The vendor editor rejects Origin:null. Permit only read-only project resources
+// for the sandboxed scene; its API and authentication remain with the vendor.
+export async function createSceneEditor(createEditorServer, directory, options) {
+  const app = await createEditorServer(directory, options);
+  if (!fs.existsSync(path.join(directory, 'scene.json')) ||
+      JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
+  const server = app.server, original = server.listeners('request')[0];
+  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.wav':'audio/wav', '.html':'text/html'};
+  server.removeListener('request', original);
+  server.on('request', (req, res) => {
+    if (!req.url?.startsWith('/project/') || !['GET', 'HEAD'].includes(req.method)) return original.call(server, req, res);
+    try {
+      check(['127.0.0.1', 'localhost'].some(host => req.headers.host === host + ':' + server.address().port), 'Invalid host');
+      const name = decodeURIComponent(req.url.split('?')[0].slice(9));
+      // A project may contain editor notes/session files; only scene assets get CORS.
+      if (!/^(?:assets\/|index\.html$|player\.js$|runtime\.js$|scene\.json$|audio\/final\.wav$)/.test(name))
+        return original.call(server, req, res);
+      const file = safeFile(directory, name);
+      res.writeHead(200, {'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+        'Access-Control-Allow-Origin':'*', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
+      if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    } catch { res.writeHead(404); res.end(); }
+  });
+  return app;
+}

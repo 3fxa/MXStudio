@@ -1,29 +1,23 @@
-# 安装 MXStudio
+# 安装和启动 MXStudio
 
-团队成员各自在自己的电脑上安装。准备 Node.js 22 或更高版本、npm、已登录的 Codex，以及支持 libx264 的 FFmpeg（包含 ffprobe）。安装器会检查工具和登录状态，按锁文件安装 npm 依赖，并在需要时下载 Chromium。
+MXStudio 使用本机 Hermes Agent 的 Python 运行环境和模型配置。准备 Node.js 22 或更高版本、npm、可编码 H.264 的 FFmpeg 和 ffprobe。工作台优先使用 PATH 里的编码工具，也会查找 Hermes 包管理器已安装的 FFmpeg。按 [Hermes 安装说明](https://hermes-agent.nousresearch.com/docs/getting-started/installation) 安装源码版，在该环境中用 `hermes model` 选择可调用工具的模型。
 
-## 安装并打开
+从 MXStudio 仓库根目录启动开发版。
 
-1. 解压团队提供的 ZIP。在解压后的 `mxstudio` 文件夹内打开终端，运行以下命令。
+```sh
+node .agents/skills/mxstudio/scripts/start.mjs --setup
+node .agents/skills/mxstudio/scripts/start.mjs --open
+```
 
-   ```sh
-   node scripts/install.mjs
-   ```
+独立发行包解压后，从包目录运行 `node scripts/install.mjs`。默认安装到 Hermes 的 skills 目录。安装器打印启动命令。开发版数据位于 `console/.runtime/agent`，安装版位于用户目录的 `.mxstudio/workbench`。通过 `XIXI_DATA_DIR` 可以选择已有任务目录。
 
-2. 在 Codex App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。Codex 会启动本机工作台，随后在浏览器中打开。若列表还未更新，重启 Codex App。也可在已安装的 Skill 目录运行 `node scripts/start.mjs --open`。
-3. 在浏览器中点「新任务」，粘贴课程原文或 B 站视频链接，选择平台和画幅，再点「交给 Codex」。如需登录才能获取字幕，工作台会在右侧显示二维码。用哔哩哔哩 App 扫码并确认后会自动重试。
+发行包附带 Hermes 原生插件 `hermes-plugin/mxstudio`，包含阶段工具、文件版本保护与流式进度模块。插件安装、命令和 Hermes Runs 全阶段接入见仓库 `docs/agent-integration.md` 的「Hermes 原生插件」，包内对应文件是 `runtime/docs/agent-integration.md`。
 
-4. 查看每步的结果，在「提出修改」中提交意见，或确认当前结果后继续。
+启动器会查找 Hermes 源码安装的 Python 环境。自定义安装可通过 `MXSTUDIO_HERMES_PYTHON` 指定能够导入 `run_agent.AIAgent` 的解释器。默认使用 Hermes 的模型设置，也可通过 `MXSTUDIO_HERMES_PROVIDER` 和 `MXSTUDIO_HERMES_MODEL` 指定已有的供应商与模型。密钥保存在 Hermes 配置中。对本机 OpenAI 兼容服务，可用 MXSTUDIO_HERMES_LOCAL_URL 指定回环地址并用 MXSTUDIO_HERMES_MODEL 选择模型。Windows 和 WSL 各自在同一个系统环境中运行 Node、Hermes 和渲染工具。
 
-工作台仅监听本机，使用此电脑上已登录的 Codex，不需要在网页填写 API Key。
+默认模式 `workspace` 给 Hermes 文件工具，并把可写目录设为当前任务。需要运行本机配音脚本时，用 `--permissions full-access` 开启终端工具。工作台负责渲染、视频导出和版本确认。运行 `node scripts/start.mjs --check` 可以查看 Hermes、浏览器与编码工具检查结果；模型连通性在真实任务中验证。
 
-## Windows 版 Codex App
-
-1. 准备 Windows 版 Node.js 和 FFmpeg。用 PowerShell 运行 `node --version`、`ffmpeg -version` 和 `ffprobe -version` 确认可用。若刚安装这些工具，重新打开 PowerShell 和 Codex App，使其读取更新后的 PATH。
-2. 保持 Codex App 的 Agent 环境为「Windows 原生」。解压后，在 `mxstudio` 文件夹中打开 PowerShell，运行 `node .\scripts\install.mjs`。安装位置为 `%USERPROFILE%\.agents\skills\mxstudio`。
-3. 在 App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。若系统浏览器没有自动打开，使用 Codex 返回的完整本机链接。
-
-若安装器找不到 Codex，可用 `npm.cmd install -g @openai/codex` 安装 Windows 版 CLI，再重新运行安装器。若检查显示未登录，用 `codex.cmd login` 完成登录。[Codex App 的 Windows 设置](https://learn.chatgpt.com/docs/windows/windows-app#windows-subsystem-for-linux-wsl)
+在网页粘贴课程原文或 B 站链接，选择平台和画幅，点「交给 Hermes」。逐步确认课程、选题、计划、口播、风格、关键帧、镜头与预览，再下载材料包。B 站字幕要求登录时，页面会给出二维码。关闭服务后可以从「我的任务」接续。
 
 ## 首次试用
 
@@ -31,7 +25,7 @@
 
 ## 依赖与接续
 
-- 如果已在 WSL2 使用 Codex，可继续在同一个 Ubuntu 环境中安装和调用 `$mxstudio`。
+- 如果已在 WSL2 使用 Hermes，可继续在同一个 Ubuntu 环境中安装并启动工作台。
 - 安装器按包内锁文件准备依赖。缺少工具时，根据检查结果补齐后重试。已手工复制整个 Skill 时，可以在安装目录依次运行 `node scripts/start.mjs --setup`、`node scripts/start.mjs --check`。
 - 升级时先停止旧工作台，将旧 `mxstudio` Skill 文件夹移到 `skills` 目录之外作备份，再运行安装器。
 - Linux 或 WSL2 制作中文字卡时，需要系统安装可用的中文字体，例如 Noto Sans CJK。若 Chromium 提示缺少共享库，请先按 Playwright 提示补齐 Linux 系统依赖。

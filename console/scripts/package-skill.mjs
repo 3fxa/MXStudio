@@ -46,19 +46,21 @@ const voiceSyncEntries = [
 const runtimeEntries = [
   ...voiceSyncEntries,
   ...courseSkillEntries,
+  '.agents/skills/topic-to-script/SKILL.md', '.agents/skills/topic-to-script/references/technical-review.md',
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
   ...headMotionEntries,
+  ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','codex-chat.mjs','codex-launch.mjs','codex-runner.mjs','course-input.mjs','materials.mjs',
-    'voice-context.mjs','motion-format.md','motion-player.html','motion-render.mjs','repository-files.mjs',
+    'agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
+    'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
-    'agent-workbench.test.mjs','bilibili-course.test.mjs','codex-chat.test.mjs','motion-integration.test.mjs','repository-files.test.mjs',
+    'agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
@@ -83,6 +85,9 @@ function copy(base, name, destination) {
 }
 try {
   for (const name of skillEntries) copy(source,name,staging);
+  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py']) {
+    copy(path.join(root,'integrations/hermes/mxstudio'),name,path.join(staging,'hermes-plugin/mxstudio'));
+  }
   const runtime = path.join(staging,'runtime');
   for (const name of runtimeEntries) copy(root,name,runtime);
   // Copy the fixed upstream snapshot, including its intentional dotfiles, not local render caches.

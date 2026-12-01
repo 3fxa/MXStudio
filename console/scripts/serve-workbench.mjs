@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Same-origin bridge to the unmodified Motion Showreel Node editor backend.
 import http from "node:http";
+import { useHermesMediaTools } from './hermes-launch.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
 const paths = workbenchPaths(root);
+useHermesMediaTools();
 const agents = createAgentApi({ root: paths.data, repositoryRoot });
 await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
 const { formats } = globalThis.XixiMotion;
@@ -241,13 +243,17 @@ server.listen(port, "127.0.0.1", () => {
   agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`执行环境：${agents.runner.settings.system} · ${agents.runner.settings.label}\n${agents.runner.settings.hint}`);
   console.log(
-    `MXStudio 工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Codex 执行；每步等待工作台确认。`,
+    `MXStudio 工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 Hermes 执行；每步等待工作台确认。`,
   );
 });
+let closing = false;
 async function close() {
+  if (closing) return;
+  closing = true;
   await agents.close();
   await Promise.all([...runtimes.values()].map((e) => e.close()));
   server.closeAllConnections();
   server.close(() => process.exit(0));
 }
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, close);
+if (typeof process.send === 'function') process.once('disconnect', close);

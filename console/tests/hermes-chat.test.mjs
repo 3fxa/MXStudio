@@ -4,31 +4,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TaskStore } from '../scripts/agent-store.mjs';
-import { ChatService } from '../scripts/codex-chat.mjs';
+import { ChatService } from '../scripts/hermes-chat.mjs';
 
 test('chat reuses a thread, streams replies and provides undo with conflict protection', async t => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-chat-test-'));
   const stub=path.join(dir,'codex-stub.mjs');
   fs.writeFileSync(stub,`
-    import fs from 'node:fs'; import readline from 'node:readline';
-    const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
-    const rl=readline.createInterface({input:process.stdin});
-    for await (const line of rl) {
-      const m=JSON.parse(line); if (!m.id) continue;
-      if (m.method==='initialize') send({id:m.id,result:{}});
-      if (m.method==='thread/start') send({id:m.id,result:{thread:{id:'thread-test'}}});
-      if (m.method==='thread/resume') { if (m.params.threadId!=='thread-test') process.exit(2); send({id:m.id,result:{}}); }
-      if (m.method==='turn/start') {
-        fs.writeFileSync('workbench.txt',fs.readFileSync('workbench.txt','utf8')+' edited');
-        send({id:m.id,result:{turn:{id:'turn-test'}}});
-        send({method:'item/agentMessage/delta',params:{threadId:'thread-test',turnId:'turn-test',delta:'已'}});
-        send({method:'item/agentMessage/delta',params:{threadId:'thread-test',turnId:'turn-test',delta:'修改'}});
-        send({method:'turn/completed',params:{threadId:'thread-test',turn:{id:'turn-test',status:'completed'}}});
-      }
-    }
+    import fs from 'node:fs';
+    const request = JSON.parse(fs.readFileSync(0,'utf8'));
+    if (request.history.length && request.session_id !== 'thread-test') process.exit(2);
+    fs.writeFileSync('workbench.txt', fs.readFileSync('workbench.txt','utf8')+' edited');
+    const send = event => console.log(JSON.stringify(event));
+    send({type:'text',text:'已'}); send({type:'text',text:'修改'});
+    send({type:'result',text:'已修改',session_id:'thread-test'});
   `);
-  const previous=process.env.XIXI_CODEX_BIN; process.env.XIXI_CODEX_BIN=stub;
-  t.after(()=>{ if (previous===undefined) delete process.env.XIXI_CODEX_BIN; else process.env.XIXI_CODEX_BIN=previous; fs.rmSync(dir,{recursive:true,force:true}); });
+  const previous=process.env.MXSTUDIO_HERMES_WORKER; process.env.MXSTUDIO_HERMES_WORKER=stub;
+  t.after(()=>{ if (previous===undefined) delete process.env.MXSTUDIO_HERMES_WORKER; else process.env.MXSTUDIO_HERMES_WORKER=previous; fs.rmSync(dir,{recursive:true,force:true}); });
   const store=new TaskStore(path.join(dir,'tasks')); const task=store.create({request:'test'});
   const chat=new ChatService(store); t.after(()=>chat.close());
   const id=task.task_id;

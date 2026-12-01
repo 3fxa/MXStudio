@@ -1,8 +1,8 @@
 # MXStudio 控制台
 
-团队成员可按 [Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md) 安装并使用自己的 Codex 登录。下面的 npm 启动步骤适用于源码开发。
+团队成员可按 [Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md) 安装并使用自己的 Hermes 模型配置。下面的 npm 启动步骤适用于源码开发。
 
-启动器默认使用工作目录沙箱。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `XIXI_CODEX_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
+启动器默认使用受限文件工具。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `MXSTUDIO_HERMES_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
 
 从课程输入、选题到视频制作与材料包的网页工作台。视频制作的四个环节共用仓库固定的 Motion Showreel 编辑器与本机预览服务。
 
@@ -22,23 +22,23 @@ npm start
 
 ## Agent 接入（本地分支）
 
-本机工作台由 Codex CLI 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
+本机工作台由 Hermes SDK 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
 
-每一步集中展示当前结果及修改意见。填写意见并发送后，Codex 会按指定阶段返修；各步骤仍由用户确认。
+每一步集中展示当前结果及修改意见。填写意见并发送后，Hermes 会按指定阶段返修；各步骤仍由用户确认。
 
 启动时请使用终端显示的完整链接（含临时令牌）。仅本机可访问，不直接提供公网任务执行。可通过仓库 `.agents/skills/mxstudio/scripts/start.mjs --open` 启动，打包脚本生成包含运行时的可分发Skill。
 
 ## 真实任务与材料包
 
-本机 `/index.html` 进入 Codex 创作流程。课程可以粘贴原文或导入 TXT、Markdown、SRT、VTT。输入完整 B 站视频链接后，工作台按对应分 P 尝试获取字幕。公开字幕取不到且需要登录时，工作台会在右侧显示二维码。用哔哩哔哩 App 扫码确认后自动重试，也可以选择「使用已有课程资料」。如果视频没有可用字幕，可以补充课程原文。
+本机 `/index.html` 进入 Hermes 创作流程。课程可以粘贴原文或导入 TXT、Markdown、SRT、VTT。输入完整 B 站视频链接后，工作台按对应分 P 尝试获取字幕。公开字幕取不到且需要登录时，工作台会在右侧显示二维码。用哔哩哔哩 App 扫码确认后自动重试，也可以选择「使用已有课程资料」。如果视频没有可用字幕，可以补充课程原文。
 
 B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧凭据，点击「断开 B 站」可清除本机凭据和密钥。
 
-取得字幕或导入已有转写后，「课程输入」的结果区只展示分段整理、去掉时间戳的逐字稿，可阅读、提出修改或下载 Markdown。确认后，选题参考已确认逐字稿与原字幕。课程、选题、研究计划、口播稿依次确认。第 5 步选风格，第 6 步确认本片关键帧，第 7 步按确认稿生成可播放的 Motion 镜头，第 8 步审看整片，第 9 步下载材料包。返修可定位到具体阶段与时间点。每个选定画幅有独立预览和 MP4，每个平台有对应标题与正文。封面及口播稿一并收入 ZIP。真实执行需要已登录的 Codex、Playwright Chromium、ffmpeg 和 ffprobe。新任务止于下载交付。
+取得字幕或导入已有转写后，「课程输入」的结果区只展示分段整理、去掉时间戳的逐字稿，可阅读、提出修改或下载 Markdown。确认后，选题参考已确认逐字稿与原字幕。课程、选题、研究计划、口播稿依次确认。第 5 步选风格，第 6 步确认本片关键帧，第 7 步按确认稿生成可播放的 Motion 镜头，第 8 步审看整片，第 9 步下载材料包。返修可定位到具体阶段与时间点。每个选定画幅有独立预览和 MP4，每个平台有对应标题与正文。封面及口播稿一并收入 ZIP。真实执行需要已配置模型的 Hermes、Playwright Chromium、ffmpeg 和 ffprobe。新任务止于下载交付。
 
 ## 演示与团队交付
 
-示例使用内置内容，风格图、关键帧和 Motion 视频预览用于展示操作。在研究计划示例发送修改意见后，工作台会创建独立的真实任务并调用 Codex；其他示例用于浏览。
+示例使用内置内容，风格图、关键帧和 Motion 视频预览用于展示操作。在研究计划示例发送修改意见后，工作台会创建独立的真实任务并调用 Hermes；其他示例用于浏览。
 
 正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
 
@@ -46,7 +46,7 @@ B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧
 
 本机服务默认使用 `../vendor/skills/motion-showreel/` 固定版本；不读取 `~/.codex`，不自动运行上游setup，不修改vendor。适配代码和编辑器副本在本目录。
 
-实际任务确认风格和关键帧后制作视频，确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
+实际任务确认风格和关键帧后，使用 `mx-studio` v2 场景模块、新版曦曦大头库和统一字幕层制作连续动画；新任务默认3:4，仍支持9:16、16:9和1:1。旧 SVG 分层制作入口已移除，已发布的历史工程快照保留回放与导出。格式见 [场景接口](scripts/motion-format.md)。确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
 
 项目与编辑记录保存在被Git忽略的 `console/.runtime/`。需要交付时，人工将已验收成片放 `episodes/`，将可编辑工程放团队可访问的存储，并在Issue记录版本和入口。这里的临时工程不能成为唯一交付副本。
 
@@ -59,7 +59,9 @@ npm test
 
 `check`检查控制台JavaScript语法，并核对155个上游文件与 `vendor/sources.lock.json` 的字节数和Git blob SHA。
 
-测试覆盖确定性场景与三种画幅、原生编辑器接口、非审核阶段禁用导出、session保存与CSRF、任务/输入版本隔离，以及仓库原稿的哈希与路径读取范围。接口测试不导出MP4，也不证明真实AI或平台服务可用。
+测试覆盖确定性场景与四种画幅、原生编辑器接口、非审核阶段禁用导出、session保存与CSRF、任务/输入版本隔离，以及仓库原稿的哈希与路径读取范围。集成测试会导出短片并校验ZIP、批准快照与音轨；模型使用测试替身，不证明真实模型或平台服务可用。原生插件需另做真实 Runs 验收。
+
+Python 回归使用 `python -m unittest discover -s tests -p "test_hermes*.py"`。真实 Windows SDK 回归单独用 Hermes Python 执行 `tests/test_hermes_installed.py` 并设置 `HERMES_SDK_SOURCE` 为安装源码路径；该入口允许 SDK 在导入测试前切换其受管解释器。
 
 浏览器交互与截图需另做实际检查。没有真实口播稿时，载入列表应明确显示为空，不用示例冒充正式稿。
 

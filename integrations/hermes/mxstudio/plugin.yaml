@@ -1,0 +1,23 @@
+name: mxstudio
+label: MXStudio
+version: "0.3.0"
+kind: standalone
+description: "Run MXStudio stages with scoped files, versioned submission and live progress."
+provides_tools:
+  - mxstudio_read_file
+  - mxstudio_write_file
+  - mxstudio_run_command
+  - mxstudio_submit
+config_schema:
+  workbench_url:
+    type: str
+    label: 工作台地址
+    description: 已部署的网页入口，使用 HTTPS 或本机 HTTP。
+  workbench_launcher:
+    type: str
+    label: 本机启动器
+    description: MXStudio 的 scripts/start.mjs 绝对路径，默认使用同一 Hermes 配置下的已安装 Skill。
+  workbench_data_dir:
+    type: str
+    label: 工作台数据目录
+    description: 与工作台 XIXI_DATA_DIR 一致的绝对路径，接收工作台派发的阶段任务。

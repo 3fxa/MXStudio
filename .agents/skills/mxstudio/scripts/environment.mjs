@@ -15,7 +15,7 @@ export function requireRuntime() {
 }
 
 function probe(command, args) {
-  return spawnSync(command, args, { cwd: consoleRoot, encoding: 'utf8', timeout: 15000, windowsHide: true });
+  return spawnSync(command, args, { cwd: consoleRoot, encoding: 'utf8', timeout: 30000, windowsHide: true });
 }
 
 export function dependenciesInstalled() {
@@ -62,19 +62,18 @@ export function prepare() {
 }
 
 export async function checkEnvironment() {
-  const { codexCommand } = await import(pathToFileURL(path.join(consoleRoot,'scripts/codex-launch.mjs')));
+  const { hermesInvocation } = await import(pathToFileURL(path.join(consoleRoot,'scripts/hermes-launch.mjs')));
   const { workbenchPaths } = await import(pathToFileURL(path.join(consoleRoot,'scripts/runtime-paths.mjs')));
-  const { command, prefix: args } = codexCommand();
+  const { command, args } = hermesInvocation();
   const version = probe(command, [...args, '--version']);
   const available = version.status === 0;
   const js = dependenciesInstalled();
   const checks = {
-    codex: available,
-    codex_login: available && probe(command, [...args, 'login', 'status']).status === 0,
+    hermes: available,
     ffmpeg_h264: /\blibx264\b/.test(probe('ffmpeg',['-hide_banner','-encoders']).stdout || ''),
     ffprobe: probe('ffprobe',['-version']).status === 0,
     npm_dependencies: js,
     headless_browser: js && browserProbe(),
   };
-  return {schema_version:1,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths(consoleRoot).data,codex_available:available,codex_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
+  return {schema_version:1,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths(consoleRoot).data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
 }

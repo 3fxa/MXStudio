@@ -17,11 +17,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'MXStudio 安装验收 '));
 const skillsDir = path.join(root, 'installed skills');
 const installed = path.join(skillsDir, 'mxstudio');
 const data = path.join(root, 'task data');
-const fixture = path.join(root, 'codex-fixture.mjs');
+const fixture = path.join(root, 'hermes-fixture.mjs');
 const env = {
   ...process.env,
   XIXI_DATA_DIR: data,
-  XIXI_CODEX_BIN: fixture,
+  MXSTUDIO_HERMES_WORKER: fixture,
   MXSTUDIO_TEST_INSTALL: installed,
 };
 delete env.NODE_PATH;
@@ -89,7 +89,7 @@ async function verifyWorkflow({ origin, token }) {
   const session = await api('/api/agent/session');
   assert.equal(session.stages, 9);
   assert.match(session.providers[0].version, /acceptance fixture/);
-  let { task } = await api('/api/tasks', { request: '缓存课程转写。独立发行包验收。' });
+  let { task } = await api('/api/tasks', { request: '缓存课程转写。独立发行包验收。', formats:['portrait'] });
   const base = '/api/tasks/' + task.task_id;
   await api(base + '/start', {});
   let final;
@@ -173,7 +173,9 @@ try {
     'scripts/start.mjs',
     'references/integration.md',
     'runtime/.agents/skills/mx-studio/examples/transformer-v3/index.html',
-    'runtime/.agents/skills/xixi-motion/assets/xixi-teacher.png',
+    'runtime/console/scripts/motion-scene/runtime.js',
+    'runtime/production/xixi-motion/head-motion-library/library.js',
+    'runtime/production/xixi-motion/head-motion-library/assets/explaining.png',
     'runtime/.agents/skills/voice-sync/timing.js',
   ]) {
     assert.ok(archiveFiles['mxstudio/' + required], '发行包缺少 ' + required);
@@ -192,7 +194,7 @@ try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, bytes, { flag: 'wx' });
   }
-  fs.copyFileSync(fileURLToPath(new URL('./codex-fixture.mjs', import.meta.url)), fixture);
+  fs.copyFileSync(fileURLToPath(new URL('./hermes-fixture.mjs', import.meta.url)), fixture);
   if (process.platform !== 'win32') fs.chmodSync(fixture, 0o700);
   const release = path.join(root, 'mxstudio');
   run(process.execPath, [path.join(release, 'scripts/install.mjs'), '--skills-dir', skillsDir], {
@@ -206,7 +208,7 @@ try {
   await verifyWorkflow(server);
   assert.ok(!fs.existsSync(path.join(installed, 'runtime/console/.runtime')), '运行数据写入了安装目录');
   console.log(
-    '通过：独立安装、九步确认、关键帧、角色与字幕预览及导出、H.264/AAC 和 ZIP 下载。Codex 使用测试替身。',
+    '通过：独立安装、九步确认、关键帧、角色与字幕预览及导出、H.264/AAC 和 ZIP 下载。Hermes 使用测试替身。',
   );
 } finally {
   try {

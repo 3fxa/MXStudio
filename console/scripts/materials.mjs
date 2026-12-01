@@ -19,13 +19,6 @@ export function imageType(file) {
 
 export function validateStage(task, choices, files, preview) {
   const pictures = files.filter(imageType);
-  if (
-    task.stage === 4 &&
-    !files.some(
-      (f) => f.path === "narration.md" && f.bytes.toString("utf8").trim(),
-    )
-  )
-    throw Error("请提交可审阅的 narration.md 稿件");
   if ([2, 5].includes(task.stage) && choices.length < 3)
     throw Error("请提供至少三个可选方向");
   const uniquePictures = new Set(pictures.map((p) => p.sha256));
@@ -113,7 +106,7 @@ export function createMaterials(task, files) {
         throw Error("需要安装 ffprobe 以检查成片");
       const info = probe.status === 0 && JSON.parse(probe.stdout);
       const { width, height } = info?.streams?.[0] || {};
-      const [w, h] = { portrait: [9, 16], landscape: [16, 9], square: [1, 1] }[
+      const [w, h] = { portrait: [9, 16], portrait_3_4: [3, 4], landscape: [16, 9], square: [1, 1] }[
         format
       ];
       if (

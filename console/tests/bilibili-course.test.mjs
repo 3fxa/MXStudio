@@ -229,7 +229,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const request = page.getByLabel('任务与课程资料');
   const overLimit = '课'.repeat(100_001);
   await request.fill(overLimit);
-  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await page.getByRole('button', { name: '交给 Hermes' }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
   assert.equal((await request.inputValue()).length, overLimit.length);
   assert.equal(api.store.list().length, 0);
@@ -244,13 +244,13 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
   assert.ok(await request.inputValue() === previousRequest);
 
-  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await page.getByRole('button', { name: '交给 Hermes' }).click();
   await page.getByRole('heading', { name: '课程已读取' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.ok(launches[0].request === '整理课程原文。\n\ncourse.txt\n' + source);
   await page.getByRole('button', { name: '新任务' }).click();
   await page.getByLabel('任务与课程资料').fill('https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2');
-  await page.getByRole('button', { name: '交给 Codex' }).click();
+  await page.getByRole('button', { name: '交给 Hermes' }).click();
   await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
   const main = await page.locator('.live-main').boundingBox();
   const side = await panel.boundingBox();

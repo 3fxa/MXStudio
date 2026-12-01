@@ -1,6 +1,6 @@
 ---
 name: mxstudio
-description: 启动 MXStudio 本机科普视频工作台，用用户已登录的 Codex 从课程原文或字幕完成选题、口播、风格选择、关键帧、逐镜制作和审片，交付各画幅 MP4 与平台文案 ZIP。适用于开始或接续 MXStudio 制作任务、安装及排查工作台。
+description: 启动 MXStudio 本机科普视频工作台，用用户已配置模型的 Hermes 从课程原文或字幕完成选题、口播、风格选择、关键帧、逐镜制作和审片，交付各画幅 MP4 与平台文案 ZIP。适用于开始或接续 MXStudio 制作任务、安装及排查工作台。
 ---
 
 # MXStudio 创作工作台
@@ -9,9 +9,9 @@ description: 启动 MXStudio 本机科普视频工作台，用用户已登录的
 
 ## 打开工作台
 
-1. 新安装或环境变动时运行 `node scripts/start.mjs --check`。需要准备 JavaScript 依赖或 Chromium 时运行 `node scripts/start.mjs --setup`。Codex 使用当前成员自己的登录。Windows 版 App 的原生环境直接运行这些 Node.js 命令。
+1. 新安装或环境变动时运行 `node scripts/start.mjs --check`。需要准备 JavaScript 依赖或 Chromium 时运行 `node scripts/start.mjs --setup`。Hermes 使用当前成员的模型配置。
 2. 在可持续运行的终端会话中执行 `node scripts/start.mjs --open --port 0`，保持启动命令在该会话前台运行。启动器会选择空闲端口并打开浏览器，显示完整本机链接后即可回复用户。把这个链接交给当前用户，以便浏览器未自动打开时使用。首次打开时链接片段用于连接会话。已有本工作台会话时，优先回到原窗口。
-3. 在网页粘贴课程原文、导入字幕，或输入 B 站视频链接。选择平台和画幅后点「交给 Codex」。当课程字幕需要登录时，工作台会提示用户用哔哩哔哩 App 扫码，确认后自动重试。接续制作时从「我的任务」选择已有任务。
+3. 在网页粘贴课程原文、导入字幕，或输入 B 站视频链接。选择平台和画幅后点「交给 Hermes」。当课程字幕需要登录时，工作台会提示用户用哔哩哔哩 App 扫码，确认后自动重试。接续制作时从「我的任务」选择已有任务。
 
 ## 制作与交付
 
