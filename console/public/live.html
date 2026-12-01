@@ -20,7 +20,6 @@
         <div class="live-actions"><span id="provider" class="muted" role="status" hidden></span><button class="button primary" type="submit">开始创作</button></div>
       </form>
       <section id="task-panel" hidden>
-        <div class="live-title"><div><span id="task-meta" class="live-eyebrow"></span><h1 id="stage-title"></h1></div><div><button id="retry" class="button" hidden>重试当前步骤</button><button id="cancel" class="button">停止</button></div></div>
         <div id="stage-workspace">
         <div id="video-workspace" hidden><nav id="video-steps" aria-label="视频制作进度"></nav>
         <section id="motion-panel" class="live-card"><div class="live-actions"><h2>视频预览</h2><label>画幅 <select id="motion-format"></select></label></div><iframe id="motion-frame" title="视频制作预览" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe><p id="motion-error" class="muted"></p></section>
@@ -43,6 +42,7 @@
         <form id="demo-feedback-form" class="live-card" hidden><h2>修改研究计划</h2><p class="muted">发送后，将根据此示例创建任务并修改计划。</p><div id="demo-feedback-history"></div><label for="demo-feedback">修改意见</label><textarea id="demo-feedback" rows="3" maxlength="10000" required placeholder="说说哪里需要调整…"></textarea><div class="live-actions"><span></span><button class="button primary" type="submit">发送修改</button></div></form>
         <div id="feedback-home"><form id="feedback-form" class="live-card"><div class="live-actions"><h2>提出修改</h2><select id="target-stage" aria-label="返修到哪一步"></select></div><textarea id="feedback" rows="3" required maxlength="10000" placeholder="说说哪里需要调整…"></textarea><details class="feedback-options"><summary>镜头与时间（选填）</summary><div class="live-feedback-meta"><input id="shot" maxlength="128" placeholder="镜头 ID（选填）" aria-label="镜头 ID"><input id="time" type="number" min="0" step="0.01" placeholder="时间点 / 秒" aria-label="时间点秒"><input id="motion-revision" maxlength="128" placeholder="视频版本（选填）" aria-label="视频版本"></div></details><div class="live-actions"><small class="muted">返修后续步骤需重新确认</small><button class="button">发送修改</button></div></form></div>
         </div>
+        <div class="task-actions"><button id="retry" class="button" hidden>重试当前步骤</button><button id="cancel" class="button">停止</button></div>
         <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
 
       </section>

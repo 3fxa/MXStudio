@@ -82,10 +82,10 @@ test('previous stages can be browsed without approving or losing the current sta
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
-  const title = page.locator('#stage-title');
-  await title.getByText('研究与计划').waitFor();
+  const currentStep = page.locator('#steps [aria-current="step"]');
+  await currentStep.filter({ hasText: '研究与计划' }).waitFor();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
-  assert.equal(await title.textContent(),'课程输入');
+  assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
   assert.equal(await content.isVisible(),false);
   assert.equal(await page.locator('#candidate-summary').isVisible(),false);
@@ -102,7 +102,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(fs.readFileSync(await download.path(), 'utf8'), transcript);
   assert.equal(await page.locator('#candidate-expand').count(),0);
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  assert.equal(await title.textContent(),'选题');
+  assert.match(await currentStep.textContent(), /选题$/);
   assert.equal(await reader.isVisible(),false);
   assert.equal(await page.locator('#candidate-summary').isVisible(),true);
   assert.equal(await content.locator('h3').textContent(),'选题结果');
@@ -123,7 +123,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#choices input[value="选题一"]').isDisabled(),true);
   assert.equal(await page.locator('#approve-form button').isVisible(),false);
   await page.getByRole('button',{name:'03 研究与计划'}).click();
-  assert.equal(await title.textContent(),'研究与计划');
+  assert.match(await currentStep.textContent(), /研究与计划$/);
   assert.equal(await content.locator('p').textContent(),'当前研究计划');
   assert.equal(await page.locator('#approve-form').isVisible(),true);
   assert.equal(requests.some(request=>request.method === 'POST'),false);
@@ -145,8 +145,8 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#motion-frame').isVisible(),true);
   assert.equal(await page.locator('#video-steps button').count(),4);
   await page.getByRole('button',{name:'返回工作台'}).click();
-  await title.getByText('研究与计划').waitFor();
-  assert.equal(await title.textContent(),'研究与计划');
+  await currentStep.filter({ hasText: '研究与计划' }).waitFor();
+  assert.match(await currentStep.textContent(), /研究与计划$/);
   assert.equal(await page.locator('#feedback-form').isVisible(),true);
 
   const choices = Array.from({ length: 5 }, (_, i) => `选题 ${i + 1}`);
@@ -156,8 +156,9 @@ test('previous stages can be browsed without approving or losing the current sta
   const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge, choice_tags: tags, choice_sources: sources };
   Object.assign(task, { stage: 2, status: 'waiting', candidates: [candidates[0], topics], candidate: topics, decisions: task.decisions.slice(0, 1) });
   await page.reload();
-  await title.getByText('选题').waitFor();
+  await currentStep.filter({ hasText: '选题' }).waitFor();
   const list = page.locator('#choices');
+  await list.locator('.topic-card-reason').first().waitFor();
   assert.equal(await list.getByRole('radio').count(), 5);
   assert.deepEqual(await list.locator('.topic-card-reason').allTextContents(), knowledge);
   assert.equal(await content.isVisible(), false);

@@ -92,6 +92,7 @@ function steps() {
     const done = demo || !!task && group.every(stage => task.decisions.some(decision => decision.stage === stage));
     const target = group.includes(active) ? active : demo ? group[0] : group.find(stage => stage === task?.stage) ?? group.findLast(canViewStage);
     button.className = `live-step ${done ? 'done' : ''} ${group.includes(active) ? 'active' : ''}`;
+    if (group.includes(active)) button.setAttribute('aria-current', 'step');
     const number = document.createElement('span'); number.textContent = done ? '✓' : String(index + 1).padStart(2,'0');
     button.append(number, document.createTextNode(group.length > 1 ? '视频制作' : names[group[0] - 1]));
     button.addEventListener('click', () => { if (target) showStage(target); });
@@ -210,8 +211,6 @@ function renderDemo() {
   $('#task-list').value = '';
   $('#demo-toggle').textContent = '返回工作台';
   const inVideo = videoStages().includes(demoStage);
-  $('#task-meta').textContent = inVideo ? '演示 · 视频制作' : `演示 · 第 ${demoStage > 8 ? demoStage - 3 : demoStage} / 6 步`;
-  $('#stage-title').textContent = inVideo ? '视频制作' : stagesFor(null)[demoStage - 1];
   renderVideoSteps(demoStage);
   $('#retry').hidden = true;
   $('#cancel').hidden = true;
@@ -463,11 +462,6 @@ function render() {
   $('#draft-receipt').hidden = !receipt;
   if (receipt) $('#draft-detail').textContent = `${receipt.account} · 《${receipt.title}》 · ${new Date(receipt.saved_at).toLocaleString('zh-CN')}。请在同一 Chrome 浏览器的草稿箱中打开并手动发布。`;
   const video = videoStages(), inVideo = video.includes(stage);
-  const total = stagesFor(task).length - video.length + 1;
-  const mainStage = task.stage > video.at(-1) ? task.stage - video.length + 1 : Math.min(task.stage, 5);
-  $('#stage-title').textContent = inVideo ? '视频制作' : stagesFor(task)[stage - 1];
-  $('#task-meta').textContent = `${statuses[task.status]} · 第 ${mainStage} / ${total} 步`;
-  if (viewedStage) $('#task-meta').textContent = `当前进度 ${mainStage} / ${total}`;
   renderVideoSteps(stage);
   $('#retry').hidden = !['failed','interrupted','cancelled','idle'].includes(task.status);
   $('#cancel').hidden = task.status === 'complete' || task.status === 'cancelled';
