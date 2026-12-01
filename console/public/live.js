@@ -6,7 +6,7 @@ import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
-const statuses = { idle:'待启动', running:'Codex 正在执行', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
+const statuses = { idle:'待启动', running:'处理中', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
 const tokenFromLink = new URLSearchParams(location.hash.slice(1)).get('token');
 if (tokenFromLink) { localStorage.setItem('xixi_ui_token', tokenFromLink); sessionStorage.removeItem('xixi_ui_token'); history.replaceState(null, '', location.pathname + location.search); }
 const token = localStorage.getItem('xixi_ui_token') || sessionStorage.getItem('xixi_ui_token') || '';
@@ -477,7 +477,7 @@ function render() {
   const canApprove = !historical && task.status === 'waiting';
   $('#candidate-empty').hidden = !!visible || inVideo;
   const latestProgress = task.events.filter(event => event.type === 'progress' && event.run_id === task.run_id).at(-1)?.message;
-  $('#candidate-empty').textContent = task.status === 'running' ? ['Codex 正在处理当前步骤…', latestProgress].filter(Boolean).join('\n\n') : task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
+  $('#candidate-empty').textContent = task.status === 'running' ? (latestProgress || '正在处理当前步骤…') : task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
   if (feedbackViews.get(task.task_id) !== stage) {
     feedbackTargets.delete(task.task_id);
@@ -515,7 +515,7 @@ async function connectEvents(id, controller) {
     try {
       const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers: { 'X-Workbench-Token':token }, signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
-      $('#connection').textContent = '实时连接';
+      $('#connection').textContent = '';
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       while (!controller.signal.aborted) {
         const { value, done } = await reader.read(); if (done) break;
@@ -617,12 +617,10 @@ if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
   bilibili.setConnected(session.bilibili_connected === true);
-  const provider = session.providers[0]; $('#provider').textContent = provider.available ? `Codex · ${provider.version}` : 'Codex 未安装或不在 PATH 中';
-  if (provider.execution) {
-    $('#execution-mode').textContent = `${provider.execution.system} · ${provider.execution.label}`;
-    $('#execution-mode').title = provider.execution.hint;
-  }
-  $('#connection').textContent = '本机已连接';
+  const provider = $('#provider');
+  provider.hidden = session.providers[0]?.available === true;
+  provider.textContent = provider.hidden ? '' : '请安装 Codex CLI 后重新打开工作台。';
+  $('#connection').textContent = '';
   await taskList();
   const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
