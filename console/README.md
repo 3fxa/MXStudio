@@ -1,6 +1,6 @@
 # MXStudio 控制台
 
-团队成员可按 [Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md) 安装并使用自己的 Hermes 模型配置。下面的 npm 启动步骤适用于源码开发。
+团队成员可按 [Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md) 安装并使用自己的 Agent 模型配置。下面的 npm 启动步骤适用于源码开发。
 
 启动器默认使用受限文件工具。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `MXSTUDIO_HERMES_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
 
@@ -18,27 +18,34 @@ npm start
 
 打开终端显示的完整本机链接，按 Ctrl+C 停止。端口冲突时可设置 `XIXI_PORT`（例如 `XIXI_PORT=4175 npm start`）。服务仅监听本机，不作为团队服务器。
 
+Windows 源码开发可直接使用 PowerShell。准备 Node.js 22 或更高版本、npm、已配置模型的 Hermes 或 ACP Agent 和带 libx264、ffprobe 的 FFmpeg。在仓库根目录运行以下命令。第一条准备依赖并检查浏览器、编码器和执行器可用性，检查通过后执行第二条，在空闲端口打开工作台。
+
+```powershell
+node .\.agents\skills\mxstudio\scripts\start.mjs --setup --check
+node .\.agents\skills\mxstudio\scripts\start.mjs --open --port 0
+```
+
 前端无需构建。`public/` 也能单独用于静态预览，但仓库文件读取与本机导出需要这里的 Node 服务。
 
 ## Agent 接入（本地分支）
 
-本机工作台由 Hermes SDK 执行单阶段，结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
+工作台默认由 Hermes 执行当前阶段。设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 和 JSON 参数数组 `MXSTUDIO_ACP_ARGS` 可使用其他 ACP Agent，详见 [ACP 配置](../docs/agent-integration.md#用-acp-接入其他-agent)。结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
 
-每一步集中展示当前结果及修改意见。填写意见并发送后，Hermes 会按指定阶段返修；各步骤仍由用户确认。
+每一步集中展示当前结果及修改意见。填写意见并发送后，当前 Agent 会按指定阶段返修；各步骤仍由用户确认。
 
 启动时请使用终端显示的完整链接（含临时令牌）。仅本机可访问，不直接提供公网任务执行。可通过仓库 `.agents/skills/mxstudio/scripts/start.mjs --open` 启动，打包脚本生成包含运行时的可分发Skill。
 
 ## 真实任务与材料包
 
-本机 `/index.html` 进入 Hermes 创作流程。课程可以粘贴原文或导入 TXT、Markdown、SRT、VTT。输入完整 B 站视频链接后，工作台按对应分 P 尝试获取字幕。公开字幕取不到且需要登录时，工作台会在右侧显示二维码。用哔哩哔哩 App 扫码确认后自动重试，也可以选择「使用已有课程资料」。如果视频没有可用字幕，可以补充课程原文。
+本机 `/index.html` 进入创作流程。课程可以粘贴原文或导入 TXT、Markdown、SRT、VTT。输入完整 B 站视频链接后，工作台按对应分 P 尝试获取字幕。公开字幕取不到且需要登录时，工作台会在右侧显示二维码。用哔哩哔哩 App 扫码确认后自动重试，也可以选择「使用已有课程资料」。如果视频没有可用字幕，可以补充课程原文。
 
 B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧凭据，点击「断开 B 站」可清除本机凭据和密钥。
 
-取得字幕或导入已有转写后，「课程输入」的结果区只展示分段整理、去掉时间戳的逐字稿，可阅读、提出修改或下载 Markdown。确认后，选题参考已确认逐字稿与原字幕。课程、选题、研究计划、口播稿依次确认。第 5 步选风格，第 6 步确认本片关键帧，第 7 步按确认稿生成可播放的 Motion 镜头，第 8 步审看整片，第 9 步下载材料包。返修可定位到具体阶段与时间点。每个选定画幅有独立预览和 MP4，每个平台有对应标题与正文。封面及口播稿一并收入 ZIP。真实执行需要已配置模型的 Hermes、Playwright Chromium、ffmpeg 和 ffprobe。新任务止于下载交付。
+取得字幕或导入已有转写后，「课程输入」的结果区只展示分段整理、去掉时间戳的逐字稿，可阅读、提出修改或下载 Markdown。确认后，选题参考已确认逐字稿与原字幕。课程、选题、研究计划、口播稿依次确认。第 5 步选风格，第 6 步确认本片关键帧，第 7 步按确认稿生成可播放的 Motion 镜头，第 8 步审看整片，第 9 步下载材料包。返修可定位到具体阶段与时间点。每个选定画幅有独立预览和 MP4，每个平台有对应标题与正文。封面及口播稿一并收入 ZIP。真实执行需要已配置模型的 Agent、Playwright Chromium、ffmpeg 和 ffprobe。新任务止于下载交付。
 
 ## 演示与团队交付
 
-示例使用内置内容，风格图、关键帧和 Motion 视频预览用于展示操作。在研究计划示例发送修改意见后，工作台会创建独立的真实任务并调用 Hermes；其他示例用于浏览。
+演示与真实任务共用界面，使用内置课程、风格图、关键帧和视频预览。可以切换或确认阶段、试填反馈，以及下载示例材料包。演示中的操作仅在当前页面生效。
 
 正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
 

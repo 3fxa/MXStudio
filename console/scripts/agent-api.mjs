@@ -7,6 +7,7 @@ import { TaskStore, digest, requireThat, safeFile, textField } from './agent-sto
 import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { HermesRunner } from './hermes-runner.mjs';
+import { AcpRunner } from './acp-runner.mjs';
 import { ChatService } from './hermes-chat.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
 
@@ -43,11 +44,17 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
   const store = new TaskStore(path.join(root, 'tasks'));
   const chat = new ChatService(store);
-  const runner = runnerFactory ? runnerFactory(store) : new HermesRunner({ store, repositoryRoot, bilibiliSession });
+  let runner;
+  try {
+    const provider = process.env.MXSTUDIO_RUNNER || 'hermes';
+    requireThat(runnerFactory || ['hermes', 'acp'].includes(provider), 'MXSTUDIO_RUNNER 应为 hermes 或 acp');
+    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({store, repositoryRoot, bilibiliSession});
+  } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
+  const providerId = runner.id || 'hermes';
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
   const start = (id, options) => {
-    const task = store.start(id);
+    const task = store.start(id, {provider:providerId});
     try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
@@ -224,7 +231,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
+        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
       }
       if (url.pathname === '/api/bilibili/logout') {
         requireThat(req.method === 'POST', '方法不支持', 405);
@@ -237,7 +244,8 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
           const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
-          json(res, 201, { task: store.create(input) });
+          requireThat(input.provider === undefined || input.provider === providerId, '请求的 Agent 与工作台当前配置不符');
+          json(res, 201, { task: store.create({...input, provider:providerId}) });
         }
         return true;
       }

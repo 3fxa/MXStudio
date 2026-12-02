@@ -118,8 +118,8 @@ test('choice required, attachment snapshots are immutable, unsafe paths are reje
   const store = new TaskStore(temporary(t)); const task = store.start(store.create({ request:'选择测试' }).task_id);
   const workspace = store.workspace(task.task_id); fs.writeFileSync(path.join(workspace,'draft.md'), '第一版');
   assert.throws(() => store.result(task.task_id, task.run_id, { ...candidate(), artifacts:['../task.json'] }), /路径/);
-  fs.symlinkSync(path.join(store.directory(task.task_id),'task.json'), path.join(workspace,'link.md'));
-  assert.throws(() => store.result(task.task_id, task.run_id, { ...candidate(), artifacts:['link.md'] }), /符号链接/);
+  fs.symlinkSync(store.directory(task.task_id), path.join(workspace,'linked'), 'junction');
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...candidate(), artifacts:['linked/task.json'] }), /符号链接/);
   const result = store.result(task.task_id, task.run_id, { ...candidate(), choices:['甲','乙'], artifacts:['draft.md'] });
   const c = result.candidate;
   fs.writeFileSync(path.join(workspace,'draft.md'), '第二版');
@@ -170,7 +170,7 @@ test('demo research feedback starts one real task with the reviewed example and 
   const recover = { ...input, client_request_id:'dfec842b-8143-4311-a0dd-781c7952b254' };
   const originalStart = api.store.start.bind(api.store);
   api.store.start = (id, options) => {
-    if (id === recover.client_request_id && !options) throw Error('模拟启动中断');
+    if (id === recover.client_request_id && !options?.example) throw Error('模拟启动中断');
     return originalStart(id, options);
   };
   assert.equal((await send(recover)).status,400);

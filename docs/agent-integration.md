@@ -4,10 +4,42 @@
 
 ## 当前可用范围
 
-- 当前产品内置 Hermes SDK 阶段执行器。它按阶段启动进程，传入任务、已确认内容和反馈，再收集进展及结构化结果。
+- 工作台默认使用 Hermes SDK，可选择 Hermes Runs 或标准 ACP 阶段执行器。它按阶段启动进程，传入任务、已确认内容和反馈，再收集进展及结构化结果。
 - 本机服务保留聊天 API，使用 Hermes SDK 并按任务保存会话号和消息；它与逐阶段执行器是两条独立链路，当前网页通过「提出修改」提交返修意见。
 - 本机提供执行进度和结果的 HTTP 接口，以及给工作台界面使用的任务、确认、反馈和事件接口。只监听本机。启用 Hermes Runs 时，九个阶段均使用原生插件。
-- Claude Code 或团队自建 Agent 需要开发新的执行器适配，再通过实际任务验证；现有服务不会自动发现或调度外部 Agent。
+- 提供 ACP stdio 入口的 Agent 可以直接使用下列配置。每个工作台实例选择一个阶段执行器。
+
+## 用 ACP 接入其他 Agent
+
+工作台作为 Agent Client Protocol 客户端，为每个阶段启动一个本机进程。它经标准输入输出协商协议版本，用 `session/new` 提供任务工作目录，再用 `session/prompt` 发送当前阶段的制作 Skill、已确认版本、反馈及交付格式。Agent 使用自己的登录、模型和工具配置。用户在网页确认候选后，工作台才会启动下一阶段。
+
+在 PowerShell 中从仓库根目录启动 OpenCode：
+
+```powershell
+$env:MXSTUDIO_RUNNER = 'acp'
+$env:MXSTUDIO_ACP_COMMAND = 'opencode'
+$env:MXSTUDIO_ACP_ARGS = '["acp"]'
+$env:MXSTUDIO_ACP_NAME = 'OpenCode'
+node .agents/skills/mxstudio/scripts/start.mjs --setup
+node .agents/skills/mxstudio/scripts/start.mjs --open
+```
+
+Windows 的 npm 安装可能只在 PATH 上提供 `.cmd` / `.ps1` 启动器。此时把 `MXSTUDIO_ACP_COMMAND` 指向安装包实际的 `opencode.exe`。对于 JavaScript 入口，用 `node` 作命令，将脚本的绝对路径列为参数数组的第一项。命令和参数分别传给进程；有空格的路径直接填入单项参数。Linux/macOS 可用 `export` 设置同名变量。独立发行包在包目录运行 `node scripts/start.mjs`。
+
+| 已安装的 Agent 或入口 | 命令 | 参数数组 |
+| --- | --- | --- |
+| OpenCode | `opencode` | `["acp"]` |
+| Hermes | `hermes` | `["acp"]` |
+| Codex 的 ACP 适配器 | `codex-acp` | `[]` |
+| Claude Agent 的 ACP 适配器 | `claude-agent-acp` | `[]` |
+
+Codex、Claude Code 需先按各自 ACP 适配器的安装说明取得可执行入口。WorkBuddy 有可验证的 ACP stdio 命令后，也可使用同一配置；安装 Skill 本身只提供工作方法。[ACP Agent 目录](https://agentclientprotocol.com/get-started/agents) · [OpenCode ACP](https://opencode.ai/docs/acp/) · [Hermes ACP](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp)
+
+`--check` 用 `initialize` 检查协议握手；创建会话与模型调用在实际任务中验证。使用网关版 Hermes 时，`session/new` 还需要该 profile 的网关可用。`MXSTUDIO_ACP_MODE` 可选择 Agent 在新会话中声明的 mode ID。`MXSTUDIO_ACP_CONNECT_TIMEOUT_MS` 默认 60000，可设为 1000 至 120000 毫秒；创建会话也计入阶段总时限。工作台按收到的工具调用和 `MXSTUDIO_STAGE_TIMEOUT_MS` 控制预算。模型内部请求次数由 Agent 管理。
+
+工作台通过 `session/update` 显示工具类别与生成进度，向当前会话提供受限的文本读写。读操作限于当前任务工作目录和本阶段提供的参考资料、确认附件，写操作限于任务工作目录。工作台不提供 ACP 终端。Agent 自带的文件和命令工具使用其本机权限，应在 Agent 内配置适合项目的范围。`MXSTUDIO_ACP_PERMISSIONS` 默认 `deny`，会拒绝 Agent 发来的交互授权请求。受信任的本机 Agent 需要无人值守地处理这些请求时，可显式设为 `allow-once`，只选择协议里的单次授权。Hermes worker 的 `--permissions` 只控制 worker。
+
+Agent 可按提示将阶段 JSON 写入每轮独有的结果路径，或直接通过消息流返回完整 JSON。只有 `end_turn` 才开始校验并冻结附件，随后进入与 Hermes 相同的快照、渲染、人工确认流程。取消发送 `session/cancel`，异常退出、超时和不完整的回合都保留草稿。每轮运行信息在 `runs/<run_id>/execution.json`。要恢复原有 Hermes 执行，设置 `MXSTUDIO_RUNNER=hermes` 并重启工作台；历史任务与确认版本可以接续。
 
 ## Hermes 原生插件
 
@@ -73,13 +105,13 @@ hermes mxstudio check
 
 ## 开发执行器适配
 
-入口在 `console/scripts/agent-api.mjs` 的 `createAgentApi`，支持通过 `runnerFactory(store)` 注入执行器。生产启动目前默认创建 `HermesRunner`，新执行器需要修改装配和配置，并实现与它相同的行为：
+入口在 `console/scripts/agent-api.mjs` 的 `createAgentApi`，支持通过 `runnerFactory(store)` 注入执行器。生产启动按配置创建 `HermesRunner` 或 `AcpRunner`。需要新增传输方式时，实现同一运行接口：
 
 | 接口或属性 | 约定 |
 | --- | --- |
-| `availability()` | 返回执行器 ID、是否可用及可选版本信息。可用不等于登录或额度已验证。 |
+| `availability()` | 返回执行器 ID、是否可用及可选版本信息，可异步握手。可用不等于登录或额度已验证。 |
 | `launch(task)` | 异步启动当前 `task.run_id`，传递任务上下文，维护运行句柄并最终提交结果或失败。 |
-| `jobs` | 以 task ID 映射当前运行，包含 `runId` 和随机 `token`，用于 Agent HTTP 回传鉴权。 |
+| `jobs` | 以 task ID 映射当前运行，包含 `runId`；使用 HTTP 回传时另需随机 `token`。ACP 通过 stdio 回传。 |
 | `stop(taskId)` | 停止被管理的当前运行及子进程，等待其结束，避免返修后旧结果写入。 |
 | `close()` | 关闭工作台时停止该执行器管理的任务。 |
 
@@ -120,7 +152,7 @@ curl --fail-with-body -X POST \
 
 第 5 步提交至少三个风格选项及同序图片，第 6 步提交至少两张不同的本片关键帧。第 6 步的 SVG 需要先由执行器调用制作器渲染，直接 HTTP 提交 SVG 不经过该过程；也可以直接提供满足校验的 PNG/JPG。第 7 步根据已确认内容生成各画幅的 Motion 工程；第 8 步生成最终预览，第 9 步输出材料包。工程格式见 [Motion 镜头格式](../console/scripts/motion-format.md)。
 
-第 7–9 步要求本机制作器完成渲染并向 `TaskStore.result` 提供内部 `media` 校验信息。Agent 的 HTTP result 接口没有 `media` 参数，因此直接 POST 候选不足以完成这些阶段。新执行器必须适配当前 `hermes-runner.mjs` 的制作器调用、版本和校验流程，再进行端到端验证。需要逐镜呈现进展时应发布真实 Motion 产物，不能仅发送文字进度冒充预览。
+第 7–9 步要求本机制作器完成渲染并向 `TaskStore.result` 提供内部 `media` 校验信息。Agent 的 HTTP result 接口没有 `media` 参数，因此直接 POST 候选不足以完成这些阶段。Hermes 与 ACP 通过 `stage-runner.mjs` 的同一制作器调用完成渲染和版本校验。需要逐镜呈现进展时应发布真实 Motion 产物，不能仅发送文字进度冒充预览。
 
 ## 给协作者的验收与限制
 

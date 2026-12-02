@@ -2,16 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
-
-export function stageBudget(stage, env = process.env) {
-  const read = (key, fallback, min, max) => {
-    const value = Number(env[key] ?? fallback);
-    if (!Number.isInteger(value) || value < min || value > max) throw Error('无效的阶段预算：' + key);
-    return value;
-  };
-  return { milliseconds:read('MXSTUDIO_STAGE_TIMEOUT_MS', stage===7 ? 1200000 : [1,4].includes(stage) ? 900000 : 600000, 1000, 3600000),
-    requests:read('MXSTUDIO_STAGE_MODEL_CALLS', 20, 1, 80), tools:read('MXSTUDIO_STAGE_TOOL_CALLS', 40, 1, 200) };
-}
+import { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
+export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
 // Copy only approved bytes and project reference text into this run's read-only input area.
 export function preparePluginReferences(store, task, repositoryRoot, prompt) {
@@ -56,7 +48,7 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     }
   }
   prompt = prompt.split(repositoryRoot).join('reference/repository');
-  prompt = prompt.replace('用 write_file 创建它，并核对实际路径后再返回', '将正文放入 mxstudio_submit.files，连同阶段结果一次保存并提交');
+  prompt = prompt.replace('用可用的文件工具创建它，并核对实际路径后再返回', '将正文放入 mxstudio_submit.files，连同阶段结果一次保存并提交');
   if (task.stage===7) prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
@@ -69,65 +61,6 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     '\n本轮通过 Hermes Runs 原生插件执行。只使用 mxstudio_* 工具。read_file/write_file 分别对应 mxstudio_read_file/mxstudio_write_file；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
     '工程已有时直接读取并完成当前修改，保留已确认的时长、配音、字幕与风格。不要重新探查依赖或重复验证无关文件。需要运行程序用 mxstudio_run_command 的 argv 数组；本机系统为 '+process.platform+'，命令工作目录就是本轮工作目录，python 指安装的 Hermes Python，无需查找解释器。\n'+
     '最终文本文件优先直接放入 mxstudio_submit({result:阶段JSON,files:[{path,content,expected_sha256}]})，一次保存并提交；新文件的expected_sha256为null，覆盖仍须完整读取取得哈希。已保存附件只列入result.artifacts，不必重复放files。这就是收尾，写好后不要再读回、运行自检或探查依赖；工作台负责结构校验与真实渲染，有问题会返回可返修的具体错误。第7步同时提交 v2 清单、scene.js、所有自定义资源和音轨，不能自行导出。若工具或资料阻塞，提交 kind=blocked 的具体原因。';
-}
-
-export function readSubmission(runDir) {
-  const manifest = path.join(runDir, 'submission/result.json');
-  if (!fs.existsSync(manifest)) return null;
-  if (fs.statSync(manifest).size > 200000) throw Error('插件提交结果超限');
-  let submission;
-  try { submission=JSON.parse(fs.readFileSync(safeFile(runDir,'submission/result.json'),'utf8')); }
-  catch { throw Error('插件提交 JSON 无效；草稿已保留。'); }
-  const root = path.join(runDir,'submission/files');
-  if (submission.schema_version!==1 || !Array.isArray(submission.result?.artifacts) || submission.result.artifacts.length>30)
-    throw Error('插件提交格式无效');
-  let total=0;
-  for (const name of submission.result.artifacts) {
-    const file=safeFile(root,name), size=fs.statSync(file).size;
-    total+=size;
-    if (size>64*1024*1024 || total>256*1024*1024 || digest(fs.readFileSync(file))!==submission.hashes?.[name])
-      throw Error('插件提交附件校验失败');
-  }
-  return {result:submission.result, artifactRoot:root};
-}
-
-// Runs may finish with the requested stage JSON instead of a final tool call.
-// Only an explicit, schema-valid terminal result can take this path, never a draft's presence.
-export function freezeFinalSubmission(output, {schema, workspace, runDir, requiredArtifacts}) {
-  let result;
-  try {
-    if (typeof output!=='string' || Buffer.byteLength(output)>180000) throw Error();
-    result=JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));
-  } catch { throw Error('Hermes 已结束但未交付有效的阶段 JSON；草稿已保留。'); }
-  if (!result || !schema.required.every(key=>Object.hasOwn(result,key)) ||
-      !Object.keys(result).every(key=>Object.hasOwn(schema.properties,key)) ||
-      !Object.entries(schema.properties).every(([key, field])=>field.type==='string'
-        ? typeof result[key]==='string' : Array.isArray(result[key]) && result[key].every(v=>typeof v==='string')) ||
-      !['candidate','blocked'].includes(result.kind) || !result.summary.trim() || !result.content.trim() ||
-      result.artifacts.length>30 || new Set(result.artifacts).size!==result.artifacts.length)
-    throw Error('Hermes 最终结果不符合阶段结构；草稿已保留。');
-  if (result.kind==='candidate' && requiredArtifacts.some(name=>!result.artifacts.includes(name)))
-    throw Error('Hermes 最终结果缺少本阶段必要附件；草稿已保留。');
-  let total=0;
-  const files=result.artifacts.map(name=>{
-    const file=safeFile(workspace,name), size=fs.statSync(file).size;
-    if (!size || size>64*1024*1024 || (total+=size)>256*1024*1024) throw Error('最终附件大小超限');
-    const bytes=fs.readFileSync(file);
-    if (bytes.length!==size || digest(fs.readFileSync(file))!==digest(bytes)) throw Error('最终附件正在变化，请重试');
-    return {name,bytes};
-  });
-  const staging=fs.mkdtempSync(path.join(runDir,'.final-'));
-  try {
-    fs.mkdirSync(path.join(staging,'files'));
-    for (const {name,bytes} of files) {
-      const target=path.join(staging,'files',name);
-      fs.mkdirSync(path.dirname(target),{recursive:true}); fs.writeFileSync(target,bytes);
-    }
-    fs.writeFileSync(path.join(staging,'result.json'),JSON.stringify({schema_version:1,result,
-      hashes:Object.fromEntries(files.map(({name,bytes})=>[name,digest(bytes)]))}));
-    fs.renameSync(staging,path.join(runDir,'submission'));
-  } finally { fs.rmSync(staging,{recursive:true,force:true}); }
-  return readSubmission(runDir);
 }
 
 export function hermesRunsConfig(env = process.env, dataDirectory) {

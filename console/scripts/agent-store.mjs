@@ -68,9 +68,9 @@ function readReceipt(task, files) {
   return { title: r.title, account, saved_at: r.saved_at, package_sha256: pkg.sha256, video_sha256: r.video_sha256, evidence: proof.path };
 }
 
-function taskState(taskId, { request, platforms, formats }, provenance) {
+function taskState(taskId, { request, platforms, formats, provider = 'hermes' }, provenance) {
   const task = { schema_version:1, workflow, save_xhs_draft:false, task_id:taskId, request,
-    platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider:'hermes', stage:1, revision:0,
+    platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
     run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
   if (provenance) task.provenance = provenance;
   return task;
@@ -201,13 +201,13 @@ export class TaskStore extends EventEmitter {
     const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait_3_4'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
     requireThat(Array.isArray(formats) && formats.length && formats.length <= 4 && formats.every(p => ['portrait', 'portrait_3_4', 'landscape', 'square'].includes(p)), '请选择画幅');
-    requireThat(input.provider === undefined || input.provider === 'hermes', '尚未安装该 Agent 适配器');
+    requireThat(input.provider === undefined || ['hermes', 'acp'].includes(input.provider), '尚未安装该 Agent 适配器');
     requireThat(input.save_xhs_draft === undefined || typeof input.save_xhs_draft === 'boolean', '草稿设置无效');
     requireThat(!input.save_xhs_draft || platforms.includes('xhs'), '保存小红书草稿需要选择小红书');
     requireThat(!input.save_xhs_draft, '新任务以材料包为终点');
     requireThat(/^[a-f0-9-]{36}$/.test(taskId), '任务编号无效');
     requireThat(!fs.existsSync(this.directory(taskId)), '任务编号已存在', 409);
-    const task = taskState(taskId, { request, platforms, formats }, provenance);
+    const task = taskState(taskId, { request, platforms, formats, provider:input.provider }, provenance);
     fs.mkdirSync(path.join(this.workspace(task.task_id), 'motion'), { recursive: true, mode: 0o700 });
     this.event(task, 'created');
     this.write(task);
@@ -252,10 +252,11 @@ export class TaskStore extends EventEmitter {
     } finally { fs.rmSync(staging, { recursive:true, force:true }); }
     return { task, duplicate:false };
   }
-  start(id, { example = false } = {}) {
+  start(id, { example = false, provider = 'hermes' } = {}) {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
-      task.provider = 'hermes'; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
+      requireThat(['hermes', 'acp'].includes(provider), 'Agent 执行器无效');
+      task.provider = provider; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
       delete task.error_code;
     });
   }

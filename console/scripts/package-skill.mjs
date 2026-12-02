@@ -16,6 +16,7 @@ const skillEntries = [
 const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
   .map(name => '.agents/skills/course-to-topics/' + name);
 const videoSkillEntries = [
+  'topic-to-script/SKILL.md', 'topic-to-script/references/technical-review.md',
   ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
   ...[
     'SKILL.md', 'references/integration.md', 'references/production.md', 'references/shots.md',
@@ -46,7 +47,6 @@ const voiceSyncEntries = [
 const runtimeEntries = [
   ...voiceSyncEntries,
   ...courseSkillEntries,
-  '.agents/skills/topic-to-script/SKILL.md', '.agents/skills/topic-to-script/references/technical-review.md',
   'LICENSE','README.md','CONTRIBUTING.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
@@ -55,16 +55,16 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
-    'agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
+    'acp-runner.test.mjs','fixtures/acp-agent.mjs','agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-data.mjs','production-workflow.mjs','styles.css',
+    'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),

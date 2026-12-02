@@ -8,7 +8,7 @@
 
 设置 `MXSTUDIO_HERMES_PYTHON` 可指定 Hermes Python 解释器，`XIXI_DATA_DIR` 指定任务目录。安装版默认使用 ~/.mxstudio/workbench，源码版默认使用 console/.runtime/agent。
 
-运行失败时查看本机任务 runs/<run_id>/stderr.log。默认仅开放文件工具，文件写入限于任务工作目录。显式选择 --permissions full-access 可运行本机制作命令。
+运行失败时查看本机任务 runs/<run_id>/stderr.log。默认 Hermes worker 仅开放文件工具，文件写入限于任务工作目录。显式选择 --permissions full-access 可运行本机制作命令。
 
 ## 执行器契约
 
@@ -18,11 +18,11 @@
 
 最终结果为 `{kind, summary, content, choices, artifacts}`：kind 为 candidate 或 blocked；content 为可审阅的完整中文交付；choices 为选题/风格单选项；artifacts 为 workspace 内相对路径。结果不含批准字段，服务自行分配候选 ID 与 SHA-256，并保存附件快照。返回候选不等于进入下一步。归档 narration、episodes、resources 由交付负责人另行完成，执行器不写任务 workspace 以外的正式目录。
 
-新增执行器需实现 `availability()`、`launch(task)`、`stop(task_id)` 和 `close()`，维护当前 jobs 的 runId 与 token；在执行退出后调用 TaskStore.result/fail。不得让 Agent 提供任意 next_stage。Claude Code 需要另行实现、验证其认证和输出适配，不直接套用 Hermes 参数。
+新增执行器需实现 `availability()`、`launch(task)`、`stop(task_id)` 和 `close()`，维护当前 jobs 的 runId 与 token；在执行退出后调用 TaskStore.result/fail。不得让 Agent 提供任意 next_stage。具有 ACP stdio 入口的 Agent 共用内置执行器，具体配置见仓库 `docs/agent-integration.md` 或发行包内 `runtime/docs/agent-integration.md`。
 
 ## Motion Showreel
 
-新任务第 7 步由 Hermes 按 motion-format.md 编写镜头数据，服务在任务的 preview/ 下生成对应该轮次和画幅的原生 Motion Showreel 版本。第 8 步审看已确认工程，第 9 步从审片快照导出材料包。旧任务保留原路径。
+新任务第 7 步由当前 Agent 按 motion-format.md 编写镜头数据，服务在任务的 preview/ 下生成对应该轮次和画幅的原生 Motion Showreel 版本。第 8 步审看已确认工程，第 9 步从审片快照导出材料包。旧任务保留原路径。
 
 ## 注意事项
 

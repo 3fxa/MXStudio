@@ -1,6 +1,6 @@
 # 安装和启动 MXStudio
 
-MXStudio 使用本机 Hermes Agent 的 Python 运行环境和模型配置。准备 Node.js 22 或更高版本、npm、可编码 H.264 的 FFmpeg 和 ffprobe。工作台优先使用 PATH 里的编码工具，也会查找 Hermes 包管理器已安装的 FFmpeg。按 [Hermes 安装说明](https://hermes-agent.nousresearch.com/docs/getting-started/installation) 安装源码版，在该环境中用 `hermes model` 选择可调用工具的模型。
+MXStudio 默认使用本机 Hermes 的 Python 环境和模型配置。也可以设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 与 `MXSTUDIO_ACP_ARGS`（JSON 数组），使用已安装的 ACP Agent。例如 OpenCode 使用 `opencode` 与 `["acp"]`，Windows npm 用户可指定包内 .exe 的绝对路径。ACP 模式只需所选 Agent 和公共渲染依赖。准备 Node.js 22 或更高版本、npm、可编码 H.264 的 FFmpeg 和 ffprobe。工作台优先使用 PATH 里的编码工具，也会查找 Hermes 包管理器已安装的 FFmpeg。使用默认执行器时，按 [Hermes 安装说明](https://hermes-agent.nousresearch.com/docs/getting-started/installation) 安装源码版，在该环境中用 `hermes model` 选择可调用工具的模型。
 
 从 MXStudio 仓库根目录启动开发版。
 
@@ -17,7 +17,7 @@ node .agents/skills/mxstudio/scripts/start.mjs --open
 
 默认模式 `workspace` 给 Hermes 文件工具，并把可写目录设为当前任务。需要运行本机配音脚本时，用 `--permissions full-access` 开启终端工具。工作台负责渲染、视频导出和版本确认。运行 `node scripts/start.mjs --check` 可以查看 Hermes、浏览器与编码工具检查结果；模型连通性在真实任务中验证。
 
-在网页粘贴课程原文或 B 站链接，选择平台和画幅，点「交给 Hermes」。逐步确认课程、选题、计划、口播、风格、关键帧、镜头与预览，再下载材料包。B 站字幕要求登录时，页面会给出二维码。关闭服务后可以从「我的任务」接续。
+在网页粘贴课程原文或 B 站链接，选择平台和画幅，点「开始创作」。逐步确认课程、选题、计划、口播、风格、关键帧、镜头与预览，再下载材料包。B 站字幕要求登录时，页面会给出二维码。关闭服务后可以从「我的任务」接续。
 
 ## 首次试用
 

@@ -64,16 +64,29 @@ export function prepare() {
 export async function checkEnvironment() {
   const { hermesInvocation } = await import(pathToFileURL(path.join(consoleRoot,'scripts/hermes-launch.mjs')));
   const { workbenchPaths } = await import(pathToFileURL(path.join(consoleRoot,'scripts/runtime-paths.mjs')));
-  const { command, args } = hermesInvocation();
-  const version = probe(command, [...args, '--version']);
+  const provider = process.env.MXSTUDIO_RUNNER || 'hermes';
+  if (!['hermes', 'acp'].includes(provider)) throw Error('MXSTUDIO_RUNNER 应为 hermes 或 acp');
+  let version = {};
+  if (provider === 'hermes') {
+    const { command, args } = hermesInvocation();
+    version = probe(command, [...args, '--version']);
+  }
   const available = version.status === 0;
   const js = dependenciesInstalled();
   const checks = {
-    hermes: available,
+    ...(provider === 'hermes' ? {hermes:available} : {acp:false}),
     ffmpeg_h264: /\blibx264\b/.test(probe('ffmpeg',['-hide_banner','-encoders']).stdout || ''),
     ffprobe: probe('ffprobe',['-version']).status === 0,
     npm_dependencies: js,
     headless_browser: js && browserProbe(),
   };
-  return {schema_version:1,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths(consoleRoot).data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
+  let agent;
+  if (provider === 'acp' && js) {
+    try {
+      const { AcpRunner } = await import(pathToFileURL(path.join(consoleRoot, 'scripts/acp-runner.mjs')));
+      agent = await new AcpRunner({repositoryRoot:root}).availability();
+      checks.acp = agent.available;
+    } catch (error) { agent = {id:'acp', available:false, error:error.message}; }
+  }
+  return {schema_version:1,provider,agent,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths(consoleRoot).data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
 }

@@ -45,7 +45,7 @@ def dump(path, value):
 
 
 def read(path):
-    return json.loads(Path(path).read_text(encoding='utf-8'))
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'))
 
 
 def run(command):
@@ -71,7 +71,8 @@ def runtime(engine, explicit=None):
 
 def worker(python, job):
     result = subprocess.run([python, str(ROOT / 'scripts/worker.py')], input=json.dumps(job),
-                            capture_output=True, text=True, encoding='utf-8')
+                            capture_output=True, text=True, encoding='utf-8',
+                            env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
     try:
         reply = json.loads(result.stdout)
     except ValueError:
@@ -150,7 +151,7 @@ def prepare(args):
         request = read(source)
         validate_request(request)
     else:
-        content = source.read_text(encoding='utf-8')
+        content = source.read_text(encoding='utf-8-sig')
         if any(marker in content for marker in ('$$', '```', '【画面')):
             raise VoiceError('Source mixes narration and production notes; supply confirmed structured JSON')
         # A heading ends at its newline, even without a blank line before prose.
@@ -209,7 +210,7 @@ def register(args):
         clipped = sum(abs(x) >= 32760 for x in samples) / len(samples)
         if not 3 <= length <= 120 or rms < .002 or clipped > .02:
             raise VoiceError('Reference failed length/silence/clipping checks; use 3–120 s of clear single-speaker audio')
-        text = Path(args.transcript).read_text(encoding='utf-8').strip() if args.transcript else None
+        text = Path(args.transcript).read_text(encoding='utf-8-sig').strip() if args.transcript else None
         voice = {'schema_version': 1, 'voice_id': args.voice_id, 'name': args.name,
                  'kind': 'clone', 'reference_audio': str(target), 'reference_sha256': file_hash(target),
                  'reference_text': text, 'transcription_status': 'provided' if text else 'needs_transcription',

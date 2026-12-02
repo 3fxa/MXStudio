@@ -1,6 +1,6 @@
 # 本机 Agent 工作台接口
 
-本地分支已实现：任务输入 → Hermes 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。设置 Runs 后全部阶段使用原生插件，否则使用 SDK worker。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。用户可在研究计划示例中发送修改意见，工作台会创建独立的真实任务，并让 Hermes 从研究与计划步骤处理。其他示例用于浏览。
+本地分支已实现：任务输入 → Hermes 或 ACP 执行当前阶段 → 实时进展/候选 → 网页确认 → 下一阶段。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。演示中的确认和反馈在当前页面模拟，不创建真实任务。下文的演示反馈接口保留，供已有调用方使用。
 
 ## 启动或安装 Skill
 
@@ -27,7 +27,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 | 方法与路径 | 功能 |
 | --- | --- |
-| GET /api/agent/session | 本机 Hermes SDK 可用性/版本；不代表登录或额度验证成功 |
+| GET /api/agent/session | 当前执行器 ID、可用性、版本和执行方式；ACP 可用性通过协议握手检查 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: hermes` |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
@@ -55,11 +55,11 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Hermes 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
 
 本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Hermes 会话与工作台消息记录，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
 
-视频阶段由本机 runner 接收 Hermes 结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
+视频阶段由本机 runner 接收当前 Agent 的结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
 
 确认请求：
 
@@ -78,6 +78,8 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 分叉使用独立任务 ID 和工作目录。目标步骤以前的确认、附件、原始课程字幕与已确认的 Motion 工程会复制到新任务。继承第 7 步时同时复制截至整片确认版本的逐镜预览。原任务继续按原来的状态运行，原候选和已交付材料仍可打开。分叉任务的 `provenance` 记录来源任务、来源运行和分叉步骤。分叉适用于九步材料包流程。
 
 ## Hermes 与其他执行器
+
+工作台支持 Hermes SDK、Hermes Runs 和 ACP。ACP 连接使用标准 stdio，通过本机 Agent 命令、参数和可选 mode 选择执行环境。接入示例、权限和返回格式见 [ACP 配置](agent-integration.md#用-acp-接入其他-agent)。
 
 其他 Agent 的职责、执行器契约与接入步骤见 [其他 Agent 接入指南](agent-integration.md)。
 
@@ -99,7 +101,7 @@ Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台�
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
-可替换执行器的接口见 `HermesRunner`：availability、launch、stop、close；jobs维护当前runId和token。Agent HTTP写入使用 `Authorization: Bearer <run_token>`，地址通过 `XIXI_WORKBENCH_URL`、令牌通过 `XIXI_RUN_TOKEN` 注入子进程环境，不能用于网页审批。事件包含 client_event_id/message，结果使用上述JSON。当前Hermes通过stdout和文件回传即可，不依赖沙箱允许localhost网络。
+可替换执行器的接口见 `HermesRunner`：availability、launch、stop、close；jobs 维护当前 runId，使用 HTTP 回传的执行器另有 token。Agent HTTP写入使用 `Authorization: Bearer <run_token>`，地址通过 `XIXI_WORKBENCH_URL`、令牌通过 `XIXI_RUN_TOKEN` 注入子进程环境，不能用于网页审批。事件包含 client_event_id/message，结果使用上述JSON。当前Hermes通过stdout和文件回传即可，不依赖沙箱允许localhost网络。
 
 接口支持逻辑审批隔离，但同一OS账号/文件系统下的进程不构成恶意租户隔离；不将本服务反向代理到公网。UI令牌、模型登录和用户输入不进入分发包。
 

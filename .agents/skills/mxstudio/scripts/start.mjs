@@ -26,16 +26,18 @@ useHermesMediaTools();
 if (setup) prepare();
 if (check || (setup && !open)) {
   const report = await checkEnvironment();
-  report.execution = execution;
+  report.execution = report.provider === 'acp' ? report.agent?.execution : execution;
   console.log(JSON.stringify(report,null,2));
   if (!report.ready) {
-    if (!report.checks.hermes) console.error('找不到 Hermes 执行器。请安装 Hermes Agent 及其 Python 运行环境，检查 PATH 后重试。');
+    if (report.provider === 'acp' && !report.checks.acp) console.error(report.agent?.error || '请安装 ACP Agent，设置启动命令并准备 npm 依赖。');
+    if (report.provider === 'hermes' && !report.checks.hermes) console.error('找不到 Hermes 执行器。请安装 Hermes Agent 及其 Python 运行环境，检查 PATH 后重试。');
     if (!report.checks.ffmpeg_h264 || !report.checks.ffprobe) console.error('请安装带 libx264 编码器的 FFmpeg 及 ffprobe。');
     if (!report.checks.npm_dependencies || !report.checks.headless_browser) console.error('请运行 node scripts/start.mjs --setup 准备渲染依赖。');
   }
   process.exit(report.ready ? 0 : 1);
 }
 const env = { ...process.env, XIXI_PORT:port, MXSTUDIO_HERMES_PERMISSIONS:permissions };
+if (env.MXSTUDIO_ACP_COMMAND && /[\\/]/.test(env.MXSTUDIO_ACP_COMMAND)) env.MXSTUDIO_ACP_COMMAND = path.resolve(env.MXSTUDIO_ACP_COMMAND);
 if (env.XIXI_DATA_DIR) env.XIXI_DATA_DIR = path.resolve(env.XIXI_DATA_DIR);
 if (env.MXSTUDIO_HERMES_WORKER && (/[\\/]/.test(env.MXSTUDIO_HERMES_WORKER) || /\.[cm]?js$/i.test(env.MXSTUDIO_HERMES_WORKER))) {
   env.MXSTUDIO_HERMES_WORKER = path.resolve(env.MXSTUDIO_HERMES_WORKER);
