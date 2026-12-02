@@ -448,10 +448,12 @@ function renderRunProgress(stage, reviewing) {
 }
 
 function renderStageReview(stage, reviewing) {
-  $('#create-form').hidden = stage !== 1 || Boolean(task);
-  $('#course-source').hidden = !reviewing;
+  const courseView = stage === 1;
+  const showCourseSource = courseView && reviewing;
+  $('#create-form').hidden = !courseView || Boolean(task);
+  $('#course-source').hidden = !showCourseSource;
   $('#start-course').disabled = pending || Boolean(task);
-  if (reviewing) {
+  if (showCourseSource) {
     const url = task.request.match(/https?:\/\/[^\s<>()"'，。；、）】]+/i)?.[0];
     const address = $('#course-address'), sourceText = $('#course-text-body');
     address.hidden = !url;
@@ -469,9 +471,6 @@ function renderStageReview(stage, reviewing) {
     const name = course ? courseReading(course.content).title : '';
     $('#course-name').textContent = name;
     $('#course-name').hidden = !name;
-    const topic = stage > 2 && task.decisions.find(decision => decision.stage === 2)?.choice;
-    $('#course-topic').hidden = !topic;
-    $('#course-topic-name').textContent = topic || '';
   }
   const footer = $('#review-footer');
   footer.hidden = !reviewing;
