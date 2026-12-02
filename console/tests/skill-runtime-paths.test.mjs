@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
-import { codexInvocation } from '../scripts/codex-runner.mjs';
+import { hermesInvocation } from '../scripts/hermes-launch.mjs';
 
 test('an installed skill stores tasks and demo previews outside its package', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'MXStudio team '));
@@ -30,18 +30,18 @@ test('an installed skill stores tasks and demo previews outside its package', t 
   assert.deepEqual(workbenchPaths(installed), {data:custom, previews:path.join(custom,'demo-previews')});
 });
 
-test('a Codex executable override remains usable after changing to a task directory', t => {
-  const previous = process.env.XIXI_CODEX_BIN;
+test('a Hermes executable override remains usable after changing to a task directory', t => {
+  const previous = process.env.MXSTUDIO_HERMES_WORKER;
   t.after(() => {
-    if (previous === undefined) delete process.env.XIXI_CODEX_BIN;
-    else process.env.XIXI_CODEX_BIN = previous;
+    if (previous === undefined) delete process.env.MXSTUDIO_HERMES_WORKER;
+    else process.env.MXSTUDIO_HERMES_WORKER = previous;
   });
-  process.env.XIXI_CODEX_BIN = './tools/codex';
-  assert.deepEqual(codexInvocation(), { command: path.resolve('tools','codex'), args: [] });
-  process.env.XIXI_CODEX_BIN = 'team-codex';
-  assert.deepEqual(codexInvocation(), { command: 'team-codex', args: [] });
-  process.env.XIXI_CODEX_BIN = './队列试验/Codex 工具.mjs';
-  assert.deepEqual(codexInvocation(), {
-    command: process.execPath, args: [path.resolve('队列试验', 'Codex 工具.mjs')],
+  process.env.MXSTUDIO_HERMES_WORKER = './tools/codex';
+  assert.deepEqual(hermesInvocation(), { command: path.resolve('tools','codex'), args: [] });
+  process.env.MXSTUDIO_HERMES_WORKER = 'team-codex';
+  assert.deepEqual(hermesInvocation(), { command: 'team-codex', args: [] });
+  process.env.MXSTUDIO_HERMES_WORKER = './队列试验/Hermes 工具.mjs';
+  assert.deepEqual(hermesInvocation(), {
+    command: process.execPath, args: [path.resolve('队列试验', 'Hermes 工具.mjs')],
   });
 });

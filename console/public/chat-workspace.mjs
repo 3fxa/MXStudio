@@ -1,4 +1,4 @@
-// A task-scoped draft and Codex conversation. The server keeps the thread and
+// A task-scoped draft and Hermes conversation. The server keeps the thread and
 // revision history; the browser only holds the current view and unsaved input.
 export function createChatWorkspace({ token, onError }) {
   const $ = selector => document.querySelector(selector);
@@ -14,7 +14,7 @@ export function createChatWorkspace({ token, onError }) {
     $('#workspace-use').disabled = loading || running;
     $('#chat-send').disabled = loading || running;
     $('#chat-input').disabled = loading || running;
-    $('#chat-status').textContent = loading ? '正在连接' : running ? 'Codex 正在处理…' : '可继续对话';
+    $('#chat-status').textContent = loading ? '正在连接' : running ? 'Hermes 正在处理…' : '可继续对话';
   }
   async function api(path, data) {
     const response = await fetch(`/api/tasks/${encodeURIComponent(id)}${path}`, {
@@ -41,7 +41,7 @@ export function createChatWorkspace({ token, onError }) {
       if (!['user', 'assistant'].includes(item.role)) continue;
       const row = document.createElement('div');
       row.className = `chat-message ${item.role}`;
-      const who = document.createElement('b'); who.textContent = item.role === 'user' ? '你' : 'Codex';
+      const who = document.createElement('b'); who.textContent = item.role === 'user' ? '你' : 'Hermes';
       const body = document.createElement('div'); body.textContent = item.content || '';
       row.append(who, body); messages.append(row);
     }
@@ -133,7 +133,7 @@ export function createChatWorkspace({ token, onError }) {
       const userLabel = document.createElement('b'); userLabel.textContent = '你';
       const userText = document.createElement('div'); userText.textContent = message; userRow.append(userLabel,userText); messages.append(userRow);
       const row = document.createElement('div'); row.className = 'chat-message assistant';
-      const label = document.createElement('b'); label.textContent = 'Codex';
+      const label = document.createElement('b'); label.textContent = 'Hermes';
       const output = document.createElement('div'); row.append(label,output); messages.append(row);
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', finished = false;
       while (generation === myGeneration) {

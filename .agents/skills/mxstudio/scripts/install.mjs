@@ -7,7 +7,7 @@ import { root, skill, packaged, requireRuntime } from './environment.mjs';
 
 requireRuntime();
 const args = process.argv.slice(2);
-let parent = path.join(os.homedir(), '.agents', 'skills');
+let parent = path.join(process.env.HERMES_HOME || (process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA, 'hermes') : path.join(os.homedir(), '.hermes')), 'skills');
 if (args.length) {
   if (args.length !== 2 || args[0] !== '--skills-dir' || !args[1]) throw Error('用法：node scripts/install.mjs [--skills-dir <skills 父目录>]');
   parent = path.resolve(args[1]);
@@ -28,7 +28,7 @@ try {
   const setup = spawnSync(process.execPath,[path.join(stage,'scripts/start.mjs'),'--setup'],{stdio:'inherit',windowsHide:true});
   if (setup.status !== 0) throw Error('安装检查未通过。根据上方提示补齐所需环境后重新运行安装命令。');
   fs.renameSync(stage,target);
-  console.log(`安装完成：${target}\n在 Codex App 新建本地对话并输入「用 $mxstudio 打开 MXStudio」。也可执行 node "${path.join(target,'scripts/start.mjs')}" --open`);
+  console.log(`安装完成：${target}\n执行 node "${path.join(target,'scripts/start.mjs')}" --open`);
 } finally {
   fs.rmSync(work,{recursive:true,force:true});
 }

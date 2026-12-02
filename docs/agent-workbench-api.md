@@ -1,10 +1,10 @@
 # 本机 Agent 工作台接口
 
-本地分支已实现：任务输入 → Codex CLI 单阶段执行 → 实时进展/候选 → 网页确认 → 下一阶段。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。演示中的确认和反馈在当前页面模拟，不创建真实任务。下文的演示反馈接口保留，供已有调用方使用。
+本地分支已实现：任务输入 → Hermes 或 ACP 执行当前阶段 → 实时进展/候选 → 网页确认 → 下一阶段。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。演示中的确认和反馈在当前页面模拟，不创建真实任务。下文的演示反馈接口保留，供已有调用方使用。
 
 ## 启动或安装 Skill
 
-团队成员按[安装说明](../.agents/skills/mxstudio/INSTALL.md)安装 MXStudio，在 Codex App 的本地对话中调用 `$mxstudio`。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
+团队成员按[安装说明](../.agents/skills/mxstudio/INSTALL.md)安装 MXStudio，运行安装器打印的 `start.mjs --open` 命令。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
 
 维护者可在仓库根目录将完整 Skill 打包到新目录，再将输出的 `mxstudio` 文件夹整体压缩为 ZIP 分发。
 
@@ -19,7 +19,7 @@ npm.cmd --prefix console ci
 node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 ```
 
-该验收使用固定的 Codex 回复，实际执行安装、预览、视频编码和材料包下载。桌面端验收时，在 Windows 原生 Agent 环境的新对话中调用 `$mxstudio`，再使用安装说明中的示例原文完成一次真实任务。
+该验收使用固定的 Hermes 回复，实际执行安装、预览、视频编码和材料包下载。桌面端验收时，运行安装版启动命令打开工作台，再使用一段测试课程原文完成一次真实任务。
 
 ## 协议
 
@@ -27,9 +27,9 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 | 方法与路径 | 功能 |
 | --- | --- |
-| GET /api/agent/session | 本机 Codex CLI 可用性/版本；不代表登录或额度验证成功 |
+| GET /api/agent/session | 当前执行器 ID、可用性、版本和执行方式；ACP 可用性通过协议握手检查 |
 | GET /api/tasks | 列出本机任务 |
-| POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: codex` |
+| POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: hermes` |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
 | GET /api/tasks/{task_id}/chat | 获取对话历史、文字草稿、草稿版本与运行状态 |
@@ -44,7 +44,9 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | GET /api/tasks/{task_id}/events?after=N | SSE，递增event_id；也接受Last-Event-ID |
 | POST /api/tasks/{task_id}/approve | 确认当前候选并开始下一阶段 |
 | POST /api/tasks/{task_id}/feedback | 停止当前执行，保存意见，返修指定阶段 |
-| POST /api/tasks/{task_id}/cancel | 停止任务；`{}` |
+| POST /api/tasks/{task_id}/retry | 传 `run_id`、`revision`、已到达的 `target_stage`，从该阶段重新生成 |
+| POST /api/tasks/{task_id}/fork | 传 `run_id`、`revision`、`target_stage` 和 UUID `client_request_id`。新建分叉任务并启动目标阶段。同编号及同参数返回同一任务 |
+| POST /api/tasks/{task_id}/cancel | 传当前的 `run_id` 和 `revision` 停止任务。版本过期返回 409 |
 | POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看对应的风格或关键帧候选 |
 | GET /api/tasks/{task_id}/motion-state | 读取原生制作进度、镜头、版本 |
 | GET /api/tasks/{task_id}/artifacts/{candidate_id}/{sha256} | 下载候选附件快照，不能执行HTML/JS |
@@ -53,11 +55,11 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Codex 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
 
-本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Codex App Server thread，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
+本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Hermes 会话与工作台消息记录，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
 
-视频阶段由本机 runner 接收 Codex 结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
+视频阶段由本机 runner 接收当前 Agent 的结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
 
 确认请求：
 
@@ -71,15 +73,23 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 {"run_id":"当前执行ID","revision":2,"target_stage":4,"message":"缩短开头","shot":"s01","time_seconds":12.5,"motion_revision":"正在查看的视频版本，可为空"}
 ```
 
-反馈绑定当前执行和工作台版本，另记录用户选看的视频版本/镜头/时间。目标阶段及之后的确认失效，后端终止旧进程再启动新执行。旧执行迟到回传不能覆盖新版。确认相同候选重复投递不重复启动；同ID不同内容报409。创建任务没有自动重试语义，客户端不可盲目重发。
+重试和返修都绑定当前执行和工作台版本。返修会额外记录意见、目标阶段的候选、视频版本、镜头和时间。目标阶段及之后的确认失效，保留旧候选和附件。后端终止旧进程再启动新执行。旧执行迟到回传不能覆盖新版。确认相同候选重复投递不重复启动；同ID不同内容报409。创建任务没有自动重试语义，客户端不可盲目重发。
 
-## Codex 与其他执行器
+分叉使用独立任务 ID 和工作目录。目标步骤以前的确认、附件、原始课程字幕与已确认的 Motion 工程会复制到新任务。继承第 7 步时同时复制截至整片确认版本的逐镜预览。原任务继续按原来的状态运行，原候选和已交付材料仍可打开。分叉任务的 `provenance` 记录来源任务、来源运行和分叉步骤。分叉适用于九步材料包流程。
+
+## Hermes 与其他执行器
+
+工作台支持 Hermes SDK、Hermes Runs 和 ACP。ACP 连接使用标准 stdio，通过本机 Agent 命令、参数和可选 mode 选择执行环境。接入示例、权限和返回格式见 [ACP 配置](agent-integration.md#用-acp-接入其他-agent)。
 
 其他 Agent 的职责、执行器契约与接入步骤见 [其他 Agent 接入指南](agent-integration.md)。
 
-`codex-runner.mjs` 以参数数组启动 `codex -a never exec --json --sandbox workspace-write --output-schema … --output-last-message … -`，输入经stdin。当前只配置Codex；Claude Code尚未实现，UI不会将其列为可用。每阶段独立进程，提示中带当前任务、已确认候选、选项和反馈，不接管当前桌面聊天。
+`hermes-runner.mjs` 以任务目录启动独立的 `hermes-worker.py`。工作进程使用 Hermes 的 AIAgent 调用模型与工具，通过 stdin 接收提示词，stdout 返回进度、结果、模型名和会话号。阶段结果须通过字段与附件校验。
 
-进展只转发CLI的agent_message及通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Codex的最终JSON格式：
+工作台通过任务事件流展示当前阶段、最后一次活动和近期操作。模型请求完成时显示 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具返回只显示类别、耗时及终端退出码；退出码 1 不直接解释为失败。流式数据块每约 2 秒汇总数量和工具参数字节数，不转发参数、命令、工具输出、文件正文或凭据。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
+
+Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台收到后立即停止模型、校验文件并接手渲染。每轮保留 transport、网关 run ID、预算与提交哈希清单。总时限和调用预算不因持续输出而重置；取消、超限和失败保留工作目录及已保存的旧稿。配置及共享盘边界见 [Agent 接入指南](agent-integration.md)。
+
+进展转发通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Hermes的最终JSON格式：
 
 ```json
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
@@ -87,9 +97,11 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 简要记录来源与资料范围。界面的课程输入结果只显示该逐字稿附件快照。第 2 步优先使用已确认的逐字稿，候选包含恰好五个不同的 `choices` 标题和五条同序的 `choice_details` 推荐理由（每条单行一句话），并可附带同序的 `choice_tags` 特点标签与 `choice_sources` 来源时间。页面将这些字段合并展示为单选卡片列表。资料不足时可返回 `blocked`。
 
+第 4 步用 `narration.md` 快照生成审阅正文，配音和材料包都读取同一份已确认快照。插件执行口播时接收已确认逐字稿的正文。第 6 步支持 SVG 与 PNG/JPG 混合提交，转换后统一校验至少两张不同的本片关键帧，`storyboard.md` 可随候选提交。有分镜时第 7 步使用其确认快照，缺少分镜时根据已确认的口播和关键帧安排镜头。
+
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
-可替换执行器的接口见 `CodexRunner`：availability、launch、stop、close；jobs维护当前runId和token。Agent HTTP写入使用 `Authorization: Bearer <run_token>`，地址通过 `XIXI_WORKBENCH_URL`、令牌通过 `XIXI_RUN_TOKEN` 注入子进程环境，不能用于网页审批。事件包含 client_event_id/message，结果使用上述JSON。当前Codex通过stdout和文件回传即可，不依赖沙箱允许localhost网络。
+可替换执行器的接口见 `HermesRunner`：availability、launch、stop、close；jobs 维护当前 runId，使用 HTTP 回传的执行器另有 token。Agent HTTP写入使用 `Authorization: Bearer <run_token>`，地址通过 `XIXI_WORKBENCH_URL`、令牌通过 `XIXI_RUN_TOKEN` 注入子进程环境，不能用于网页审批。事件包含 client_event_id/message，结果使用上述JSON。当前Hermes通过stdout和文件回传即可，不依赖沙箱允许localhost网络。
 
 接口支持逻辑审批隔离，但同一OS账号/文件系统下的进程不构成恶意租户隔离；不将本服务反向代理到公网。UI令牌、模型登录和用户输入不进入分发包。
 
@@ -105,9 +117,9 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 ## 验证
 
-`cd console && npm run check && npm test` 检查既有编辑器行为与新增任务状态、候选版本、附件安全、幂等确认、过期回传、SSE续传、重启恢复、角色权限及Codex进程协议。测试夹具明确标识，不代替真实模型连通验证。
+`cd console && npm run check && npm test` 检查既有编辑器行为与新增任务状态、候选版本、附件安全、幂等确认、过期回传、SSE续传、重启恢复、角色权限及Hermes进程协议。测试夹具明确标识，不代替真实模型连通验证。
 
-Codex协议参考：[OpenAI 官方非交互模式说明](https://learn.chatgpt.com/docs/non-interactive-mode)。
+[Hermes Agent 源码](https://github.com/NousResearch/hermes-agent)
 
 ## 本地 voice-sync 接入
 

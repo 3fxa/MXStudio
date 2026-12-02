@@ -12,7 +12,7 @@
 node .agents/skills/mxstudio/scripts/install.mjs
 ```
 
-在 Codex App 新建本地对话，输入「用 $mxstudio 打开 MXStudio」。工作台在浏览器中打开，使用当前成员自己的 Codex 登录。环境要求、首次试用示例和任务存放位置见[安装说明](.agents/skills/mxstudio/INSTALL.md)。
+运行安装器打印的启动命令，在浏览器中进入工作台，模型由本机 Hermes 配置决定。环境要求、首次试用示例和任务存放位置见[安装说明](.agents/skills/mxstudio/INSTALL.md)。
 
 课程输入 → 选题 → 研究与计划 → 口播稿 → 选择风格 → 生成与确认关键帧 → 视频制作 → 预览与修改 → 材料包。
 
@@ -58,7 +58,7 @@ node .agents/skills/mxstudio/scripts/install.mjs
 ## 当前进度与说明
 
 - 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
-- 本机工作台已接入 Codex 单阶段执行、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
+- 本机工作台已接入 Hermes 单阶段执行、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
 - 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
 - 设计文档保留为需求快照，分工与进度统一在RFC和对应Issue中维护。
 - 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。

@@ -472,3 +472,64 @@
   #bilibili-login { grid-row: 2; margin: var(--gutter) var(--gutter) 0; }
   .live-layout:has(#bilibili-login:not([hidden])) .live-main { grid-row: 3; }
 }
+
+.live .topic-card-source { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--purple); }
+
+.live .task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 620px) {
+  .live .task-actions { justify-content: flex-start; }
+}
+
+.live .run-progress {
+  display: grid;
+  gap: 7px;
+  padding-block: 18px;
+}
+
+.live .run-progress h2,
+.live .run-progress p {
+  margin: 0;
+}
+
+.live #run-operation {
+  font-weight: 600;
+}
+
+.live #run-topic,
+.live #run-timing,
+.live #run-history {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.live #run-history {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  color: var(--muted);
+}
+
+.live #run-history li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.live #run-history time {
+  font-variant-numeric: tabular-nums;
+}
+
+#stage-workspace:has(> #candidate-home > #candidate-empty[hidden]):has(> #candidate-home > #candidate-panel[hidden]) > #feedback-home {
+  grid-column: 1 / -1;
+  border: 0;
+}

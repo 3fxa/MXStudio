@@ -1,21 +1,62 @@
-# MXStudio 分镜输入
+# MX Studio 连续场景工程 v2
 
-Codex 在第 7 步按确认稿和关键帧为每种画幅创作真实分镜。写入 workspace/motion/portrait.json、landscape.json 或 square.json。使用已确认的分辨率和帧率。以下只说明结构。每个镜头按实际课程内容绘制，使用所选主题的文字、颜色、图解和运动元素。
+第7步使用 `mx-studio` 设计画面，使用新版 `xixi-motion` 大头库编排角色，由固定版本 Motion Showreel 预览和导出。新制作不再接受 `layers/from/to` 静态 SVG 分层工程，也不再启用关键帧轻移模式。第6步仍可提交静态关键帧供构图确认，并在候选说明中写清对象、布局和时点。文本工具读取PNG/JPG仅返回元数据，不具备图像理解；制作优先读取对应SVG文本与确认说明，必要信息缺失时明确阻塞，不扫描像素猜图；旧任务的已发布快照可以继续审阅、导出和分叉。
+
+## 提交文件
+
+每种画幅提交 `motion/<run_id>/<format>.json`，以及它引用的场景代码、资源和实际音轨。接续草稿时可直接复用 motion 目录内已有的 `<format>.json` 路径，不为更换run_id重写工程；提交只列一份该画幅最终清单，版本由本轮冻结快照和哈希绑定。`format` 可为 `portrait_3_4`（默认3:4）、`portrait`（9:16）、`landscape`（16:9）、`square`。尊重任务已选的画幅，不擅自改变旧任务规格。
 
 ```json
-{"width":360,"height":640,"fps":12,"shots":[{"name":"第一镜","seconds":3,"layers":[{"svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"360\" height=\"640\" viewBox=\"0 0 360 640\"><circle cx=\"50\" cy=\"120\" r=\"20\" fill=\"#1753c4\"/></svg>","from":[0,0,1,1],"to":[100,0,1,1]}]}]}
+{
+  "schema_version": 2,
+  "engine": "mx-studio",
+  "width": 720,
+  "height": 960,
+  "fps": 24,
+  "scene": "motion/current/scene.js",
+  "assets": [],
+  "shots": [
+    {"name": "对象进入并转换", "seconds": 4, "captions": [[0, 2, "对象沿同一个过程变化。"], [2, 4, "镜头边界不会重置时间。"]]}
+  ]
+}
 ```
 
-图层按从底到顶的顺序合成。每个 SVG 都包含 xmlns、宽高和 viewBox，独立可读。使用本机字体、矢量路径与内嵌图片。SVG 按图片加载，脚本不会执行。用透明图层拆出主体、箭头、文字等可独立运动的元素；from 和 to 表示镜头起止的 [横移像素,纵移像素,缩放,透明度]，中间按绝对时间缓动。画面变化较复杂时拆分连续镜头。每镜秒数乘以 fps 应为整数。多个画幅分别布局。声音按已确认方案制作，有口播或混音时在 JSON 顶层添加 audio（工作目录相对 WAV 路径），时长应与全片对齐，静音任务省略此字段。已确认本机 TTS 时，可用已安装的系统中文语音合成已确认稿件，再用 ffmpeg 转成 WAV。先实测语音时长，再安排镜头；缺少所需音轨或语音时返回 blocked，并告知缺少的输入。
+`current` 仅为示例，实际用本轮 run_id。每镜秒数乘fps须为整数，总时长不超过1200秒。字幕为镜内局部时间，按顺序、不重叠；底部12%给字幕留空间。工作台使用配套中文字体绘制底部黑字，最多两行，长句按实际语音拆分。场景不再重复绘制字幕。无字幕镜头可用空数组。
 
-工作台读取 JSON 后通过固定版本 Motion Showreel 做逐镜校验并开放预览，再由第 8 步从通过确认的不可变版本制作审片窗口。第 9 步按各自的确认版本和音轨导出。Codex 无需打开浏览器、监听端口或自行调用导出。第 6 步静态分镜图可使用本机 Pillow 等工具生成，显式加载可显示中文的本机字体。
+原生插件优先用 `mxstudio_submit({result, files:[{path,content,expected_sha256}]})` 一次保存最终文本文件并提交完整 artifacts；新文件哈希为null，覆盖须先完整读取取得哈希。已有文件和二进制附件直接列入artifacts；大稿可先用 `mxstudio_write_file` 分次保存。每文件上限2MB，单次files合计上限8MB。保存后不重复读回或运行渲染自检，工作台接手校验与渲染，错误作为返修依据。SDK 的 `save_motion_plan` 仅帮助保存清单，不代写场景。每种画幅只能列一份最终清单；配音绑定后提交绑定后的清单。`assets` 列出所有额外JS模块、图片、JSON等依赖（不含内置字体和曦曦库），依赖与 scene、audio 均须同时出现在 artifacts。使用 ASCII 相对路径和正斜线；所有资源打包进冻结版本，不加载外部网络素材，不依赖工作目录里的未提交文件。
 
-## 每镜角色与字幕
+## 场景接口
 
-可在镜头添加 `character: {"variant":"explain","position":[0.75,0.85],"height":0.24}`。`position` 是角色停留位置的归一化脚底坐标，`height` 是角色可见高度占画面高度的比例。动作可选 `explain`、`remember`、`inspire`、`emphasize` 和 `warn`。工作台将这段动作的进场、停留、离场映射到镜头时长。先预览实际位移、角色与图解的遮挡，再确认构图。动作和原图由 [曦曦动作 Skill](../../.agents/skills/xixi-motion/SKILL.md) 提供。
+`scene.js` 是浏览器 ES 模块，导出 `createScene`，返回可异步的 `render(t)`。工作台传入已就绪的画布、尺寸、完整时长、清单和新版 `headLibrary`：
 
-可在镜头添加 `captions: [[0.25, 2.75, "缓存命中时直接读取数据。"]]`。字幕时间从该镜开始计算，区间左闭右开，按顺序排列且互不重叠。工作台将字幕烧入预览、封面和 MP4；按语义拆行，给底部字幕留空间。[配音匹配 Skill](../../.agents/skills/voice-sync/SKILL.md) 说明如何按实际录音校准字幕与动作锚点。无录音时可使用临时时间轴，并在候选中注明。
+```js
+export function createScene({ctx, width, height, duration, headLibrary}) {
+  const ease = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3-2*x); };
+  const hello = headLibrary.createMotion('greeting', {
+    viewport: {width, height}, targetRect: {x:width*.25, y:height*.45, width:width*.5, height:80},
+    size:width*.2, startTime:0, duration:Math.min(3, duration), placement:'above',
+    avoidRects:[{x:0,y:height*.88,width,height:height*.12}]
+  });
+  return { render(t) {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle = '#faf9ff'; ctx.fillRect(0,0,width,height);
+    ctx.fillStyle = '#8054c5';
+    ctx.beginPath(); ctx.arc(width*(.2+.5*ease(t/3)), height*.5, width*.05, 0, Math.PI*2); ctx.fill();
+    hello.render(ctx, t);
+  }};
+}
+```
 
-## 本地配音 Skill
+示例只说明接口，不作为正式镜头模板。根据当前口播独立设计对象进入、关系展开、状态变换与焦点转移；沿用已确认对象，不在每镜换成另一张静态幻灯片。画面样式以已确认的样片为准，角色应服务讲解并避开主体、文字和字幕。
 
-配音任务从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../production/voice-sync/references/workbench.md) 生成音轨并对齐。先依据真实时长与事件调整分镜，再调用 `workbench.py bind-motion` 生成最终 JSON：audio 为工作目录内 WAV，captions 为每镜局部时间。voice_sync 元数据记录原稿、音频哈希、对齐方法、粒度和事件，供 Agent 核对。适配器不自动修改镜头长度；缺少模型或实际时间戳时明确阻塞。未要求配音的任务保留原流程。
+`t` 始终是全片绝对秒数，包括单镜预览。任意顺序调用同一个t必须得到同一画面，不使用 requestAnimationFrame、Date.now、未固定的随机数或累加状态驱动动画。可以使用Canvas、SVG或DOM；资源必须在 createScene 返回前加载完成。额外资源可用 `new URL('./asset.png', import.meta.url)`，依赖保持相对目录关系。
+
+内置大头库接口和动作说明见 [head-motion-library/README.md](../../production/xixi-motion/head-motion-library/README.md)。无需复制旧 actor.js，也无需探查/安装字体、浏览器、渲染器。工作台把自编文件放到工程 `assets/content/`，自身生成 index.html、editor.json 与播放器；自编模块不会在 Node 里执行，也不能访问编辑器的令牌/API。
+
+## 配音、预览与历史
+
+配音从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../production/voice-sync/references/workbench.md) 生成音轨并对齐。先依据真实音轨调整镜头，再用 `workbench.py bind-motion` 输出最终清单。`audio` 指向任务内WAV；`voice_sync` 记录候选ID、原稿、音频哈希、对齐粒度和事件，渲染前校验其对应当前确认稿。临时字幕时间须在候选说明，无音轨不能声称已试听或完成音画同步。
+
+工作台冻结提交文件，逐镜做确定性渲染校验、发布预览，再组装全片。第8步使用已确认工程快照进行审片；第9步导出同一快照和音轨。模型不自行启动浏览器或重复导出；结构检查、浏览器渲染与人工实际观看分别记录。
+
+旧版9镜头成片及任务历史保留。若从旧任务第7步分叉重新制作，须重建为本格式；从已确认的旧第8/9步继续导出仍可读取原来的自包含快照，不会修改历史成片。

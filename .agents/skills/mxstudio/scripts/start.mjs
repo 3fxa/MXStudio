@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 let port = process.env.XIXI_PORT || '4173', open = false, check = false, setup = false;
-let permissions = process.env.XIXI_CODEX_PERMISSIONS || 'workspace';
+let permissions = process.env.MXSTUDIO_HERMES_PERMISSIONS || 'workspace';
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--port') port = args[++i];
   else if (args[i] === '--open') open = true;
@@ -20,27 +20,32 @@ for (let i = 0; i < args.length; i++) {
 }
 if (!/^\d+$/.test(port || '') || Number(port) > 65535) throw Error('端口应为0–65535');
 requireRuntime();
-const { executionSettings } = await import(pathToFileURL(path.join(consoleRoot, 'scripts/codex-launch.mjs')));
+const { executionSettings, useHermesMediaTools } = await import(pathToFileURL(path.join(consoleRoot, 'scripts/hermes-launch.mjs')));
 const execution = executionSettings({ permissions });
+useHermesMediaTools();
 if (setup) prepare();
 if (check || (setup && !open)) {
   const report = await checkEnvironment();
-  report.execution = execution;
+  report.execution = report.provider === 'acp' ? report.agent?.execution : execution;
   console.log(JSON.stringify(report,null,2));
   if (!report.ready) {
-    if (!report.checks.codex) console.error('找不到 Codex 执行器。请安装 Codex App 或 Codex CLI，检查 PATH 后重试。');
-    else if (!report.checks.codex_login) console.error('请在 Codex App 登录，或用 Codex CLI 完成 codex login。');
+    if (report.provider === 'acp' && !report.checks.acp) console.error(report.agent?.error || '请安装 ACP Agent，设置启动命令并准备 npm 依赖。');
+    if (report.provider === 'hermes' && !report.checks.hermes) console.error('找不到 Hermes 执行器。请安装 Hermes Agent 及其 Python 运行环境，检查 PATH 后重试。');
     if (!report.checks.ffmpeg_h264 || !report.checks.ffprobe) console.error('请安装带 libx264 编码器的 FFmpeg 及 ffprobe。');
     if (!report.checks.npm_dependencies || !report.checks.headless_browser) console.error('请运行 node scripts/start.mjs --setup 准备渲染依赖。');
   }
   process.exit(report.ready ? 0 : 1);
 }
-const env = { ...process.env, XIXI_PORT:port, XIXI_CODEX_PERMISSIONS:permissions };
+const env = { ...process.env, XIXI_PORT:port, MXSTUDIO_HERMES_PERMISSIONS:permissions };
+if (env.MXSTUDIO_ACP_COMMAND && /[\\/]/.test(env.MXSTUDIO_ACP_COMMAND)) env.MXSTUDIO_ACP_COMMAND = path.resolve(env.MXSTUDIO_ACP_COMMAND);
 if (env.XIXI_DATA_DIR) env.XIXI_DATA_DIR = path.resolve(env.XIXI_DATA_DIR);
-if (env.XIXI_CODEX_BIN && (/[\\/]/.test(env.XIXI_CODEX_BIN) || /\.[cm]?js$/i.test(env.XIXI_CODEX_BIN))) {
-  env.XIXI_CODEX_BIN = path.resolve(env.XIXI_CODEX_BIN);
+if (env.MXSTUDIO_HERMES_WORKER && (/[\\/]/.test(env.MXSTUDIO_HERMES_WORKER) || /\.[cm]?js$/i.test(env.MXSTUDIO_HERMES_WORKER))) {
+  env.MXSTUDIO_HERMES_WORKER = path.resolve(env.MXSTUDIO_HERMES_WORKER);
 }
-const child = spawn(process.execPath, [server], { cwd:consoleRoot, env, stdio:['inherit','pipe','inherit'], windowsHide:true });
+const controlled = typeof process.send === 'function';
+const child = spawn(process.execPath, [server], { cwd:consoleRoot, env,
+  stdio:controlled ? ['inherit','pipe','inherit','ipc'] : ['inherit','pipe','inherit'], windowsHide:true });
+if (controlled) process.once('disconnect', () => { if (child.connected) child.disconnect(); });
 let buffer = '', opened = false;
 child.stdout.on('data', chunk => {
   process.stdout.write(chunk); buffer = (buffer + chunk.toString()).slice(-4000);
@@ -53,5 +58,12 @@ child.stdout.on('data', chunk => {
   }
 });
 for (const signal of ['SIGTERM','SIGINT']) process.once(signal, () => child.kill(signal));
-child.once('error', error => { console.error(error.message); process.exitCode = 1; });
-child.once('exit', code => { process.exitCode = code || 0; });
+child.once('error', error => {
+  if (process.connected) process.disconnect();
+  console.error(error.message);
+  process.exitCode = 1;
+});
+child.once('exit', code => {
+  if (process.connected) process.disconnect();
+  process.exitCode = code || 0;
+});

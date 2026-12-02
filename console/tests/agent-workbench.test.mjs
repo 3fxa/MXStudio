@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { unzipSync } from 'fflate';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
 import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
@@ -14,7 +16,7 @@ import { renderMedia } from '../scripts/motion-render.mjs';
 import { stageDraftVideo } from '../scripts/xiaohongshu.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
-import { CodexRunner, makePrompt } from '../scripts/codex-runner.mjs';
+import { HermesRunner, makePrompt } from '../scripts/hermes-runner.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const candidate = (content = '真实测试夹具，不代表模型产出') => ({ kind:'candidate', summary:'待审阅', content, choices:[], artifacts:[] });
@@ -75,6 +77,17 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   const snapshot = path.join(store.directory(id), 'candidates', current.candidate_id, current.artifacts[0].sha256);
   assert.equal(fs.readFileSync(snapshot, 'utf8'), markdown);
   assert.ok(makePrompt(next, repositoryRoot, workspace).includes(snapshot));
+  const { task:fork } = store.fork(id, { run_id:next.run_id, revision:next.revision,
+    target_stage:2, client_request_id:randomUUID() });
+  const forkDirectory = store.directory(fork.task_id);
+  const copiedSubtitles = path.join(forkDirectory, 'runs', revised.run_id, 'course', 'course.zh.srt');
+  assert.equal(fs.readFileSync(copiedSubtitles, 'utf8'), raw);
+  const copiedTranscript = path.join(forkDirectory, 'candidates', current.candidate_id, current.artifacts[0].sha256);
+  assert.equal(fs.readFileSync(copiedTranscript, 'utf8'), markdown);
+  assert.ok(makePrompt(fork, repositoryRoot, store.workspace(fork.task_id), [copiedSubtitles]).includes(copiedTranscript));
+  fs.writeFileSync(copiedSubtitles, '分叉字幕');
+  assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
+  assert.deepEqual(store.get(id), next);
 
   const imported = store.start(store.create({ request: raw }).task_id);
   assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
@@ -119,7 +132,7 @@ test('demo research feedback starts one real task with the reviewed example and 
   const root = temporary(t);
   const launches = [];
   const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:() => ({
-    jobs:new Map(), availability:() => ({ id:'codex', available:true }),
+    jobs:new Map(), availability:() => ({ id:'hermes', available:true }),
     launch(task) { launches.push(task); }, async stop() {}, async close() {},
   }) });
   const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
@@ -157,7 +170,7 @@ test('demo research feedback starts one real task with the reviewed example and 
   const recover = { ...input, client_request_id:'dfec842b-8143-4311-a0dd-781c7952b254' };
   const originalStart = api.store.start.bind(api.store);
   api.store.start = (id, options) => {
-    if (id === recover.client_request_id && !options) throw Error('模拟启动中断');
+    if (id === recover.client_request_id && !options?.example) throw Error('模拟启动中断');
     return originalStart(id, options);
   };
   assert.equal((await send(recover)).status,400);
@@ -179,11 +192,15 @@ test('from course to a downloadable package, with independent style, frame and p
   const refs = ['a','b','c'].map(tag => tag + '_t4.00.png');
   for (const ref of refs) fs.copyFileSync(path.join(repositoryRoot,'console/public/motion/style-examples',ref),path.join(workspace,ref));
   fs.writeFileSync(path.join(workspace,'narration.md'),'这是已确认的口播。');
+  const audio = path.join(workspace, 'voice.wav');
+  const tone = spawnSync('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=16000:duration=1','-c:a','pcm_s16le',audio], {windowsHide:true});
+  assert.equal(tone.status, 0, tone.stderr?.toString());
+  const audioHash = digest(fs.readFileSync(audio));
   for (const platform of task.platforms) fs.writeFileSync(path.join(workspace,'copy-'+platform+'.md'),'标题：缓存\n正文：复用数据。');
   for (const format of task.formats) {
     const [width,height] = format === 'portrait' ? [90,160] : [160,90];
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="30" cy="40" r="12" fill="blue"/></svg>';
-    fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({width,height,fps:4,shots:[{name:'缓存',seconds:1,layers:[{svg,from:[0,0,1,1],to:[12,8,1,1]}]}]}));
+    fs.writeFileSync(path.join(workspace,'scene.js'), `export function createScene({ctx,width,height}) { return {render(t) {ctx.fillStyle='white';ctx.fillRect(0,0,width,height);ctx.fillStyle='blue';ctx.fillRect(10+t*12,20,20,20);}}; }`);
+    fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({schema_version:2,engine:'mx-studio',scene:'scene.js',assets:[],width,height,fps:4,shots:[{name:'缓存',seconds:1,captions:[]}]}));
   }
   let approved;
   for (let stage=1;stage<=9;stage++) {
@@ -203,38 +220,123 @@ test('from course to a downloadable package, with independent style, frame and p
       if (stage===5) input.artifacts=refs;
       else {
         assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:refs}),/本片关键帧/);
-        input.artifacts=['first.svg','last.svg'];
-        for (const [index,name] of input.artifacts.entries()) {
-          fs.writeFileSync(path.join(workspace,name),'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="'+(20+index*30)+'" cy="40" r="12" fill="blue"/></svg>');
-        }
+        input.artifacts=['first.svg','last.png'];
+        fs.writeFileSync(path.join(workspace,'first.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="20" cy="40" r="12" fill="blue"/></svg>');
+        fs.writeFileSync(path.join(workspace,'last.png'),Buffer.concat([fs.readFileSync(path.join(workspace,refs[1])),Buffer.from('last frame')]));
         const runDir=path.join(store.directory(id),'runs',run.run_id);
         fs.mkdirSync(runDir,{recursive:true});
-        fs.writeFileSync(path.join(runDir,'stills.json'),JSON.stringify(input.artifacts));
+        fs.writeFileSync(path.join(runDir,'stills.json'),JSON.stringify(['first.svg']));
         media=await renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}});
+        assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:['first.svg']},media),/至少两张/);
       }
+    }
+    if (stage===7) {
+      const runDir=path.join(store.directory(id),'runs',run.run_id);
+      fs.mkdirSync(runDir,{recursive:true});
+      const resultFile=path.join(runDir,'result.json');
+      fs.writeFileSync(resultFile,JSON.stringify(input));
+      await assert.rejects(renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}}), /本轮附件/);
+      // Retrying can submit a previous draft path; the new frozen snapshot binds its version.
+      const relative='motion/'+randomUUID()+'/portrait.json';
+      const draft=path.join(workspace,'motion/portrait.json');
+      fs.mkdirSync(path.dirname(path.join(workspace,relative)),{recursive:true});
+      fs.copyFileSync(draft,path.join(workspace,relative));
+      fs.writeFileSync(draft,'{}');
+      input.artifacts=[relative,'motion/landscape.json','scene.js','voice.wav'];
+      fs.writeFileSync(resultFile,JSON.stringify({...input,artifacts:[...input.artifacts,'motion/portrait.json']}));
+      await assert.rejects(renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}}), /一份 portrait/);
+      fs.writeFileSync(resultFile,JSON.stringify(input));
+      const planFile=path.join(workspace,relative), plan=JSON.parse(fs.readFileSync(planFile));
+      plan.audio='voice.wav';
+      plan.voice_sync={candidate_id:'old-script',audio_sha256:audioHash};
+      fs.writeFileSync(planFile,JSON.stringify(plan));
+      await assert.rejects(renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}}), /口播版本已过期/);
+      plan.voice_sync.candidate_id=run.decisions.find(item=>item.stage===4).candidate_id;
+      plan.voice_sync.audio_sha256='0'.repeat(64);
+      fs.writeFileSync(planFile,JSON.stringify(plan));
+      await assert.rejects(renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}}), /音轨版本不符/);
+      plan.voice_sync.audio_sha256=audioHash;
+      fs.writeFileSync(planFile,JSON.stringify(plan));
     }
     if (stage>=7) {
       assert.throws(()=>store.result(id,run.run_id,input),/渲染校验/);
       media=await renderMedia({task:run,workspace,directory:store.directory(id),approved,report(){}});
     }
     if (stage===9) {
-      input.artifacts=['narration.md','copy-xhs.md','copy-bili.md'];
+      fs.writeFileSync(path.join(workspace,'narration.md'),'工作目录里另有一份未确认草稿。');
+      input.artifacts=['copy-xhs.md','copy-bili.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
     }
     approved=store.result(id,run.run_id,input,media).candidate;
+    if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
+    if (stage===7) {
+      const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
+      assert.equal(digest(fs.readFileSync(renderedAudio)),audioHash);
+    }
+    if (stage===4) {
+      assert.notEqual(input.content, '这是已确认的口播。');
+      assert.equal(approved.content, '这是已确认的口播。');
+    }
     const next=store.answer(id,{candidate_id:approved.candidate_id,sha256:approved.sha256,choice:input.choices[0] || ''});
     assert.equal(next.task.status,stage===9?'complete':'idle');
   }
   assert.equal(approved.artifacts[0].path,'MXStudio.zip');
   const zip=fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256));
   for(const name of ['video-portrait.mp4','video-landscape.mp4','cover.png','copy-xhs.md','copy-bili.md','narration.md']) assert.ok(zip.includes(Buffer.from(name)));
+  assert.equal(Buffer.from(unzipSync(zip)['narration.md']).toString('utf8'), '这是已确认的口播。');
+  const script = approved.artifacts.find(item => item.path === 'narration.md');
+  assert.equal(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,script.sha256), 'utf8'), '这是已确认的口播。');
   assert.throws(()=>store.start(id),/不能启动/);
+  const completed = store.get(id);
+  const fromCompleted = target_stage => store.fork(id, { run_id:completed.run_id, revision:completed.revision,
+    target_stage, client_request_id:randomUUID() }).task;
+  const approvedFilm = completed.candidates.find(item => item.stage === 7);
+  const originalPreview = path.join(store.directory(id), 'preview', approvedFilm.preview_run, 'portrait');
+  const statusFile = path.join(originalPreview,'.showreel-progress/status.json');
+  const originalState = JSON.parse(fs.readFileSync(statusFile,'utf8'));
+  assert.ok(originalState.shots.length > 0);
+  const shot = originalState.shots[0], laterId = '9999999999999-f0110a00';
+  const later = { ...shot.preview, id:laterId, directory:'.showreel-progress/revisions/'+laterId+'/project' };
+  fs.cpSync(path.join(originalPreview,shot.preview.directory), path.join(originalPreview,later.directory), {recursive:true});
+  originalState.shots[0] = { ...shot, preview:later };
+  originalState.previews.push(later);
+  fs.writeFileSync(statusFile, JSON.stringify(originalState));
+  const forkedReview = fromCompleted(8);
+  const reviewRoot = path.join(store.directory(forkedReview.task_id), 'preview', approvedFilm.preview_run, 'portrait');
+  const reviewState = JSON.parse(fs.readFileSync(path.join(reviewRoot,'.showreel-progress/status.json'), 'utf8'));
+  assert.equal(reviewState.preview.id, approvedFilm.motion_revisions.portrait);
+  assert.equal(reviewState.shots.length, originalState.shots.length);
+  assert.equal(reviewState.shots[0].preview.id, shot.preview.id);
+  assert.deepEqual(reviewState.previews.map(item => item.id), [...reviewState.shots.map(item => item.preview.id), approvedFilm.motion_revisions.portrait]);
+  assert.ok(reviewState.shots.every(item => fs.existsSync(path.join(reviewRoot,item.preview.directory,'index.html'))));
+  assert.equal(fs.existsSync(path.join(reviewRoot,later.directory)),false);
+  const fork = fromCompleted(9);
+  assert.deepEqual(fork.decisions, completed.decisions.slice(0, 8));
+  assert.ok(fork.candidates.every(item => item.stage < 9));
+  const forkDirectory = store.directory(fork.task_id), forkWorkspace = store.workspace(fork.task_id);
+  for (const platform of fork.platforms) fs.writeFileSync(path.join(forkWorkspace, 'copy-'+platform+'.md'), '分叉发布文案');
+  const forkRun = store.start(fork.task_id);
+  const forkPreview = fork.candidates.find(item => item.stage === 8);
+  const forkMedia = await renderMedia({ task:forkRun, workspace:forkWorkspace, directory:forkDirectory, approved:forkPreview, report(){} });
+  const forkPackage = store.result(fork.task_id, forkRun.run_id, { ...candidate(),
+    artifacts:fork.platforms.map(platform => 'copy-'+platform+'.md') }, forkMedia).candidate;
+  const ownZip = fs.readFileSync(path.join(forkDirectory,'candidates',forkPackage.candidate_id,forkPackage.artifacts[0].sha256));
+  assert.equal(Buffer.from(unzipSync(ownZip)['copy-xhs.md']).toString('utf8'), '分叉发布文案');
+  assert.equal(Buffer.from(unzipSync(ownZip)['narration.md']).toString('utf8'), '这是已确认的口播。');
+  assert.deepEqual(store.get(id), completed);
+  assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
+  store.rewind(id,{run_id:completed.run_id,revision:completed.revision,target_stage:6});
+  const rerun = store.start(id);
+  assert.equal(rerun.stage,6);
+  assert.deepEqual(rerun.decisions,completed.decisions.slice(0,5));
+  assert.deepEqual(rerun.candidates,completed.candidates);
+  assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
 });
 
 test('API supports authenticated execution, SSE replay, feedback cancellation and role isolation', async t => {
   const root = temporary(t); let launches = 0, stops = 0;
   const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:store => ({
-    jobs:new Map(), availability:() => ({ id:'codex', available:true, version:'test fixture' }),
+    jobs:new Map(), availability:() => ({ id:'hermes', available:true, version:'test fixture' }),
     launch(task) { launches++; this.jobs.set(task.task_id, { runId:task.run_id, token:'run-test-token' }); },
     async stop(id) { stops++; this.jobs.delete(id); }, async close() {},
   }) });
@@ -285,6 +387,39 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   const next = api.store.get(id);
   await call(base+'/feedback',{run_id:next.run_id,revision:next.revision,target_stage:1,message:'返修课程要求'});
   assert.equal(launches,3); assert.equal(stops,2);
+  const active = api.store.get(id);
+  assert.equal(active.feedback.at(-1).candidate_id, approval.candidate_id);
+  const retry = { run_id:active.run_id, revision:active.revision, target_stage:1 };
+  assert.equal((await call(base+'/retry', {...retry,target_stage:2})).status,400);
+  const retried = await call(base+'/retry',retry);
+  assert.equal(retried.status,200);
+  assert.equal(retried.task.status,'running');
+  assert.equal(retried.task.stage,1);
+  assert.notEqual(retried.task.run_id,active.run_id);
+  assert.deepEqual(retried.task.feedback,active.feedback);
+  assert.equal((await call(base+'/retry',retry)).status,409);
+  assert.equal((await call(base+'/cancel',{run_id:active.run_id,revision:active.revision})).status,409);
+  assert.equal(api.store.get(id).status,'running');
+  assert.equal((await call(base+'/runs/'+active.run_id+'/result',candidate(),'run-test-token',true)).status,403);
+  assert.equal(launches,4); assert.equal(stops,3);
+  const original = api.store.get(id);
+  const fork = { run_id:original.run_id, revision:original.revision, target_stage:1, client_request_id:randomUUID() };
+  assert.equal((await call(base+'/fork',fork,'run-test-token',true)).status,401);
+  assert.equal((await call(base+'/fork',{...fork,revision:fork.revision-1})).status,409);
+  assert.equal((await call(base+'/fork',{...fork,target_stage:2})).status,400);
+  const branched = await call(base+'/fork',fork);
+  assert.equal(branched.status,201);
+  assert.equal(branched.task.task_id,fork.client_request_id);
+  assert.equal(branched.task.status,'running');
+  assert.equal(branched.task.provenance.parent_task_id,id);
+  assert.notEqual(branched.task.run_id,original.run_id);
+  const replay = await call(base+'/fork',fork);
+  assert.equal(replay.status,200);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.task.run_id,branched.task.run_id);
+  assert.deepEqual(api.store.get(id),original);
+  assert.equal(api.runner.jobs.get(id).runId,original.run_id);
+  assert.equal(launches,5); assert.equal(stops,3);
   assert.equal((await call(base+'/motion',{})).status,400);
   // Style and keyframe review use an empty, task-specific native progress view.
   // It must not present the example video as an output of this task.
@@ -354,8 +489,9 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
     const original=fs.readFileSync(path.join(api.store.workspace(id),images[index]));
     fs.writeFileSync(path.join(api.store.workspace(id),name),Buffer.concat([original,Buffer.from(name)]));
   });
+  fs.writeFileSync(path.join(api.store.workspace(id),'storyboard.md'),'两镜分镜说明。');
   const framesCandidate = api.store.result(id,videoTask.run_id,{
-    ...candidate('本片关键帧'),artifacts:frameNames,
+    ...candidate('本片关键帧'),artifacts:[...frameNames,'storyboard.md'],
   }).candidate;
   const frameMotion = await call(base+'/motion',{format:'portrait',view_stage:6});
   assert.notEqual(frameMotion.url,styleMotion.url);
@@ -403,10 +539,11 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.match(motion.url,/^http:\/\/127.0.0.1:\d+\/progress$/);
   const progress = await (await fetch(new URL('/api/progress',motion.url))).json();
   assert.equal(progress.preview,null); // No placeholder film pretending to be a result.
-  await call(base+'/cancel',{}); assert.equal(api.store.get(id).status,'cancelled');
+  assert.equal((await call(base+'/cancel',{run_id:legacy.run_id,revision:legacy.revision})).status,200);
+  assert.equal(api.store.get(id).status,'cancelled');
 });
 
-test('Codex process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
+test('Hermes process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
   const root = temporary(t), store = new TaskStore(root);
   // Run JavaScript fixtures through Node on every OS; Windows does not execute shebangs.
   let launchedArgs;
@@ -416,25 +553,48 @@ test('Codex process adapter handles JSONL, real output files, cancellation and m
   };
   const fixture = path.join(root,'fake-codex.mjs');
   // This fixture tests process plumbing only; it is never selectable in the product.
-  fs.writeFileSync(fixture, `#!/usr/bin/env node\nimport fs from 'node:fs';\nconst args=process.argv;let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'测试进展'}}));fs.writeFileSync(args[args.indexOf('--output-last-message')+1],JSON.stringify(${JSON.stringify(candidate())}));});\n`);
+  fs.writeFileSync(fixture, `import fs from 'node:fs';
+    const request = JSON.parse(fs.readFileSync(0,'utf8'));
+    if (!request.prompt) process.exit(2);
+    console.log(JSON.stringify({type:'activity'}));
+    console.log(JSON.stringify({type:'status',message:'正在读取资料 · 课程逐字稿'}));
+    console.log(JSON.stringify({type:'heartbeat'}));
+    console.log(JSON.stringify({type:'result',text:JSON.stringify(${JSON.stringify(candidate())}),session_id:'fixture'}));
+  `);
   fs.chmodSync(fixture,0o755);
-  const runner = new CodexRunner({ store, repositoryRoot, executable:fixture, permissions:'full-access', spawnProcess:spawnFixture });
-  const task = store.start(store.create({ request:'adapter test' }).task_id);
+  const runner = new HermesRunner({ store, repositoryRoot, executable:fixture, permissions:'full-access', spawnProcess:spawnFixture });
+  const historical = store.create({ request:'adapter test' });
+  historical.provider = 'codex'; store.write(historical);
+  const task = store.start(historical.task_id);
+  assert.equal(task.provider,'hermes');
   await runner.launch(task).done;
-  assert.equal(launchedArgs[launchedArgs.indexOf('--sandbox') + 1], 'danger-full-access');
+  assert.deepEqual(launchedArgs, [fixture]);
   const execution = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', task.run_id, 'execution.json'), 'utf8'));
   assert.equal(execution.permissions, 'full-access');
   assert.equal(store.get(task.task_id).status,'waiting');
-  assert.ok(store.get(task.task_id).events.some(e => e.message === '测试进展'));
-  const missing = new CodexRunner({ store, repositoryRoot, executable:path.join(root,'missing-codex') });
+  assert.ok(store.get(task.task_id).events.some(e => e.message === 'Hermes 正在使用制作工具'));
+  const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
+  assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
+  assert.ok(messages.includes('模型持续返回输出'));
+  assert.equal(messages.at(-1),'正在校验并保存候选成果');
+  const invalidFile = path.join(root, 'invalid-result.mjs');
+  fs.writeFileSync(invalidFile, "process.stdin.resume(); process.stdin.on('end',()=>console.log(JSON.stringify({type:'result',text:'{}'})));");
+  const invalid = new HermesRunner({store, repositoryRoot, executable:invalidFile});
+  const malformed = store.start(store.create({request:'invalid result'}).task_id);
+  await invalid.launch(malformed).done;
+  assert.equal(store.get(malformed.task_id).status,'failed');
+  assert.match(store.get(malformed.task_id).error,/字段/);
+  const missing = new HermesRunner({ store, repositoryRoot, executable:path.join(root,'missing-codex') });
   const other = store.start(store.create({ request:'missing binary test' }).task_id);
   await missing.launch(other).done;
   assert.equal(store.get(other.task_id).status,'failed'); assert.match(store.get(other.task_id).error,/未找到/);
   const slow = path.join(root,'slow-codex.mjs');
   fs.writeFileSync(slow, '#!/usr/bin/env node\nprocess.stdin.resume();setInterval(()=>{},1000);\n'); fs.chmodSync(slow,0o755);
-  const cancellable = new CodexRunner({ store, repositoryRoot, executable:slow, spawnProcess:spawnFixture });
+  const cancellable = new HermesRunner({ store, repositoryRoot, executable:slow, spawnProcess:spawnFixture });
   const cancelled = store.start(store.create({ request:'cancel fixture' }).task_id);
-  cancellable.launch(cancelled); store.cancel(cancelled.task_id); await cancellable.stop(cancelled.task_id);
+  cancellable.launch(cancelled);
+  store.cancel(cancelled.task_id,{run_id:cancelled.run_id,revision:cancelled.revision});
+  await cancellable.stop(cancelled.task_id);
   assert.equal(cancellable.jobs.size,0); assert.equal(store.get(cancelled.task_id).status,'cancelled');
   const prompt = makePrompt(task,repositoryRoot,store.workspace(task.task_id));
   assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/未经网页确认不导出/);

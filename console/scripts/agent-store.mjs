@@ -8,6 +8,7 @@ import { courseTranscriptPath, maxTaskRequestLength, taskRequestLimitMessage, wo
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
+import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -25,6 +26,18 @@ export function safeFile(root, relative) {
   }
   requireThat(fs.statSync(current).isFile(), '不是文件');
   return current;
+}
+
+export function readApprovedNarration(task, directory) {
+  const decision = task.decisions.find(item => item.stage === 4);
+  if (!decision) return null;
+  const candidate = task.candidates.find(item => item.candidate_id === decision.candidate_id);
+  requireThat(candidate?.stage === 4 && candidate.sha256 === decision.sha256, '已确认的口播版本不符');
+  const artifact = candidate.artifacts.find(item => item.path === 'narration.md');
+  requireThat(/^[a-f0-9]{64}$/.test(artifact?.sha256), '缺少已确认的 narration.md');
+  const bytes = fs.readFileSync(safeFile(directory, 'candidates/'+candidate.candidate_id+'/'+artifact.sha256));
+  requireThat(digest(bytes) === artifact.sha256, '已确认口播快照内容发生变化');
+  return { candidate, artifact, bytes };
 }
 
 function readDraft(files) {
@@ -53,6 +66,86 @@ function readReceipt(task, files) {
   const jpg = proof?.bytes.subarray(0, 3).toString('hex') === 'ffd8ff';
   requireThat(proof && /\.(jpe?g|png)$/i.test(proof.path) && (png || jpg), '需要草稿箱实测截图');
   return { title: r.title, account, saved_at: r.saved_at, package_sha256: pkg.sha256, video_sha256: r.video_sha256, evidence: proof.path };
+}
+
+function taskState(taskId, { request, platforms, formats, provider = 'hermes' }, provenance) {
+  const task = { schema_version:1, workflow, save_xhs_draft:false, task_id:taskId, request,
+    platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
+    run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
+  if (provenance) task.provenance = provenance;
+  return task;
+}
+
+function copyForkPreview(source, destination, root, preview) {
+  const directory = '.showreel-progress/revisions/' + preview.id + '/project';
+  requireThat(/^\d+-[a-f0-9]{8}$/.test(preview.id) && preview.directory === directory,
+    '原任务的已确认预览路径无效', 409);
+  const entry = safeFile(source, root + '/' + directory + '/index.html');
+  fs.cpSync(path.dirname(entry), path.join(destination, root, directory), {
+    recursive:true, mode:fs.constants.COPYFILE_FICLONE,
+    filter(file) {
+      const stat = fs.lstatSync(file);
+      requireThat(stat.isFile() || stat.isDirectory(), '预览工程包含不支持的文件', 409);
+      return true;
+    },
+  });
+}
+
+function copyForkInputs(source, destination, task) {
+  const workspace = path.join(destination, 'workspace');
+  fs.mkdirSync(path.join(workspace, 'motion'), { recursive:true, mode:0o700 });
+  const previews = new Map();
+  for (const candidate of task.candidates) {
+    requireThat(/^[a-f0-9-]{36}$/.test(candidate.candidate_id), '原任务的候选编号无效', 409);
+    const relative = 'candidates/' + candidate.candidate_id;
+    fs.mkdirSync(path.join(destination, relative), { recursive:true });
+    for (const file of candidate.artifacts) {
+      requireThat(/^[a-f0-9]{64}$/.test(file.sha256), '原任务的附件校验码无效', 409);
+      const copy = relative + '/' + file.sha256;
+      const bytes = fs.readFileSync(safeFile(source, copy));
+      requireThat(digest(bytes) === file.sha256, '原任务的已确认附件已变化，无法分叉', 409);
+      fs.writeFileSync(path.join(destination, copy), bytes);
+      if ((candidate.stage === 4 && file.path === 'narration.md') ||
+          (candidate.stage === 6 && file.path === 'storyboard.md')) {
+        fs.writeFileSync(path.join(workspace, file.path), bytes);
+      }
+    }
+    if (candidate.stage === 1 && /^[a-f0-9-]{36}$/.test(candidate.run_id || '')) {
+      const run = 'runs/' + candidate.run_id;
+      for (const file of courseSubtitleFiles(path.join(source, run))) {
+        const relative = run + '/course/' + file;
+        const target = path.join(destination, relative);
+        fs.mkdirSync(path.dirname(target), { recursive:true });
+        fs.copyFileSync(safeFile(source, relative), target);
+      }
+    }
+    if (candidate.stage !== 7 && candidate.stage !== 8) continue;
+    requireThat(/^[a-f0-9-]{36}$/.test(candidate.preview_run || ''), '原任务缺少已确认的预览工程', 409);
+    const stage = candidate.stage === 7 ? 'scenes' : 'review';
+    for (const format of task.formats) {
+      const revision = candidate.motion_revisions?.[format];
+      requireThat(/^\d+-[a-f0-9]{8}$/.test(revision || ''), '原任务缺少已确认的预览版本', 409);
+      const root = 'preview/' + candidate.preview_run + '/' + format;
+      const status = JSON.parse(fs.readFileSync(safeFile(source, root + '/.showreel-progress/status.json'), 'utf8'));
+      const history = status.previews || [];
+      const approvedIndex = history.findIndex(item => item.id === revision);
+      const preview = history[approvedIndex] || status.preview;
+      requireThat(preview?.id === revision && preview.stage === stage &&
+        (stage !== 'review' || preview.final), '原任务的已确认预览版本不可用', 409);
+      // Preview history is append-only. A later unfinished shot must not replace the approved version.
+      const selectedShots = stage === 'scenes' && approvedIndex >= 0 ? new Map(history.slice(0, approvedIndex)
+        .filter(item => item.stage === 'scenes' && item.shot).map(item => [item.shot, item])) : new Map();
+      const shots = [...selectedShots.values()].map(item => ({
+        id:item.shot, name:item.name, preview:item, updatedAt:item.publishedAt,
+      }));
+      const inherited = [...selectedShots.values(), preview];
+      for (const item of inherited) copyForkPreview(source, destination, root, item);
+      const versions = [...(previews.get(root) || []), ...inherited];
+      previews.set(root, versions);
+      updateProgress(path.join(destination, root), { stage, status:'ready', message:'沿用原任务已确认预览' },
+        { preview, previews:versions, ...(stage === 'scenes' && { shots }) });
+    }
+  }
 }
 
 // One atomic file contains both state and its ordered event journal.
@@ -105,26 +198,65 @@ export class TaskStore extends EventEmitter {
   create(input, { taskId = randomUUID(), provenance = null } = {}) {
     if (typeof input.request === 'string') requireThat(input.request.length <= maxTaskRequestLength, taskRequestLimitMessage);
     const request = textField(input.request, maxTaskRequestLength);
-    const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait'];
+    const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait_3_4'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
-    requireThat(Array.isArray(formats) && formats.length && formats.length <= 3 && formats.every(p => ['portrait', 'landscape', 'square'].includes(p)), '请选择画幅');
-    requireThat(input.provider === undefined || input.provider === 'codex', '尚未安装该 Agent 适配器');
+    requireThat(Array.isArray(formats) && formats.length && formats.length <= 4 && formats.every(p => ['portrait', 'portrait_3_4', 'landscape', 'square'].includes(p)), '请选择画幅');
+    requireThat(input.provider === undefined || ['hermes', 'acp'].includes(input.provider), '尚未安装该 Agent 适配器');
     requireThat(input.save_xhs_draft === undefined || typeof input.save_xhs_draft === 'boolean', '草稿设置无效');
     requireThat(!input.save_xhs_draft || platforms.includes('xhs'), '保存小红书草稿需要选择小红书');
     requireThat(!input.save_xhs_draft, '新任务以材料包为终点');
     requireThat(/^[a-f0-9-]{36}$/.test(taskId), '任务编号无效');
     requireThat(!fs.existsSync(this.directory(taskId)), '任务编号已存在', 409);
-    const task = { schema_version: 1, workflow, save_xhs_draft: false, task_id: taskId, request, platforms: [...new Set(platforms)], formats: [...new Set(formats)], provider: 'codex', stage: 1, revision: 0, run_id: null, status: 'idle', candidate: null, candidates: [], decisions: [], feedback: [], events: [], error: null };
-    if (provenance) task.provenance = provenance;
+    const task = taskState(taskId, { request, platforms, formats, provider:input.provider }, provenance);
     fs.mkdirSync(path.join(this.workspace(task.task_id), 'motion'), { recursive: true, mode: 0o700 });
     this.event(task, 'created');
     this.write(task);
     return task;
   }
-  start(id, { example = false } = {}) {
+  fork(id, input) {
+    const parent = this.get(id);
+    const target = input.target_stage;
+    requireThat(parent.workflow === workflow, '旧版发布流程暂不支持分叉', 409);
+    requireThat(typeof input.client_request_id === 'string' &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.client_request_id), '请求编号无效');
+    const taskId = input.client_request_id.toLowerCase();
+    const targetDirectory = this.directory(taskId);
+    const provenance = { kind:'fork', parent_task_id:id, parent_run_id:input.run_id,
+      parent_revision:input.revision, fork_stage:target };
+    if (fs.existsSync(path.join(targetDirectory, 'task.json'))) {
+      const task = this.get(taskId);
+      requireThat(Object.entries(provenance).every(([key, value]) => task.provenance?.[key] === value),
+        '分叉请求编号已使用', 409);
+      return { task, duplicate:true };
+    }
+    requireThat(parent.run_id === input.run_id && parent.revision === input.revision, '任务版本已更新，请刷新后分叉', 409);
+    requireThat(Number.isInteger(target) && target >= 1 && target <= parent.stage, '分叉阶段无效');
+    requireThat(!fs.existsSync(targetDirectory), '任务编号已存在', 409);
+    const task = taskState(taskId, parent, provenance);
+    task.stage = target;
+    task.revision = parent.revision;
+    for (let stage = 1; stage < target; stage++) {
+      const decision = parent.decisions.find(item => item.stage === stage);
+      const candidate = parent.candidates.find(item => item.stage === stage &&
+        item.candidate_id === decision?.candidate_id && item.sha256 === decision?.sha256);
+      requireThat(candidate, '原任务缺少第 ' + stage + ' 步的已确认成果', 409);
+      task.decisions.push(decision);
+      task.candidates.push(candidate);
+    }
+    this.event(task, 'forked', { provenance });
+    const staging = fs.mkdtempSync(path.join(this.root, '.fork-'));
+    try {
+      copyForkInputs(this.directory(id), staging, task);
+      fs.writeFileSync(path.join(staging, 'task.json'), JSON.stringify(task), { mode:0o600 });
+      fs.renameSync(staging, targetDirectory);
+    } finally { fs.rmSync(staging, { recursive:true, force:true }); }
+    return { task, duplicate:false };
+  }
+  start(id, { example = false, provider = 'hermes' } = {}) {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
-      task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
+      requireThat(['hermes', 'acp'].includes(provider), 'Agent 执行器无效');
+      task.provider = provider; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
       delete task.error_code;
     });
   }
@@ -139,13 +271,15 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media) {
+  result(id, runId, input, media, {artifactRoot} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
     this.current(task, runId);
+    if (artifactRoot) requireThat(path.resolve(artifactRoot) === path.join(this.directory(id),'runs',runId,'submission','files'), '提交附件来源无效');
     requireThat(['candidate', 'blocked'].includes(input.kind), '结果 kind 无效');
-    const summary = textField(input.summary, 2000), content = textField(input.content, 100000);
+    const summary = textField(input.summary, 2000);
+    let content = textField(input.content, 100000);
     if (input.kind === 'blocked') return this.fail(id, runId, summary + '\n' + content);
     const choices = input.choices || [], artifacts = input.artifacts || [];
     requireThat(Array.isArray(choices) && choices.length <= 12 && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
@@ -173,8 +307,12 @@ export class TaskStore extends EventEmitter {
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);
     let totalBytes = 0;
-    const descriptors = artifacts.map(relative => ({path:relative,file:safeFile(this.workspace(id),relative)}));
-    if (media) descriptors.push(...media.outputs);
+    const packaging = task.workflow === workflow && task.stage === 9;
+    const descriptors = artifacts
+      .filter(relative => !packaging || relative !== 'narration.md')
+      .flatMap(relative => [{ path:relative, file:safeFile(artifactRoot || this.workspace(id),relative) },
+        ...(media?.outputs.filter(file => file.source === relative) || [])]);
+    if (media) descriptors.push(...media.outputs.filter(file => !file.source));
     const files = descriptors.map(({path:relative,file}) => {
       requireThat(fs.statSync(file).size <= 64 * 1024 * 1024, '单个附件不能超过64MB');
       totalBytes += fs.statSync(file).size;
@@ -205,11 +343,16 @@ export class TaskStore extends EventEmitter {
         }
       }
       validateStage(task, choices, files, motion);
-      if (task.stage === 9) {
-        const scriptDecision = task.decisions.find(d => d.stage === 4);
-        const script = task.candidates.find(c => c.candidate_id === scriptDecision?.candidate_id)?.artifacts.find(f => f.path === 'narration.md');
-        const supplied = files.find(f => f.path === 'narration.md');
-        requireThat(script && supplied?.sha256 === script.sha256, '材料包缺少已确认版本的 narration.md');
+      if (task.stage === 4) {
+        const narration = files.filter(file => file.path === 'narration.md');
+        requireThat(narration.length === 1 && narration[0].bytes.toString('utf8').trim(), '请提交一份可审阅的 narration.md 稿件');
+        content = textField(narration[0].bytes.toString('utf8'), 100000);
+      }
+      if (packaging) {
+        const script = readApprovedNarration(task, this.directory(id));
+        requireThat(script, '材料包缺少已确认版本的 narration.md');
+        requireThat(totalBytes + script.bytes.length <= 256 * 1024 * 1024, '附件总量不能超过256MB');
+        files.push({ ...script.artifact, bytes:script.bytes });
         const bundle = createMaterials(task, files);
         files.unshift({...bundle, sha256:digest(bundle.bytes)});
       }
@@ -247,18 +390,24 @@ export class TaskStore extends EventEmitter {
       else { current.stage++; current.status = 'idle'; }
     }, { decision: { candidate_id: c.candidate_id, sha256: c.sha256, choice: input.choice || '', note: input.note || '', approved_stage: task.stage } }) };
   }
-  feedback(id, input) {
-    const message = textField(input.message, 10000);
+  feedback(id, input) { return this.rewind(id, input, { withFeedback: true }); }
+  rewind(id, input, { withFeedback = false } = {}) {
+    const message = withFeedback ? textField(input.message, 10000) : null;
     const target = input.target_stage;
-    return this.change(id, 'feedback', task => {
-      requireThat(input.run_id === task.run_id && input.revision === task.revision, '反馈版本已过期', 409);
+    return this.change(id, withFeedback ? 'feedback' : 'retry', task => {
+      requireThat(input.run_id === task.run_id && input.revision === task.revision, '任务版本已更新，请刷新后重试', 409);
       requireThat(Number.isInteger(target) && target >= 1 && target <= task.stage, '返修阶段无效');
-      requireThat(input.time_seconds == null || (Number.isFinite(input.time_seconds) && input.time_seconds >= 0), '时间点无效');
-      for (const key of ['shot', 'motion_revision']) requireThat(input[key] == null || (typeof input[key] === 'string' && input[key].length <= 128), '镜头或版本无效');
-      task.feedback.push({ message, run_id: task.run_id, revision: task.revision, candidate_id: task.candidate?.candidate_id || null, target_stage: target, shot: input.shot || null, time_seconds: input.time_seconds ?? null, motion_revision: input.motion_revision || null, at: new Date().toISOString() });
+      if (withFeedback) {
+        requireThat(input.time_seconds == null || (Number.isFinite(input.time_seconds) && input.time_seconds >= 0), '时间点无效');
+        for (const key of ['shot', 'motion_revision']) requireThat(input[key] == null || (typeof input[key] === 'string' && input[key].length <= 128), '镜头或版本无效');
+        const candidateId = target === task.stage && task.candidate?.candidate_id
+          || task.decisions.find(decision => decision.stage === target)?.candidate_id
+          || null;
+        task.feedback.push({ message, run_id: task.run_id, revision: task.revision, candidate_id: candidateId, target_stage: target, shot: input.shot || null, time_seconds: input.time_seconds ?? null, motion_revision: input.motion_revision || null, at: new Date().toISOString() });
+      }
       task.decisions = task.decisions.filter(d => d.stage < target);
       task.stage = target; task.status = 'cancelled'; task.candidate = null;
-    }, { message });
+    }, withFeedback ? { message } : {});
   }
   fail(id, runId, message, errorCode) {
     return this.change(id, 'failed', task => {
@@ -268,8 +417,9 @@ export class TaskStore extends EventEmitter {
       if (errorCode) task.error_code = errorCode;
     });
   }
-  cancel(id) {
+  cancel(id, input) {
     return this.change(id, 'cancelled', task => {
+      requireThat(input.run_id === task.run_id && input.revision === task.revision, '任务版本已更新，请刷新后停止', 409);
       requireThat(task.status !== 'complete', '任务已完成', 409);
       task.status = 'cancelled'; task.candidate = null;
     });

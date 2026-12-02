@@ -1,3 +1,4 @@
+import { createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -5,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { TaskStore, digest, requireThat, safeFile, textField } from './agent-store.mjs';
 import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
-import { CodexRunner } from './codex-runner.mjs';
-import { ChatService } from './codex-chat.mjs';
+import { HermesRunner } from './hermes-runner.mjs';
+import { AcpRunner } from './acp-runner.mjs';
+import { ChatService } from './hermes-chat.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
 
 function matches(value, expected) {
@@ -42,14 +44,24 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
   const store = new TaskStore(path.join(root, 'tasks'));
   const chat = new ChatService(store);
-  const runner = runnerFactory ? runnerFactory(store) : new CodexRunner({ store, repositoryRoot, bilibiliSession });
+  let runner;
+  try {
+    const provider = process.env.MXSTUDIO_RUNNER || 'hermes';
+    requireThat(runnerFactory || ['hermes', 'acp'].includes(provider), 'MXSTUDIO_RUNNER 应为 hermes 或 acp');
+    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({store, repositoryRoot, bilibiliSession});
+  } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
+  const providerId = runner.id || 'hermes';
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
   const start = (id, options) => {
-    const task = store.start(id);
+    const task = store.start(id, {provider:providerId});
     try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
+  async function stopRun(id, runId) {
+    bilibiliSession.cancel(id + '/' + runId);
+    await runner.stop(id);
+  }
   // Convert the user-visible example into a real task only when the user sends feedback.
   // The first three candidates are explicitly marked as example content.
   function startDemoFeedback(input) {
@@ -179,7 +191,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     if (!motion.has(source)) motion.set(source, (async () => {
       const progress = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
-      const server = await progress.createProgressServer(source, {}, (directory, options) => createEditorServer(directory, { ...options, allowExport: false, readOnly: true }));
+      const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
       const earlyStage = viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {
@@ -211,7 +223,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       const agentMatch = /^\/api\/tasks\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/(events|result)$/.exec(url.pathname);
       if (agentMatch) {
         const [, id, runId, action] = agentMatch, job = runner.jobs.get(id);
-        requireThat(job && job.runId === runId && matches(req.headers.authorization, `Bearer ${job.token}`), '无效或过期的执行令牌', 403);
+        requireThat(job?.token && job.runId === runId && matches(req.headers.authorization, `Bearer ${job.token}`), '无效或过期的执行令牌', 403);
         requireThat(req.method === 'POST', '方法不支持', 405);
         const data = await body(req);
         const task = action === 'events' ? store.progress(id, runId, data) : store.result(id, runId, data);
@@ -219,7 +231,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
+        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
       }
       if (url.pathname === '/api/bilibili/logout') {
         requireThat(req.method === 'POST', '方法不支持', 405);
@@ -232,7 +244,8 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
           const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
-          json(res, 201, { task: store.create(input) });
+          requireThat(input.provider === undefined || input.provider === providerId, '请求的 Agent 与工作台当前配置不符');
+          json(res, 201, { task: store.create({...input, provider:providerId}) });
         }
         return true;
       }
@@ -312,21 +325,28 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           const current = store.get(id);
           requireThat(current.status !== 'running', '当前状态不能启动', 409);
           if (data.run_id !== undefined) requireThat(current.run_id === data.run_id && current.status === 'failed', '课程输入版本已更新', 409);
-          if (current.error_code === 'bilibili_login_required') await runner.stop(id);
-          bilibiliSession.cancel(id + '/' + current.run_id);
+          if (current.error_code === 'bilibili_login_required') await stopRun(id, current.run_id);
+          else bilibiliSession.cancel(id + '/' + current.run_id);
           json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true }) });
         }
         else if (action === 'approve') {
           const result = store.answer(id, data);
-          if (!result.duplicate && result.task.status === 'idle') { await runner.stop(id); start(id); }
+          if (!result.duplicate && result.task.status === 'idle') { await stopRun(id, result.task.run_id); start(id); }
           json(res, 200, { task: store.get(id), duplicate: result.duplicate });
-        } else if (action === 'feedback') {
-          store.feedback(id, data); await runner.stop(id);
-          bilibiliSession.cancel(id + '/' + data.run_id);
-          json(res, 200, { task: start(id, { skipLogin: task.error_code === 'bilibili_login_required' }) });
+        } else if (action === 'fork') {
+          const { task:forked, duplicate } = store.fork(id, data);
+          const next = forked.run_id === null && forked.status === 'idle' ? start(forked.task_id) : forked;
+          json(res, duplicate ? 200 : 201, { task:next, duplicate });
+        } else if (action === 'feedback' || action === 'retry') {
+          const current = store.get(id);
+          store.rewind(id, data, { withFeedback: action === 'feedback' });
+          await stopRun(id, current.run_id);
+          const skipLogin = action === 'feedback' && data.target_stage === 1 && current.error_code === 'bilibili_login_required';
+          json(res, 200, { task: start(id, { skipLogin }) });
         } else if (action === 'cancel') {
-          bilibiliSession.cancel(id + '/' + store.get(id).run_id);
-          store.cancel(id); await runner.stop(id); json(res, 200, { task: store.get(id) });
+          const cancelled = store.cancel(id, data);
+          await stopRun(id, cancelled.run_id);
+          json(res, 200, { task: cancelled });
         } else if (action === 'motion') {
           const editor = await openMotion(task,data.format,data.view_stage); json(res, 200, { url: editor.url });
         } else throw Object.assign(Error('接口不存在'), { status: 404 });
