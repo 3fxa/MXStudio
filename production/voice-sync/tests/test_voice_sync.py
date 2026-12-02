@@ -197,7 +197,7 @@ class DeliveryTests(unittest.TestCase):
         cases = [
             ('# 开场\n旁白：先看输入是怎么进来的。\n\n接着看结果。',
              [('narrator', '先看输入是怎么进来的。'), ('narrator', '接着看结果。')]),
-            ('# 开场\r\n旁白：先看输入。\r\n## 提醒\r\n曦曦：再看结果。',
+            ('\ufeff# 开场\r\n旁白：先看输入。\r\n## 提醒\r\n曦曦：再看结果。',
              [('narrator', '先看输入。'), ('xixi', '再看结果。')]),
             ('###\n#hashtag不是标题。\n\n旁白：保留正文里的 # 符号。',
              [('narrator', '#hashtag不是标题。'), ('narrator', '保留正文里的 # 符号。')]),
@@ -234,6 +234,20 @@ class DeliveryTests(unittest.TestCase):
 
 
 class OrchestrationTests(unittest.TestCase):
+    def test_worker_exchanges_chinese_json_under_a_windows_code_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            (scripts / 'worker.py').write_text(
+                'import json, sys\n'
+                'print(json.dumps({"ok": True, "data": json.load(sys.stdin)}, ensure_ascii=False))\n',
+                encoding='utf-8')
+            source = root / '课程资料.json'
+            source.write_text('{"path":"中文目录/口播稿"}', encoding='utf-8-sig')
+            with patch.object(cli, 'ROOT', root), patch.dict(os.environ, PYTHONIOENCODING='cp936'):
+                self.assertEqual(cli.worker(sys.executable, cli.read(source)), {'path': '中文目录/口播稿'})
+
     """Fake model worker writes tones; test reuse, final offsets and delivery contracts only."""
     @unittest.skipUnless(shutil.which('ffmpeg'), 'FFmpeg unavailable')
     def test_local_rewrite_reuses_other_audio_and_realigns_global_clock(self):

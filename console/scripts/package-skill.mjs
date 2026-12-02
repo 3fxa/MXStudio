@@ -16,6 +16,7 @@ const skillEntries = [
 const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
   .map(name => '.agents/skills/course-to-topics/' + name);
 const videoSkillEntries = [
+  'topic-to-script/SKILL.md', 'topic-to-script/references/technical-review.md',
   ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
   ...[
     'SKILL.md', 'references/integration.md', 'references/production.md', 'references/shots.md',
