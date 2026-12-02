@@ -32,11 +32,22 @@ async function handle(message) {
     promptId = message.id;
     const prompt = message.params.prompt[0].text;
     if (sessions > 1) {
-      const titles = JSON.parse(prompt.split('\n').at(-1));
+      const payload = JSON.parse(prompt.split('\n').at(-1));
+      if (mode === 'topic-revision' && !Array.isArray(payload)) {
+        if (!prompt.includes('主 Agent') || payload.edit.length !== 1 || payload.edit[0].index !== 1)
+          throw Error('unexpected topic edit');
+        notify({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({
+          revisions:[{index:1,title:'改写后更具体的标题',detail:'说明要讲的具体机制。'}],
+        })}});
+        send({id:message.id, result:{stopReason:'end_turn'}});
+        return;
+      }
+      const titles = payload;
       if (prompt.includes('课程专有正文') || titles.length !== result.choices.length) throw Error('blind review received unexpected context');
-      const reviews = titles.map((title, index) => ({
-        index:index+1, plain_language:true, understood_as:'复述 '+title, feedback:'',
-      }));
+      const reviews = titles.map((title, index) => {
+        const pass = mode !== 'topic-revision' || index > 0;
+        return {index:index+1, plain_language:pass, understood_as:'复述 '+title, feedback:pass ? '' : '标题不够具体'};
+      });
       notify({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({reviews})}});
       send({id:message.id, result:{stopReason:'end_turn'}});
       return;

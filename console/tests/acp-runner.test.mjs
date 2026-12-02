@@ -109,22 +109,24 @@ test('ACP handshake, file callbacks, progress and immutable narration work throu
   assert.equal(next.decisions[0].candidate_id,candidate.candidate_id);
 });
 
-test('ACP audits topics in a separate session before presenting the candidate', async t => {
-  const {store,runner,task} = setup(t,'normal',2);
+test('ACP audits topics once, applies the main agent revision and publishes the candidate', async t => {
+  const {store,runner,task} = setup(t,'topic-revision',2);
   task.request = '课程专有正文';
   store.write(task);
   await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
   const current = store.get(task.task_id);
   assert.equal(current.status,'waiting',current.error);
   assert.equal(current.candidate.choices.length,10);
-  assert.ok(current.events.some(event => event.message?.includes('正在盲审 10 个')));
+  assert.equal(current.candidate.choices[0],'改写后更具体的标题');
+  assert.equal(current.candidate.choices[1],'标题 2');
+  assert.equal(current.events.filter(event => event.message?.includes('正在盲审 10 个')).length,1);
   store.feedback(task.task_id, {target_stage:2, run_id:current.run_id, revision:current.revision, message:'我需要 20 个'});
   await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
   const revised = store.get(task.task_id);
   assert.equal(revised.status,'waiting',revised.error);
   assert.equal(revised.candidate.choices.length,20);
   assert.equal(revised.candidate.choice_details.length,20);
-  assert.ok(revised.events.some(event => event.run_id === revised.run_id && event.message?.includes('正在盲审 20 个')));
+  assert.equal(revised.events.filter(event => event.run_id === revised.run_id && event.message?.includes('正在盲审 20 个')).length,1);
 });
 
 test('ACP supports terminal JSON without a result file and scopes client file access', async t => {

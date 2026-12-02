@@ -115,41 +115,41 @@ function applyTopicRevisions(draft, rejected, reply) {
 }
 
 export async function reviewTopics(draft, { count = defaultTopicCount, runTurn, job, progress }) {
-  for (let round = 1; round <= 3 && !job.stopped; round++) {
-    if (draft?.kind === 'blocked') return draft;
-    const titles = draft?.choices;
-    const details = draft?.choice_details;
-    if (draft?.kind !== 'candidate' || !Array.isArray(titles) || titles.length !== count
-      || !titles.every(title => typeof title === 'string' && title.trim() && title.length <= 1000)
-      || new Set(titles.map(title => title.trim())).size !== count
-      || !Array.isArray(details) || details.length !== count
-      || details.some(value => typeof value !== 'string' || !value.trim())) {
-      throw Error(`选题草案须包含 ${count} 个不同标题及对应的知识点，请重试。`);
-    }
-
-    progress(`正在盲审 ${count} 个选题标题（第 ${round} 轮）`, `topic-review-${round}`);
-    const reply = await runTopicJson(runTurn, topicReviewPrompt(titles), job);
-    if (job.stopped) return;
-    const reviews = readTopicReviews(reply, titles);
-    const rejected = reviews.filter(review => !review.plain_language);
-    if (!rejected.length) return { ...draft, artifacts: [] };
-    if (round === 3) throw Error('三轮独立盲审后仍有标题未通过，请补充课程资料或重试。');
-
-    progress(`${rejected.length} 个标题需要修改，正在返修未通过的选题`, `topic-revision-${round}`);
-    const context = {
-      accepted_titles: titles.filter((_, index) => reviews[index].plain_language),
-      edit: rejected.map(({index, feedback}) => ({index, feedback, title:titles[index - 1], detail:details[index - 1]})),
-    };
-    const prompt = `你是 MXStudio 选题编辑。仅返修 edit 列出的题目，保留原序号。让标题写清具体对象和问题，并与 accepted_titles 区分。对应知识点用一小段话说明课程中会讲什么，不查资料、不使用工具、不补造事实。只返回 JSON 对象 {"revisions":[{"index":1,"title":"新标题","detail":"知识点段落"}]}，index 用 edit 中的真实序号。资料不足时返回 {"kind":"blocked","summary":"缺口","content":"具体原因"}。字符串中使用中文引号「」。
-${JSON.stringify(context)}`;
-    let revised = await runTopicJson(runTurn, prompt, job);
-    if (job.stopped) return;
-    try {
-      draft = applyTopicRevisions(draft, rejected, revised);
-    } catch (error) {
-      revised = await runTopicJson(runTurn, error.message + '\n' + prompt, job);
-      if (job.stopped) return;
-      draft = applyTopicRevisions(draft, rejected, revised);
-    }
+  if (job.stopped) return;
+  if (draft?.kind === 'blocked') return draft;
+  const titles = draft?.choices;
+  const details = draft?.choice_details;
+  if (draft?.kind !== 'candidate' || !Array.isArray(titles) || titles.length !== count
+    || !titles.every(title => typeof title === 'string' && title.trim() && title.length <= 1000)
+    || new Set(titles.map(title => title.trim())).size !== count
+    || !Array.isArray(details) || details.length !== count
+    || details.some(value => typeof value !== 'string' || !value.trim())) {
+    throw Error(`选题草案须包含 ${count} 个不同标题及对应的知识点，请重试。`);
   }
+
+  progress(`正在盲审 ${count} 个选题标题`, 'topic-review');
+  const reply = await runTopicJson(runTurn, topicReviewPrompt(titles), job);
+  if (job.stopped) return;
+  const reviews = readTopicReviews(reply, titles);
+  const rejected = reviews.filter(review => !review.plain_language);
+  if (!rejected.length) return { ...draft, artifacts: [] };
+
+  progress(`${rejected.length} 个标题需要修改，正在完善选题`, 'topic-revision');
+  const context = {
+    accepted_titles: titles.filter((_, index) => reviews[index].plain_language),
+    edit: rejected.map(({index, feedback}) => ({index, feedback, title:titles[index - 1], detail:details[index - 1]})),
+  };
+  const prompt = `你是负责本轮选题的主 Agent。根据这一次独立审阅的意见返修 edit 列出的题目，保留原序号。让标题写清具体对象和问题，并与 accepted_titles 区分。对应知识点用一小段话说明课程中会讲什么，不查资料、不使用工具、不补造事实。只返回 JSON 对象 {"revisions":[{"index":1,"title":"新标题","detail":"知识点段落"}]}，index 用 edit 中的真实序号。资料不足时返回 {"kind":"blocked","summary":"缺口","content":"具体原因"}。字符串中使用中文引号「」。
+${JSON.stringify(context)}`;
+  let revised = await runTopicJson(runTurn, prompt, job);
+  if (job.stopped) return;
+  let result;
+  try {
+    result = applyTopicRevisions(draft, rejected, revised);
+  } catch (error) {
+    revised = await runTopicJson(runTurn, error.message + '\n' + prompt, job);
+    if (job.stopped) return;
+    result = applyTopicRevisions(draft, rejected, revised);
+  }
+  return {...result, artifacts:[]};
 }

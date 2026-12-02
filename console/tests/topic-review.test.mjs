@@ -29,32 +29,57 @@ function reviews(titles, rejected) {
   }))});
 }
 
-test('reviewer receives only titles and independently rechecks every revised title', async () => {
+test('one blind review is followed by revisions to flagged titles and no further review', async () => {
   const job = {stopped:false}, progress = [];
   let turn = 0;
   const seen = [];
   const result = await reviewTopics(draft, {job, progress:message => progress.push(message), runTurn:input => {
     turn++;
     const data = JSON.parse(input.split('\n').at(-1));
-    if (turn === 2 || turn === 3) {
+    if (turn === 2) {
       assert.deepEqual(data.edit.map(topic => topic.index),[2]);
       assert.deepEqual(data.accepted_titles, draft.choices.filter((_, i) => i !== 1));
-      if (turn === 2) return JSON.stringify({revisions:[{index:2, title:draft.choices[0], detail:'重复标题。'}]});
-      assert.match(input, /不能与其他题目重复/);
+      assert.match(input, /主 Agent/);
       return JSON.stringify({revisions:[{index:2, title:'改写后的选题', detail:'修改后的知识点。'}]});
     }
+    assert.equal(turn,1);
     assert.doesNotMatch(input,/课程专有/);
     seen.push(data);
     return reviews(data, turn === 1 ? 1 : -1);
   }});
-  assert.equal(turn,4);
+  assert.equal(turn,2);
   const expected = [...draft.choices];
   expected[1] = '改写后的选题';
-  assert.deepEqual(seen,[draft.choices, expected]);
+  assert.deepEqual(seen,[draft.choices]);
   assert.deepEqual(result.choices,expected);
   assert.equal(result.choice_details[1],'修改后的知识点。');
   assert.equal(result.choice_details[0],draft.choice_details[0]);
-  assert.equal(progress.filter(message => message.includes('盲审')).length,2);
+  assert.equal(progress.filter(message => message.includes('盲审')).length,1);
+});
+
+test('all passing titles are returned as-is after one blind review', async () => {
+  let calls = 0;
+  const result = await reviewTopics(draft, {job:{stopped:false}, progress(){}, runTurn(input) {
+    assert.equal(++calls,1);
+    assert.deepEqual(JSON.parse(input.split('\n').at(-1)),draft.choices);
+    return reviews(draft.choices,-1);
+  }});
+  assert.equal(calls,1);
+  assert.deepEqual(result,draft);
+});
+
+test('a duplicate revision is corrected without another blind review', async () => {
+  let turn = 0;
+  const result = await reviewTopics(draft, {job:{stopped:false}, progress(){}, runTurn(input) {
+    if (++turn === 1) return reviews(draft.choices,1);
+    assert.deepEqual(JSON.parse(input.split('\n').at(-1)).edit.map(topic => topic.index),[2]);
+    if (turn === 2) return JSON.stringify({revisions:[{index:2,title:draft.choices[0],detail:'重复标题。'}]});
+    assert.equal(turn,3);
+    assert.match(input, /不能与其他题目重复/);
+    return JSON.stringify({revisions:[{index:2,title:'修改后的标题',detail:'修改后的知识点。'}]});
+  }});
+  assert.equal(turn,3);
+  assert.equal(result.choices[1],'修改后的标题');
 });
 
 test('a response missing any review cannot clear the topic gate', async () => {

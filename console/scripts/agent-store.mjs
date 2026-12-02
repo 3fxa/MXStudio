@@ -274,7 +274,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media, {artifactRoot, reviewedTopicTitles} = {}) {
+  result(id, runId, input, media, {artifactRoot, finalTopicTitles} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -297,8 +297,8 @@ export class TaskStore extends EventEmitter {
         requireThat(!/[\r\n]/.test(paragraph), '每个选题的知识点请写成一段话');
         return paragraph;
       });
-      requireThat(Array.isArray(reviewedTopicTitles) && reviewedTopicTitles.length === choices.length
-        && choices.every((choice, index) => choice === reviewedTopicTitles[index]), '选题须全部通过独立标题盲审后才能提交');
+      requireThat(Array.isArray(finalTopicTitles) && finalTopicTitles.length === choices.length
+        && choices.every((choice, index) => choice === finalTopicTitles[index]), '选题须完成独立标题盲审和必要修改后才能提交');
     }
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);

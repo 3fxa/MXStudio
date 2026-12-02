@@ -71,7 +71,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。视频链接的字幕由工作台获取，本轮仅使用这些字幕或用户提供的课程原文。不得下载视频、音频或运行语音转录。有链接但缺少字幕和课程原文时，返回 blocked。提出时长、声音和分镜规格供确认。',
-    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。每题聚焦一个能在 3–5 分钟讲清的问题，面向小白或泛技术开发者。choice_details 与标题逐一对应，每项用一小段话讲清视频会解释哪些知识点、如何串起来，避免只写推荐理由。每项只交付这两项内容。summary 写“候选选题”，content 写简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，说明缺口，choices 和 choice_details 留空。工作台会在生成后独立盲审标题，不要自行调用审查或把草案写到进度。`,
+    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。每题聚焦一个能在 3–5 分钟讲清的问题，面向小白或泛技术开发者。choice_details 与标题逐一对应，每项用一小段话讲清视频会解释哪些知识点、如何串起来，避免只写推荐理由。每项只交付这两项内容。summary 写“候选选题”，content 写简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，说明缺口，choices 和 choice_details 留空。工作台会在生成后独立盲审一轮，有意见时根据意见修改后交付。不要自行调用审查或把草案写到进度。`,
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '先选视觉风格。提供三个不同主题的风格方向，choices 与三个 PNG/JPG 风格参考图按顺序一一对应。只做风格提案。可复用 '+repositoryRoot+'/console/public/motion/style-examples 中 A 工程蓝图、B 扁平插画、C 编辑拼贴三张主题样图，复制到工作目录，按图说明风格。等待网页选定风格。',
@@ -246,11 +246,11 @@ export class StageRunner {
     this.jobs = new Map();
   }
   async complete(task, job, result, progress, artifactRoot, runTopicTurn) {
-    let reviewedTopicTitles;
+    let finalTopicTitles;
     if (usesTopicSkill(task) && result.kind === 'candidate') {
       result = await reviewTopics(result, {count:requestedTopicCount(task), runTurn:runTopicTurn, job, progress});
       if (job.stopped) return;
-      if (result.kind === 'candidate') reviewedTopicTitles = result.choices;
+      if (result.kind === 'candidate') finalTopicTitles = result.choices;
     }
     const id=task.task_id,runId=task.run_id,runDir=path.join(this.store.directory(id),'runs',runId);
     let serial=0;
@@ -281,7 +281,7 @@ export class StageRunner {
     }
     if (!job.stopped) {
       if (result.kind === 'candidate') progress('正在校验并保存候选成果', 'save-candidate');
-      this.store.result(id,runId,result,media,{artifactRoot, reviewedTopicTitles});
+      this.store.result(id,runId,result,media,{artifactRoot, finalTopicTitles});
     }
   }
   async stop(id) {

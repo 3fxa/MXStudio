@@ -267,7 +267,7 @@ test('from course to a downloadable package, with independent style, frame and p
       input.artifacts=['copy-xhs.md','copy-bili.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
     }
-    approved=store.result(id,run.run_id,input,media,{reviewedTopicTitles:input.choices}).candidate;
+    approved=store.result(id,run.run_id,input,media,{finalTopicTitles:input.choices}).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
     if (stage===7) {
       const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
@@ -665,7 +665,7 @@ test('twenty requested topics require matching paragraphs and a complete title r
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choices:choices.slice(0,10) }), /20 个不同/);
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:result.choice_details.slice(0,10) }), /一段对应/);
   assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
-  task = store.result(task.task_id, task.run_id, result, undefined, {reviewedTopicTitles:choices});
+  task = store.result(task.task_id, task.run_id, result, undefined, {finalTopicTitles:choices});
   const saved = new TaskStore(store.root).get(task.task_id).candidate;
   assert.deepEqual(saved.choices, choices);
   assert.deepEqual(saved.choice_details, result.choice_details);
