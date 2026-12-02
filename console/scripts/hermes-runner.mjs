@@ -61,7 +61,7 @@ export class HermesRunner extends StageRunner {
   }
   launch(task, { skipLogin = false } = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
-    const {id, runId, budget, workspace, runDir, schema, untimedSource, topicExamples} = prepared;
+    const {id, runId, budget, workspace, runDir, schema, topicExamples} = prepared;
     const courseIntake = task.workflow === workflow && task.stage === 1;
     const settings = courseIntake ? executionSettings({permissions:'workspace'}) : this.settings;
     let {prompt} = prepared;
@@ -210,7 +210,7 @@ export class HermesRunner extends StageRunner {
     }
     const motionFormats = task.workflow === workflow && task.stage === 7 ? task.formats : [];
     if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';
-    const submit = text => child.stdin.end(JSON.stringify({prompt:text, untimed_source:untimedSource, topic_examples:topicExamples,
+    const submit = text => child.stdin.end(JSON.stringify({prompt:text, topic_examples:topicExamples,
       required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget}));
     if (courseIntake) {
       progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');

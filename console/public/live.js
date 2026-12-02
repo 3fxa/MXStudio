@@ -294,9 +294,9 @@ function showCandidate(candidate, canApprove) {
     return;
   }
   $('#candidate-summary').hidden = false;
-  $('#candidate-summary').textContent = isCourse ? '课程大纲' : candidate.summary;
   const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
+  $('#candidate-summary').textContent = isCourse ? '课程大纲' : topicDetails ? '候选选题' : candidate.summary;
   if (topicDetails) {
     $('#candidate-content').replaceChildren();
     $('#candidate-content').hidden = true;
@@ -322,41 +322,22 @@ function showCandidate(candidate, canApprove) {
     input.type = 'radio'; input.name = 'choice'; input.value = choice; input.required = canApprove;
     input.disabled = !canApprove;
     input.checked = selectedChoice ? selectedChoice === choice : i === 0;
-    label.append(input, document.createTextNode(choice)); return label;
-  }));
-  if (topicDetails) {
-    for (const [i, label] of Array.from($('#choices').children).entries()) {
-      const input = label.querySelector('input');
+    if (topicDetails) {
       const title = document.createElement('strong');
       title.id = `topic-title-${i}`;
-      title.textContent = candidate.choices[i];
+      title.className = 'topic-card-title';
+      title.textContent = choice;
       const detail = document.createElement('span');
       detail.id = `topic-detail-${i}`;
-      detail.className = 'topic-knowledge';
+      detail.className = 'topic-card-detail';
       detail.textContent = topicDetails[i];
       input.setAttribute('aria-labelledby', title.id);
       input.setAttribute('aria-describedby', detail.id);
       label.classList.add('topic-card');
-      const top = document.createElement('div');
-      top.className = 'topic-card-top';
-      const meta = document.createElement('div');
-      meta.className = 'topic-card-meta';
-      const number = document.createElement('span');
-      number.className = 'topic-num';
-      number.textContent = String(i + 1).padStart(2, '0');
-      const badge = document.createElement('span');
-      badge.className = `topic-badge${i === 0 ? ' primary' : ''}`;
-      badge.textContent = candidate.choice_tags?.[i] || (i === 0 ? '推荐首选' : '备选');
-      meta.append(number, badge);
-      top.append(meta, input);
-      title.className = 'topic-card-title';
-      detail.classList.add('topic-card-reason');
-      const source = document.createElement('span');
-      source.className = 'topic-card-source';
-      source.textContent = candidate.choice_sources?.[i] || '原片时间待定位';
-      label.replaceChildren(top, source, title, detail);
-    }
-  }
+      label.append(title, input, detail);
+    } else label.append(input, document.createTextNode(choice));
+    return label;
+  }));
   const pictures = transcript ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path) || (demo && file.time !== undefined));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');

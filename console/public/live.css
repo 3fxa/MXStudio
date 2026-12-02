@@ -408,21 +408,9 @@
 .live .topic-card:has(input:enabled):hover { border-color: var(--muted); }
 .live .topic-card:has(input:checked) { background: var(--pale); border-color: var(--purple); }
 .live .topic-card:has(input:focus-visible) { outline: 2px solid var(--purple); outline-offset: 2px; }
-.topic-card-top { display: contents; }
-.topic-num, .topic-badge, .topic-card-source {
-  color: var(--muted);
-  font-size: var(--font-small);
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-.topic-card-meta { display: flex; align-items: baseline; gap: 8px; }
-.topic-num { font-weight: 600; }
-.topic-badge.primary { color: var(--purple); font-weight: 600; }
-.topic-card-top input { width: 16px; height: 16px; margin: 2px 0 0; }
-.topic-card-title, .topic-card-reason, .topic-card-source { grid-column: 1 / -1; }
-.topic-card-title { grid-row: 2; font-size: var(--font-item-title); font-weight: 600; line-height: 1.5; }
-.topic-card-reason { grid-row: 3; color: var(--muted); font-size: var(--font-ui); line-height: 1.65; }
-.topic-card-source { grid-row: 4; }
+.topic-card input { width: 16px; height: 16px; margin: 3px 0 0; }
+.topic-card-title { font-size: var(--font-item-title); font-weight: 600; line-height: 1.5; }
+.topic-card-detail { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: var(--font-ui); line-height: 1.65; }
 
 #video-workspace { display: grid; grid-template-columns: minmax(0, 1fr); }
 #video-steps {
@@ -525,7 +513,6 @@
 #bilibili-qr { display: block; max-width: 100%; height: auto; margin: 16px 0; }
 #bilibili-state { margin: 12px 0; }
 #bilibili-skip { display: block; margin-block-start: 8px; }
-.live .topic-card-source { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--purple); }
 
 .live .task-actions {
   display: flex;

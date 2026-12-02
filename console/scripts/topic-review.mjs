@@ -1,7 +1,56 @@
 import { parseModelObject } from './model-response.mjs';
 
-export const topicCount = 10;
-const metadata = ['choice_details', 'choice_tags', 'choice_sources'];
+export const defaultTopicCount = 10;
+const countText = '([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)';
+const topicNoun = '(?:(?:课程|短视频)[ \t]*)?(?:选题|题目)';
+const countVerb = '(?:给(?:我|出)?|提供|生成|推荐|需要|想要|我要|改(?:成|为)|调整(?:到|为)|增加到|减少到)';
+const countUnit = '[ \t]*(?:个|道|条)';
+const sentenceEnd = '(?=$|[ \t\r\n，。；、！？,.!?;])';
+const topicCountPatterns = [
+  new RegExp(topicNoun + '(?:的?(?:数量|个数))?[ \t]*(?:[:：=]|' + countVerb + '|设为|要)?[ \t]*(?:恰好[ \t]*)?' + countText + '(?:' + countUnit + ')?' + sentenceEnd, 'g'),
+  new RegExp(countVerb + '[ \t]*(?:恰好[ \t]*)?' + countText + countUnit + '[ \t]*' + topicNoun, 'g'),
+  new RegExp('^[ \t]*' + countText + countUnit + '[ \t]*' + topicNoun + '(?:[。！!])?[ \t]*$', 'gm'),
+];
+const feedbackCountPatterns = [
+  ...topicCountPatterns,
+  new RegExp(countVerb + '[ \t]*' + countText + countUnit + '(?=就行|即可|吧|' + sentenceEnd + ')', 'g'),
+  new RegExp('^[ \t]*' + countText + '(?:' + countUnit + ')?(?:[ \t]*' + topicNoun + ')?[ \t]*[。！!]?$','g'),
+];
+
+function positiveCount(value) {
+  const ascii = value.normalize('NFKC');
+  let count = Number(ascii);
+  if (Number.isNaN(count)) {
+    const digits = '零一二三四五六七八九';
+    const units = {十:10, 百:100, 千:1000};
+    count = 0;
+    let digit = 0;
+    for (const character of ascii.replaceAll('两', '二').replaceAll('〇', '零')) {
+      if (units[character]) {
+        count += (digit || 1) * units[character];
+        digit = 0;
+      } else digit = digit * 10 + digits.indexOf(character);
+    }
+    count += digit;
+  }
+  return Number.isSafeInteger(count) && count > 0 ? count : null;
+}
+
+function countFromText(text, feedback = false) {
+  const patterns = feedback ? feedbackCountPatterns : topicCountPatterns;
+  const matches = patterns.flatMap(pattern => [...text.matchAll(pattern)]);
+  return matches.toSorted((a, b) => b.index - a.index).map(match => positiveCount(match[1])).find(Boolean);
+}
+
+export function requestedTopicCount(task) {
+  for (const item of (task.feedback || []).toReversed()) {
+    if (![1, 2].includes(item.target_stage)) continue;
+    const count = countFromText(item.message.trim(), item.target_stage === 2);
+    if (count) return count;
+  }
+  const request = (task.request || '').split(/\r?\n\r?\n[^\r\n]+\.(?:txt|md|srt|vtt)\r?\n/i, 1)[0];
+  return task.topic_count ?? countFromText(request) ?? defaultTopicCount;
+}
 
 export function parseTopicReply(output) {
   try {
@@ -46,19 +95,39 @@ async function runTopicJson(runTurn, prompt, job) {
   }
 }
 
-export async function reviewTopics(draft, { runTurn, job, progress }) {
+function applyTopicRevisions(draft, rejected, reply) {
+  if (reply?.kind === 'blocked') return reply;
+  const unresolved = new Set(rejected.map(review => review.index));
+  if (!Array.isArray(reply?.revisions) || reply.revisions.length !== unresolved.size)
+    throw Error('每个未通过的选题须有一条返修结果。');
+  const choices = [...draft.choices], details = [...draft.choice_details];
+  for (const item of reply.revisions) {
+    if (!unresolved.delete(item?.index) || typeof item.title !== 'string' || !item.title.trim()
+      || item.title.length > 1000 || typeof item.detail !== 'string' || !item.detail.trim()) {
+      throw Error('返修结果必须保留原题序号，并给出标题和知识点。');
+    }
+    choices[item.index - 1] = item.title;
+    details[item.index - 1] = item.detail;
+  }
+  if (new Set(choices.map(title => title.trim())).size !== choices.length)
+    throw Error('修改后的标题不能与其他题目重复。');
+  return { ...draft, choices, choice_details:details };
+}
+
+export async function reviewTopics(draft, { count = defaultTopicCount, runTurn, job, progress }) {
   for (let round = 1; round <= 3 && !job.stopped; round++) {
     if (draft?.kind === 'blocked') return draft;
     const titles = draft?.choices;
-    if (draft?.kind !== 'candidate' || !Array.isArray(titles) || titles.length !== topicCount
+    const details = draft?.choice_details;
+    if (draft?.kind !== 'candidate' || !Array.isArray(titles) || titles.length !== count
       || !titles.every(title => typeof title === 'string' && title.trim() && title.length <= 1000)
-      || new Set(titles.map(title => title.trim())).size !== topicCount
-      || metadata.some(field => !Array.isArray(draft[field]) || draft[field].length !== topicCount
-        || draft[field].some(value => typeof value !== 'string' || !value.trim()))) {
-      throw Error(`选题草案须包含 ${topicCount} 个不同标题及对应信息，请重试。`);
+      || new Set(titles.map(title => title.trim())).size !== count
+      || !Array.isArray(details) || details.length !== count
+      || details.some(value => typeof value !== 'string' || !value.trim())) {
+      throw Error(`选题草案须包含 ${count} 个不同标题及对应的知识点，请重试。`);
     }
 
-    progress(`正在盲审 ${topicCount} 个选题标题（第 ${round} 轮）`, `topic-review-${round}`);
+    progress(`正在盲审 ${count} 个选题标题（第 ${round} 轮）`, `topic-review-${round}`);
     const reply = await runTopicJson(runTurn, topicReviewPrompt(titles), job);
     if (job.stopped) return;
     const reviews = readTopicReviews(reply, titles);
@@ -66,19 +135,21 @@ export async function reviewTopics(draft, { runTurn, job, progress }) {
     if (!rejected.length) return { ...draft, artifacts: [] };
     if (round === 3) throw Error('三轮独立盲审后仍有标题未通过，请补充课程资料或重试。');
 
-    progress(`${rejected.length} 个标题需要修改，正在返修整组选题`, `topic-revision-${round}`);
-    const context = {draft, reviews:rejected};
-    const revised = await runTopicJson(runTurn, `你是 MXStudio 选题编辑。仅修改盲审未通过的标题和受修改影响的对应信息。只用下列草案和反馈，不查资料、不使用工具、不补造课程事实。让标题写清具体对象和现象，同时保留答案悬念。已通过项原样保留。只返回与 draft 相同字段的完整 JSON 对象，artifacts 留空，字符串中使用中文引号「」。资料不足以完成时用 kind=blocked 和具体原因。
-${JSON.stringify(context)}`, job);
+    progress(`${rejected.length} 个标题需要修改，正在返修未通过的选题`, `topic-revision-${round}`);
+    const context = {
+      accepted_titles: titles.filter((_, index) => reviews[index].plain_language),
+      edit: rejected.map(({index, feedback}) => ({index, feedback, title:titles[index - 1], detail:details[index - 1]})),
+    };
+    const prompt = `你是 MXStudio 选题编辑。仅返修 edit 列出的题目，保留原序号。让标题写清具体对象和问题，并与 accepted_titles 区分。对应知识点用一小段话说明课程中会讲什么，不查资料、不使用工具、不补造事实。只返回 JSON 对象 {"revisions":[{"index":1,"title":"新标题","detail":"知识点段落"}]}，index 用 edit 中的真实序号。资料不足时返回 {"kind":"blocked","summary":"缺口","content":"具体原因"}。字符串中使用中文引号「」。
+${JSON.stringify(context)}`;
+    let revised = await runTopicJson(runTurn, prompt, job);
     if (job.stopped) return;
-    if (revised?.kind === 'candidate') {
-      for (const field of ['choices', ...metadata]) {
-        if (!Array.isArray(revised[field]) || revised[field].length !== topicCount) {
-          throw Error('选题返修须返回完整十题及同序信息，请重试。');
-        }
-        revised[field] = revised[field].map((value, index) => reviews[index].plain_language ? draft[field][index] : value);
-      }
+    try {
+      draft = applyTopicRevisions(draft, rejected, revised);
+    } catch (error) {
+      revised = await runTopicJson(runTurn, error.message + '\n' + prompt, job);
+      if (job.stopped) return;
+      draft = applyTopicRevisions(draft, rejected, revised);
     }
-    draft = revised;
   }
 }

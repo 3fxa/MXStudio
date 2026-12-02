@@ -33,7 +33,7 @@ async function handle(message) {
     const prompt = message.params.prompt[0].text;
     if (sessions > 1) {
       const titles = JSON.parse(prompt.split('\n').at(-1));
-      if (prompt.includes('课程专有正文') || titles.length !== 10) throw Error('blind review received task context');
+      if (prompt.includes('课程专有正文') || titles.length !== result.choices.length) throw Error('blind review received unexpected context');
       const reviews = titles.map((title, index) => ({
         index:index+1, plain_language:true, understood_as:'复述 '+title, feedback:'',
       }));
@@ -63,10 +63,9 @@ async function handle(message) {
       fs.writeFileSync('permission.json', JSON.stringify(permission));
     }
     if (stage === 2) {
-      result.choices = Array.from({length:10}, (_, index) => '标题 '+(index+1));
-      result.choice_details = result.choices.map(() => '课程专有正文的摘要。');
-      result.choice_tags = result.choices.map(() => '原理');
-      result.choice_sources = result.choices.map(() => '课程第 2 节');
+      const count = Number(prompt.match(/恰好 (\d+) 个不同的标题/)[1]);
+      result.choices = Array.from({length:count}, (_, index) => '标题 '+(index+1));
+      result.choice_details = result.choices.map(() => '解释课程中的原理。用一个例子说明它如何发挥作用。');
     }
     if (stage === 4) {
       await request('fs/write_text_file', {...base,path:path.resolve('narration.md'),content:'# 口播稿\n我们用缓存命中解释这个机制。\n'});

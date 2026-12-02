@@ -149,7 +149,7 @@ def observe_model_requests(agent, on_start):
     observer.install_stream_metrics(streamed)
 
 
-def artifact_feedback(text, workspace, untimed_source=False, topic_examples=(), required_artifacts=()):
+def artifact_feedback(text, workspace, topic_examples=(), required_artifacts=()):
     """Give the model one concrete chance to reconcile its manifest with its own files."""
     stripped = re.sub(r"^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$", r"\1", text, flags=re.I)
     try:
@@ -164,10 +164,6 @@ def artifact_feedback(text, workspace, untimed_source=False, topic_examples=(), 
             if isinstance(choice, str) and any(SequenceMatcher(None, choice, example).ratio() > 0.80 for example in topic_examples):
                 return ("候选标题复用了 Skill 的写作示例。请从本课原文重新取材，每个标题都点出实际对象或算例，"
                         "保留已经符合要求的内容。提交完整 JSON。")
-    if untimed_source:
-        sources = manifest.get("choice_sources")
-        if isinstance(sources, list) and any(re.search(r"\d{1,3}[:：]\d{2}", str(item)) for item in sources):
-            return "原文没有时间标记。请核对选题与正文，只以真实节名或原片时间待定位标注来源，并重新提交完整 JSON。"
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list):
         return "请在 artifacts 中列出本轮已写入的相对文件路径。"
@@ -370,7 +366,7 @@ def main():
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
-            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("untimed_source", False), request.get("topic_examples", []), request.get("required_artifacts", []))
+            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
             if structured_edit:
                 edit = json.loads(result["final_response"])
                 if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):

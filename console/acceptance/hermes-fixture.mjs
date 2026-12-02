@@ -50,8 +50,6 @@ switch (task.stage) {
   case 2:
     result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '访问次数', '重复读取', '预取数据', '网页响应', '冷启动'];
     result.choice_details = result.choices.map(topic => '讲清'+topic+'的工作方式。');
-    result.choice_tags = [...result.choices];
-    result.choice_sources = result.choices.map(() => '课程原文');
     break;
   case 4:
     write('narration.md', caption);

@@ -206,7 +206,7 @@ test('previous stages can be browsed without approving or losing the current sta
   })));
   assert.ok((await next.boundingBox()).y > (await page.locator('#feedback').boundingBox()).y);
   await next.click();
-  assert.equal(await page.locator('#choices .topic-card').count(), 5);
+  assert.equal(await page.locator('#choices .topic-card').count(), 10);
   assert.ok((await page.locator('#choices').boundingBox()).y < (await feedback.boundingBox()).y);
   assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
   await next.click();
@@ -316,8 +316,8 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.deepEqual(requests.find(request => request.path.endsWith('/retry')).body,{run_id:'current-run',revision:3,target_stage:2});
   assert.equal(await approval.isVisible(), false);
 
-  const choices = Array.from({ length: 10 }, (_, i) => `选题 ${i + 1}`);
-  const knowledge = choices.map((_, i) => `一句话说明知识点 ${i + 1}。`);
+  const choices = Array.from({ length: 20 }, (_, i) => `选题 ${i + 1}`);
+  const knowledge = choices.map((_, i) => `说明知识点 ${i + 1} 的原理。再给一个课程中的例子。`);
   const tags = choices.map((_, index) => index === 0 ? '推荐首选 · 反直觉爆点' : '拆错觉');
   const sources = choices.map((_, index) => `第二课 ${30 + index}:00–${31 + index}:00`);
   const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge, choice_tags: tags, choice_sources: sources };
@@ -325,19 +325,20 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.reload();
   await currentStep.filter({ hasText: '选题' }).waitFor();
   const list = page.locator('#choices');
-  await list.locator('.topic-card-reason').first().waitFor();
-  assert.equal(await list.getByRole('radio').count(), 10);
-  assert.deepEqual(await list.locator('.topic-card-reason').allTextContents(), knowledge);
+  await list.locator('.topic-card-detail').first().waitFor();
+  assert.equal(await list.getByRole('radio').count(), 20);
+  assert.deepEqual(await list.locator('.topic-card-detail').allTextContents(), knowledge);
   assert.equal(await content.isVisible(), false);
-  assert.deepEqual(await list.locator('.topic-badge').allTextContents(), tags);
-  assert.deepEqual(await list.locator('.topic-card-source').allTextContents(), sources);
-  await list.getByRole('radio', { name: '选题 10', exact: true }).check();
+  assert.deepEqual(await list.locator('.topic-card-title').allTextContents(), choices);
+  assert.equal(await list.locator('.topic-num, .topic-badge, .topic-card-source').count(), 0);
+  assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
+  await list.getByRole('radio', { name: '选题 20', exact: true }).check();
   await page.getByRole('textbox', {name:'确认备注'}).fill('优先讲清楚这个选题');
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
     next.click(),
   ]);
-  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 10');
+  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 20');
   assert.equal(requests.find(request => request.path.endsWith('/approve')).body.note, '优先讲清楚这个选题');
 
   const at = new Date().toISOString();
@@ -348,13 +349,13 @@ test('previous stages can be browsed without approving or losing the current sta
     event(3,'progress','正在请求模型，等待响应'),
   ];
   Object.assign(task,{stage:3,run_id:'live-run',status:'running',candidate:null});
-  task.decisions.push({stage:2,candidate_id:topics.candidate_id,choice:'选题 10'});
+  task.decisions.push({stage:2,candidate_id:topics.candidate_id,choice:'选题 20'});
   await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events')),
     page.reload(),
   ]);
   await page.locator('#run-stage').getByText('正在执行 · 研究与计划').waitFor();
-  assert.equal(await page.locator('#course-topic-name').textContent(), '选题 10');
+  assert.equal(await page.locator('#course-topic-name').textContent(), '选题 20');
   await page.locator('#run-operation').getByText('正在请求模型，等待响应').waitFor();
   await page.waitForFunction(() => document.querySelector('#run-timing').textContent.includes('最近活动'));
   await page.getByRole('button',{name:'✓ 课程输入'}).click();

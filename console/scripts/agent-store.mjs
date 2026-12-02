@@ -9,7 +9,7 @@ import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
-import { topicCount } from './topic-review.mjs';
+import { requestedTopicCount } from './topic-review.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -234,6 +234,7 @@ export class TaskStore extends EventEmitter {
     requireThat(Number.isInteger(target) && target >= 1 && target <= parent.stage, '分叉阶段无效');
     requireThat(!fs.existsSync(targetDirectory), '任务编号已存在', 409);
     const task = taskState(taskId, parent, provenance);
+    task.topic_count = requestedTopicCount(parent);
     task.stage = target;
     task.revision = parent.revision;
     for (let stage = 1; stage < target; stage++) {
@@ -257,6 +258,7 @@ export class TaskStore extends EventEmitter {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
       requireThat(['hermes', 'acp'].includes(provider), 'Agent 执行器无效');
+      if (task.workflow === workflow && task.stage === 2) task.topic_count = requestedTopicCount(task);
       task.provider = provider; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
       delete task.error_code;
     });
@@ -283,24 +285,17 @@ export class TaskStore extends EventEmitter {
     let content = textField(input.content, 100000);
     if (input.kind === 'blocked') return this.fail(id, runId, summary + '\n' + content);
     const choices = input.choices || [], artifacts = input.artifacts || [];
-    requireThat(Array.isArray(choices) && choices.length <= 12 && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
+    const topics = task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap;
+    requireThat(Array.isArray(choices) && (topics || choices.length <= 12) && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
     let choiceDetails;
-    const topicMetadata = {};
-    if (task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap) {
-      requireThat(choices.length === topicCount && new Set(choices.map(choice => choice.trim())).size === topicCount, `请提供 ${topicCount} 个不同的选题标题`);
-      requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一句对应的知识点');
-      for (const field of ['choice_tags', 'choice_sources']) {
-        requireThat(Array.isArray(input[field]) && input[field].length === choices.length, '每个选题需要对应的特点标签与来源时间');
-        topicMetadata[field] = input[field].map(value => {
-          const label = textField(value, 160);
-          requireThat(!/[\r\n]/.test(label), '选题特点与来源时间请写成单行');
-          return label;
-        });
-      }
+    if (topics) {
+      const count = requestedTopicCount(task);
+      requireThat(choices.length === count && new Set(choices.map(choice => choice.trim())).size === count, `请提供 ${count} 个不同的选题标题`);
+      requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一段对应的知识点');
       choiceDetails = input.choice_details.map(detail => {
-        const sentence = textField(detail, 240);
-        requireThat(!/[\r\n]/.test(sentence), '每个选题的知识点请写成一句话');
-        return sentence;
+        const paragraph = textField(detail, 240);
+        requireThat(!/[\r\n]/.test(paragraph), '每个选题的知识点请写成一段话');
+        return paragraph;
       });
       requireThat(Array.isArray(reviewedTopicTitles) && reviewedTopicTitles.length === choices.length
         && choices.every((choice, index) => choice === reviewedTopicTitles[index]), '选题须全部通过独立标题盲审后才能提交');
@@ -363,7 +358,6 @@ export class TaskStore extends EventEmitter {
     for (const file of files) fs.writeFileSync(path.join(snapshot, file.sha256), file.bytes);
     const candidate = { candidate_id: candidateId, run_id: runId, stage: task.stage, revision: task.revision, summary, content, choices, artifacts: files.map(({ bytes, ...file }) => file), motion_revision: motion?.id || null, submission_hash: submissionHash };
     if (choiceDetails) candidate.choice_details = choiceDetails;
-    Object.assign(candidate, topicMetadata);
     if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
     if (draft) candidate.xhs_draft = draft;
     if (receipt) candidate.draft_receipt = receipt;
