@@ -109,6 +109,17 @@ test('ACP handshake, file callbacks, progress and immutable narration work throu
   assert.equal(next.decisions[0].candidate_id,candidate.candidate_id);
 });
 
+test('ACP audits topics in a separate session before presenting the candidate', async t => {
+  const {store,runner,task} = setup(t,'normal',2);
+  task.request = '课程专有正文';
+  store.write(task);
+  await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
+  const current = store.get(task.task_id);
+  assert.equal(current.status,'waiting',current.error);
+  assert.equal(current.candidate.choices.length,10);
+  assert.ok(current.events.some(event => event.message?.includes('正在盲审')));
+});
+
 test('ACP supports terminal JSON without a result file and scopes client file access', async t => {
   for (const mode of ['text-only','scope']) {
     const {store,runner,task} = setup(t,mode);

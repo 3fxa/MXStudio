@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { createInterface } from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { courseUrl, readCourse } from './course-input.mjs';
@@ -7,7 +9,7 @@ import { courseTranscriptPath, workflow } from '../public/production-workflow.mj
 import { safeFile } from './agent-store.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
-import { hermesRunsConfig, runPluginStage, preparePluginReferences } from './hermes-plugin-runner.mjs';
+import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
 import { StageRunner, prepareStage } from './stage-runner.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
@@ -26,12 +28,43 @@ export class HermesRunner extends StageRunner {
     return { id: 'hermes', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null,
       execution: {...this.settings, transport:this.pluginRuns?'plugin-runs':'sdk-worker'} };
   }
+  async runTopicTurn(job, prompt, budget) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-topic-review-'));
+    try {
+      if (job.stopped) return;
+      const {command, args} = this.invocation;
+      const child = this.spawnProcess(command, args, {cwd:directory, env:workerEnv(directory, 'workspace'),
+        detached:process.platform !== 'win32', windowsHide:true, stdio:['pipe','pipe','pipe']});
+      job.child = child;
+      const closed = new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+      });
+      closed.catch(() => {});
+      child.stderr.resume();
+      child.stdin.on('error', () => {});
+      child.stdin.end(JSON.stringify({prompt, topic_turn:true, budget}));
+      let result, errorCode;
+      for await (const line of createInterface({input:child.stdout, crlfDelay:Infinity})) {
+        if (line.length > 400000) continue;
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.type === 'result') result = event.text;
+        if (event.type === 'error') errorCode = event.code;
+      }
+      if (await closed !== 0 && !job.stopped) throw Error(workerError(errorCode));
+      return result;
+    } finally {
+      fs.rmSync(directory, {recursive:true, force:true});
+    }
+  }
   launch(task, { skipLogin = false } = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, untimedSource, topicExamples} = prepared;
     let {prompt} = prepared;
     if (this.pluginRuns) {
       const job={runId,stopped:false,child:null,courseAbort:new AbortController()};
+      const deadline = Date.now() + budget.milliseconds;
       this.jobs.set(id,job);
       const progress=(message,clientId)=>{ if (!job.stopped) this.store.progress(id,runId,{message,client_event_id:clientId}); };
       job.done=(async()=>{
@@ -52,7 +85,8 @@ export class HermesRunner extends StageRunner {
         prompt+='\n必须提交的附件：'+JSON.stringify(requiredArtifacts);
         await runPluginStage({config:this.pluginRuns,store:this.store,task,job,prompt,schema,
           permissions:task.stage>=8?'workspace':this.settings.permissions,requiredArtifacts,
-          complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot)});
+          deadline, complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot,
+            text => runPluginTopicTurn(this.pluginRuns, text, job, deadline))});
       })().catch(error=>{
         if (!job.stopped) { try { this.store.fail(id,runId,error.message); } catch {} }
       }).finally(()=>{ if (this.jobs.get(id)===job) this.jobs.delete(id); });
@@ -142,8 +176,9 @@ export class HermesRunner extends StageRunner {
           if (Array.isArray(result.artifacts)) {
             result.artifacts = result.artifacts.map(normalizeArtifactPath);
           }
-          clearTimeout(totalTimer);
-          await this.complete(task,job,result,progress);
+          const topicTurn = text => this.runTopicTurn(job, text, budget);
+          if (task.stage !== 2) clearTimeout(totalTimer);
+          await this.complete(task,job,result,progress,undefined,topicTurn);
         } catch (failure) {
           try { this.store.fail(id, runId, failure.message); } catch { /* Stale completion. */ }
         }

@@ -9,6 +9,7 @@ import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
+import { topicCount } from './topic-review.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -153,8 +154,8 @@ function copyForkInputs(source, destination, task) {
 export class TaskStore extends EventEmitter {
   constructor(root) {
     super();
-    this.root = root;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    this.root = fs.realpathSync(root);
     for (const task of this.list()) {
       if (task.status === 'running') this.change(task.task_id, 'interrupted', current => {
         current.status = 'interrupted';
@@ -271,7 +272,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media, {artifactRoot} = {}) {
+  result(id, runId, input, media, {artifactRoot, reviewedTopicTitles} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -286,11 +287,9 @@ export class TaskStore extends EventEmitter {
     let choiceDetails;
     const topicMetadata = {};
     if (task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap) {
-      requireThat(choices.length === 5 && new Set(choices.map(choice => choice.trim())).size === 5, '请选择五个不同的选题标题');
+      requireThat(choices.length === topicCount && new Set(choices.map(choice => choice.trim())).size === topicCount, `请提供 ${topicCount} 个不同的选题标题`);
       requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一句对应的知识点');
-      // Results produced before metadata was introduced remain readable and retryable.
       for (const field of ['choice_tags', 'choice_sources']) {
-        if (input[field] === undefined) continue;
         requireThat(Array.isArray(input[field]) && input[field].length === choices.length, '每个选题需要对应的特点标签与来源时间');
         topicMetadata[field] = input[field].map(value => {
           const label = textField(value, 160);
@@ -303,6 +302,8 @@ export class TaskStore extends EventEmitter {
         requireThat(!/[\r\n]/.test(sentence), '每个选题的知识点请写成一句话');
         return sentence;
       });
+      requireThat(Array.isArray(reviewedTopicTitles) && reviewedTopicTitles.length === choices.length
+        && choices.every((choice, index) => choice === reviewedTopicTitles[index]), '选题须全部通过独立标题盲审后才能提交');
     }
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);

@@ -76,6 +76,9 @@ hermes mxstudio check
            workbench_data_dir: C:/MXStudio/data
    platform_toolsets:
      api_server: [mxstudio]
+   memory:
+     memory_enabled: false
+     user_profile_enabled: false
    tools:
      tool_search:
        enabled: "off"
@@ -153,6 +156,16 @@ curl --fail-with-body -X POST \
 第 5 步提交至少三个风格选项及同序图片，第 6 步提交至少两张不同的本片关键帧。第 6 步的 SVG 需要先由执行器调用制作器渲染，直接 HTTP 提交 SVG 不经过该过程；也可以直接提供满足校验的 PNG/JPG。第 7 步根据已确认内容生成各画幅的 Motion 工程；第 8 步生成最终预览，第 9 步输出材料包。工程格式见 [Motion 镜头格式](../console/scripts/motion-format.md)。
 
 第 7–9 步要求本机制作器完成渲染并向 `TaskStore.result` 提供内部 `media` 校验信息。Agent 的 HTTP result 接口没有 `media` 参数，因此直接 POST 候选不足以完成这些阶段。Hermes 与 ACP 通过 `stage-runner.mjs` 的同一制作器调用完成渲染和版本校验。需要逐镜呈现进展时应发布真实 Motion 产物，不能仅发送文字进度冒充预览。
+
+## 实测完整工作流
+
+准备一个已配置且可以调用工具的 Hermes 模型。从仓库根目录运行下列命令。验收脚本使用随附的《网页缓存入门》课程，自动执行与网页相同的候选确认接口，逐步检查十题盲审、关键帧、两次预览和材料包下载。指定独立目录保存任务及输出。同一目录可接续已记录的样例任务。
+
+```sh
+node console/acceptance/hermes-live-smoke.mjs /tmp/mxstudio-hermes-acceptance
+```
+
+设置上文的 Runs 地址和凭据后，脚本会验证每步都记录了原生 Runs 的执行信息。省略 Runs 配置时使用 Hermes SDK worker。输出包括 8 秒 3:4 无声 MP4、封面、口播稿、小红书文案及 ZIP。验收需要本机 Chromium 和 FFmpeg。脚本对样例自动确认，团队实际任务仍由运营人员审阅。
 
 ## 给协作者的验收与限制
 

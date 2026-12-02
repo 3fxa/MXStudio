@@ -9,7 +9,13 @@ if (process.argv[2] === '--version') {
   console.log('hermes-agent 0.0.0 (MXStudio acceptance fixture)');
   process.exit(0);
 }
-const {prompt} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const {prompt, topic_turn:topicTurn} = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (topicTurn) {
+  const titles = JSON.parse(prompt.split('\n').at(-1));
+  const reviews = titles.map((title, index) => ({index:index+1, plain_language:true, understood_as:'通过夹具检查 '+title, feedback:''}));
+  console.log(JSON.stringify({type:'result', text:JSON.stringify({reviews}), session_id:'acceptance-review'}));
+  process.exit(0);
+}
 const task = JSON.parse(prompt.split('\n').findLast((line) => line.startsWith('{"task_id":')));
 assert.equal(task.confirmed.length, task.stage === 7 ? 5 : task.stage === 8 ? 2 : task.stage === 9 ? 3 : task.stage - 1);
 if (task.stage >= 5 && task.stage <= 7) {
@@ -42,7 +48,7 @@ function still(cx) {
 const caption = '缓存命中时可读取已经保留的数据。\n';
 switch (task.stage) {
   case 2:
-    result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略'];
+    result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '访问次数', '重复读取', '预取数据', '网页响应', '冷启动'];
     result.choice_details = result.choices.map(topic => '讲清'+topic+'的工作方式。');
     result.choice_tags = [...result.choices];
     result.choice_sources = result.choices.map(() => '课程原文');

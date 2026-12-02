@@ -10,7 +10,7 @@ import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { workerEnv } from '../scripts/hermes-launch.mjs';
 import { HermesRunner, resultSchema } from '../scripts/hermes-runner.mjs';
 import { hermesRunsConfig, freezeFinalSubmission } from '../scripts/hermes-plugin-runner.mjs';
-import { preparePluginReferences } from '../scripts/hermes-plugin-runner.mjs';
+import { preparePluginReferences, runPluginTopicTurn } from '../scripts/hermes-plugin-runner.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -170,4 +170,42 @@ test('Hermes plugin transport uses a scoped handoff and preserves workbench appr
   const snapshot = path.join(store.directory(created.task_id), 'candidates', courseCandidate.candidate_id, courseCandidate.artifacts[0].sha256);
   fs.writeFileSync(snapshot, '被改坏的确认快照');
   assert.throws(() => preparePluginReferences(store, created, repositoryRoot, '保存口播'), /已确认资料内容发生变化/);
+});
+
+
+test('native topic turns open independent unbound sessions and stop on cancellation', async t => {
+  const runs = new Map(), sessions = [];
+  const gateway = http.createServer(async (req, res) => {
+    function reply(data) { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(data)); }
+    if (req.url === '/v1/runs' && req.method === 'POST') {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const request = JSON.parse(body);
+      const run = 'run_' + String(sessions.length + 1).padStart(32, '0');
+      sessions.push(request.session_id);
+      runs.set('/v1/runs/' + run, request.input);
+      return reply({run_id:run});
+    }
+    if (req.url.endsWith('/stop')) {
+      runs.delete(req.url.slice(0,-5));
+      return reply({status:'stopping'});
+    }
+    const input = runs.get(req.url);
+    return reply(input === '等待取消' ? {status:'running'} : {status:'completed', output:input});
+  });
+  gateway.listen(0, '127.0.0.1');
+  await once(gateway,'listening');
+  t.after(() => new Promise(resolve => gateway.close(resolve)));
+  const config = {url:'http://127.0.0.1:'+gateway.address().port+'/v1',key:'fixture'};
+  const job = {stopped:false}, deadline = Date.now()+5000;
+  assert.equal(await runPluginTopicTurn(config,'只提供标题',job,deadline),'只提供标题');
+  assert.equal(await runPluginTopicTurn(config,'只提供新标题',job,deadline),'只提供新标题');
+  const request = once(gateway,'request');
+  const cancelled = runPluginTopicTurn(config,'等待取消',job,deadline);
+  await request;
+  job.stopped = true;
+  assert.equal(await cancelled,undefined);
+  assert.equal(runs.size,2);
+  assert.equal(new Set(sessions).size,3);
+  assert.ok(sessions.every(id => id.startsWith('mxstudio-blind-')));
 });
