@@ -31,7 +31,7 @@ node .\.agents\skills\mxstudio\scripts\start.mjs --open --port 0
 
 工作台默认由 Hermes 执行当前阶段。设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 和 JSON 参数数组 `MXSTUDIO_ACP_ARGS` 可使用其他 ACP Agent，详见 [ACP 配置](../docs/agent-integration.md#用-acp-接入其他-agent)。结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
 
-每一步集中展示当前结果及修改意见。填写意见并发送后，当前 Agent 会按指定阶段返修；各步骤仍由用户确认。
+课程输入、选题、研究计划、口播稿和材料包共用审核布局。顶部显示课程资料和已确认的选题，中间是当前结果，底部可提交修改意见，或确认继续。填写意见并发送后，当前 Agent 会按指定阶段返修。
 
 启动时请使用终端显示的完整链接（含临时令牌）。仅本机可访问，不直接提供公网任务执行。可通过仓库 `.agents/skills/mxstudio/scripts/start.mjs --open` 启动，打包脚本生成包含运行时的可分发Skill。
 

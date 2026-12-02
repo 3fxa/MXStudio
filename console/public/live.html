@@ -21,7 +21,7 @@
     </aside>
     <section class="live-main">
       <div id="notice" role="status" aria-live="polite"></div>
-      <section id="task-panel" class="course-workbench">
+      <section id="task-panel" class="review-workbench">
         <form id="create-form" class="live-card">
           <h1>课程输入</h1>
           <label for="request">任务与课程资料</label>
@@ -39,8 +39,9 @@
           <a id="course-address" target="_blank" rel="noopener noreferrer" hidden></a>
           <details id="course-text" hidden><summary>已提交课程资料</summary><pre id="course-text-body"></pre></details>
           <strong id="course-name" hidden></strong>
+          <p id="course-topic" hidden><span>已选题目</span> <strong id="course-topic-name"></strong></p>
         </div>
-        <section id="run-progress" class="live-card run-progress course-progress" aria-labelledby="run-stage" hidden>
+        <section id="run-progress" class="live-card run-progress review-progress" aria-labelledby="run-stage" hidden>
           <h2 id="run-stage"></h2>
           <p id="run-topic" class="muted" hidden></p>
           <p id="run-operation" role="status"></p>
@@ -83,16 +84,22 @@
             <div id="draft-preview" hidden><h3>即将保存的小红书草稿</h3><pre id="draft-preview-text"></pre></div>
             <div id="demo-feedback-history" hidden></div>
             <div id="keyframes" class="keyframe-grid"></div><div id="artifacts"></div>
-            <form id="approve-form"><fieldset id="choices"></fieldset><input id="decision-note" maxlength="10000" placeholder="确认备注（选填）" aria-label="确认备注"><div class="live-actions"><span></span><button class="button primary">确认并继续</button></div></form>
+            <form id="approve-form">
+              <fieldset id="choices"></fieldset>
+              <div id="approve-controls" hidden>
+                <input id="decision-note" form="approve-form" maxlength="10000" placeholder="确认备注（选填）" aria-label="确认备注">
+                <div class="live-actions"><span></span><button id="approve-button" form="approve-form" class="button primary" type="submit">确认并继续</button></div>
+              </div>
+            </form>
           </section>
         </div>
         <div id="feedback-home">
           <form id="feedback-form" class="live-card">
+            <label id="review-feedback-title" for="feedback" hidden>提出修改意见</label>
             <details class="feedback-options"><summary>返修阶段与镜头</summary>
               <label for="target-stage">返修到</label><select id="target-stage" aria-label="返修到哪一步"></select>
               <div class="live-feedback-meta"><input id="shot" maxlength="128" placeholder="镜头 ID（选填）" aria-label="镜头 ID"><input id="time" type="number" min="0" step="0.01" placeholder="时间点 / 秒" aria-label="时间点秒"><input id="motion-revision" maxlength="128" placeholder="视频版本（选填）" aria-label="视频版本"></div>
             </details>
-            <label id="course-feedback-title" for="feedback" hidden>提出修改意见</label>
             <div class="feedback-composer">
               <textarea id="feedback" rows="3" maxlength="10000" required aria-label="修改意见" placeholder="说说哪里需要调整…"></textarea>
               <button class="button primary" type="submit" aria-label="发送" title="发送"><span aria-hidden="true">↑</span></button>
@@ -101,7 +108,7 @@
         </div>
         </div>
         <div class="task-actions" hidden><button id="retry" class="button" hidden>重试此步骤</button><button id="fork" class="button" hidden>从此步骤分叉</button><button id="cancel" class="button">停止</button></div>
-        <div id="course-footer" hidden><details id="course-more"><summary>任务操作</summary></details></div>
+        <div id="review-footer" hidden><details id="review-more"><summary>任务操作</summary></details></div>
         <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
 
       </section>
