@@ -10,7 +10,7 @@ if (!output || process.argv.length !== 3) throw Error('用法：node console/scr
 if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录。');
 
 const skillEntries = [
-  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
+  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md','references/example-course.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
 ];
 const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
