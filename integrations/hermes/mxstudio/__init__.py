@@ -84,6 +84,19 @@ def register(ctx):
         description="查看 MXStudio 工作台入口",
     )
 
+    result_fields = ["kind", "summary", "content", "choices", "artifacts"]
+    result_schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": result_fields,
+        "properties": {
+            "kind": {"type": "string", "enum": ["candidate", "blocked"]},
+            "summary": {"type": "string"},
+            "content": {"type": "string"},
+            **{name: {"type": "array", "items": {"type": "string"}}
+               for name in ["choices", "artifacts", "choice_details", "choice_tags", "choice_sources"]},
+        },
+    }
     tools = [
         ("mxstudio_read_file", "读取本任务或reference/确认文本；完整读取返回覆盖所需sha256。图片只返回元数据，不提供图像理解。", "read",
          {"path": {"type": "string"}, "limit": {"type": "integer"}}, ["path"]),
@@ -93,7 +106,7 @@ def register(ctx):
         ("mxstudio_run_command", "在本任务目录执行程序参数数组；python指当前Hermes Python。最长60秒，取消即停止。", "command",
          {"argv": {"type": "array", "items": {"type": "string"}}}, ["argv"]),
         ("mxstudio_submit", "保存files中的最终文本文件并提交结果、冻结附件，一次完成收尾。已保存附件无需放files。成功即关闭工具，由工作台校验、渲染与人工审核。", "submit",
-         {"result": {"type": "object"}, "files": {"type": "array", "maxItems": 30, "items": {
+         {"result": result_schema, "files": {"type": "array", "maxItems": 30, "items": {
              "type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"},
                  "expected_sha256": {"type": ["string", "null"]}},
              "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}}, ["result"]),

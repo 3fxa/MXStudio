@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
@@ -22,6 +23,11 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     const target = path.join(reference, name);
     fs.mkdirSync(path.dirname(target), {recursive:true}); fs.writeFileSync(target, bytes);
   };
+  const replacePath = (host, reference) => {
+    const escaped = JSON.stringify(host).slice(1,-1);
+    prompt = prompt.split(escaped).join(reference);
+    if (host !== escaped) prompt = prompt.split(host).join(reference);
+  };
   for (const name of names) copy('repository/'+name, fs.readFileSync(safeFile(repositoryRoot,name)));
   const index = [];
   for (const decision of task.decisions) {
@@ -35,21 +41,31 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       copy(relative, bytes);
       index.push({stage:decision.stage, path:artifact.path, read:'reference/'+relative,
         kind:/\.(png|jpe?g)$/i.test(artifact.path)?'image-metadata-only':'file'});
-      prompt = prompt.split(path.join(store.directory(task.task_id),relative)).join('reference/'+relative);
+      replacePath(path.join(store.directory(task.task_id),relative), 'reference/'+relative);
     }
   }
-  // Timed subtitles are provenance, never substitute a mutable course draft.
+  // During intake the acquired subtitles belong to this run. Later stages use the approved source.
   const course = task.decisions.find(d=>d.stage===1);
   const courseCandidate = task.candidates.find(c=>c.candidate_id===course?.candidate_id);
-  if (courseCandidate) {
-    const dir = path.join(store.directory(task.task_id),'runs',courseCandidate.run_id,'course');
-    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n=>/\.(srt|vtt|ttml|json)$/.test(n)) : []) {
+  const sourceRun = task.stage === 1 ? task.run_id : courseCandidate?.run_id;
+  if (sourceRun) {
+    const dir = path.join(store.directory(task.task_id),'runs',sourceRun,'course');
+    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n=>/\.(srt|vtt|ttml|json)$/i.test(n)) : []) {
       const file = safeFile(dir,name), alias='course/'+name;
-      copy(alias,fs.readFileSync(file)); prompt=prompt.split(file).join('reference/'+alias);
+      copy(alias,fs.readFileSync(file));
+      replacePath(file, 'reference/'+alias);
     }
   }
-  prompt = prompt.split(repositoryRoot).join('reference/repository');
+  replacePath(store.workspace(task.task_id), '.');
+  replacePath(repositoryRoot, 'reference/repository');
   prompt = prompt.replace('用可用的文件工具创建它，并核对实际路径后再返回', '将正文放入 mxstudio_submit.files，连同阶段结果一次保存并提交');
+  if (task.stage === 1) {
+    const transcript = courseTranscriptPath(task.run_id);
+    prompt = '本轮新建课程逐字稿。课程正文已经粘贴在任务资料中时直接使用；只有提供了外部字幕文件才需读取。'
+      + '直接调用 mxstudio_submit，result.artifacts 包含逐字稿相对路径，files 包含下列对象：'
+      + JSON.stringify({path:transcript,content:'在此填入逐字稿正文',expected_sha256:null})
+      + '。只替换 content，expected_sha256 固定为 JSON null。无需读取将要新建的文件。\n\n' + prompt;
+  }
   if (task.stage===7) prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+

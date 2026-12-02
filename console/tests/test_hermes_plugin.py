@@ -7,7 +7,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 SOURCE = Path(__file__).resolve().parents[2] / 'integrations/hermes/mxstudio'
@@ -18,6 +18,27 @@ def module(name):
     return result
 
 native = module('task')
+
+class ToolSchema(unittest.TestCase):
+    def test_submit_declares_nested_result_fields_for_model_schema_validation(self):
+        name = "mxstudio_schema_fixture"
+        spec = importlib.util.spec_from_file_location(name, SOURCE / "__init__.py")
+        plugin = importlib.util.module_from_spec(spec)
+        with patch.dict("sys.modules", {
+            name: plugin,
+            "hermes_constants": SimpleNamespace(get_hermes_home=lambda: SOURCE),
+            name + ".telemetry": SimpleNamespace(register_telemetry=lambda *_: None),
+        }):
+            spec.loader.exec_module(plugin)
+            context = Mock()
+            plugin.register(context)
+        submit = next(call.kwargs for call in context.register_tool.call_args_list
+                      if call.kwargs["name"] == "mxstudio_submit")
+        result = submit["schema"]["parameters"]["properties"]["result"]
+        self.assertEqual(result["required"], ["kind", "summary", "content", "choices", "artifacts"])
+        for field in ["artifacts", "choices", "choice_details", "choice_tags", "choice_sources"]:
+            self.assertEqual(result["properties"][field], {"type": "array", "items": {"type": "string"}})
+
 
 class FileTransactions(unittest.TestCase):
     def setUp(self):

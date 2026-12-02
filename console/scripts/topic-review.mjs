@@ -1,10 +1,12 @@
+import { parseModelObject } from './model-response.mjs';
+
 export const topicCount = 10;
 const metadata = ['choice_details', 'choice_tags', 'choice_sources'];
 
 export function parseTopicReply(output) {
   try {
     if (typeof output !== 'string' || Buffer.byteLength(output) > 200000) throw Error();
-    return JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));
+    return parseModelObject(output);
   } catch {
     throw Error('选题 Agent 未返回完整的 JSON，请重试。');
   }

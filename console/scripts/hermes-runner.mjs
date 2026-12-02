@@ -11,6 +11,7 @@ import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
 import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
 import { StageRunner, prepareStage } from './stage-runner.mjs';
+import { parseModelObject } from './model-response.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
 
@@ -163,9 +164,8 @@ export class HermesRunner extends StageRunner {
           if (error || code !== 0) throw Error(error?.code === 'ENOENT' ? '未找到 Hermes 工作进程，请检查安装路径。' : workerError(errorCode));
           if (typeof response?.text !== 'string' || Buffer.byteLength(response.text) > 200000)
             throw Error('Hermes 的阶段结果缺失或超出大小限制');
-          const raw = response.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
           let result;
-          try { result = JSON.parse(raw); } catch { throw Error('Hermes 未返回有效的阶段 JSON，请重试。'); }
+          try { result = parseModelObject(response.text); } catch { throw Error('Hermes 未返回有效的阶段 JSON，请重试。'); }
           if (!result || !schema.required.every(key => Object.hasOwn(result, key)) ||
               !Object.keys(result).every(key => Object.hasOwn(schema.properties, key)) ||
               !Object.entries(schema.properties).every(([key, field]) => field.type === 'string'

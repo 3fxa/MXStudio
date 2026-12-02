@@ -1,6 +1,6 @@
 name: mxstudio
 label: MXStudio
-version: "0.3.0"
+version: "0.3.1"
 kind: standalone
 description: "Run MXStudio stages with scoped files, versioned submission and live progress."
 provides_tools:

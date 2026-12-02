@@ -12,6 +12,7 @@ import { HermesRunner, resultSchema } from '../scripts/hermes-runner.mjs';
 import { hermesRunsConfig, freezeFinalSubmission } from '../scripts/hermes-plugin-runner.mjs';
 import { preparePluginReferences, runPluginTopicTurn } from '../scripts/hermes-plugin-runner.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
+import { prepareStage } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -37,9 +38,27 @@ test('terminal native JSON requires explicit structure and safe artifacts before
   assert.throws(()=>freezeFinalSubmission(JSON.stringify({...result,artifacts:[]}),options),/必要附件/);
   assert.throws(()=>freezeFinalSubmission(JSON.stringify({...result,artifacts:['narration.md','../run/secret']}),options),/非法/);
   assert.ok(!fs.existsSync(path.join(runDir,'submission')));
-  const frozen=freezeFinalSubmission(JSON.stringify(result),options);
+  const structured = JSON.stringify(result);
+  assert.throws(() => freezeFinalSubmission(structured+'\n'+structured,options), /有效的阶段 JSON/);
+  const frozen=freezeFinalSubmission('口播稿已整理。\n\n```json\n'+structured+'\n```',options);
   fs.writeFileSync(path.join(workspace,'narration.md'),'new draft');
   assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
+});
+
+test('native intake exposes acquired subtitles and uses a new relative transcript path', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-plugin-intake-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const store = new TaskStore(path.join(root,'tasks'));
+  const task = store.start(store.create({request:'从带时间字幕制作课程视频。'}).task_id);
+  const {prompt, runDir, workspace} = prepareStage(task,store,repositoryRoot);
+  const subtitles = path.join(runDir,'course','captions.vtt');
+  fs.mkdirSync(path.dirname(subtitles),{recursive:true});
+  fs.writeFileSync(subtitles,'WEBVTT');
+  const native = preparePluginReferences(store,task,repositoryRoot,prompt+'\n'+JSON.stringify([subtitles]));
+  assert.ok(!native.includes(workspace));
+  assert.ok(native.includes('reference/course/captions.vtt'));
+  assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
+  assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
 });
 
 test('Hermes plugin transport uses a scoped handoff and preserves workbench approval and cancellation', async t => {

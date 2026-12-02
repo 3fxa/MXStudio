@@ -8,6 +8,7 @@ import { safeFile, digest } from './agent-store.mjs';
 import { browserDraftInstructions, stageDraftVideo } from './xiaohongshu.mjs';
 import { stopProcess } from './hermes-launch.mjs';
 import { reviewTopics, topicCount } from './topic-review.mjs';
+import { parseModelObject } from './model-response.mjs';
 
 export function stageBudget(stage, env = process.env) {
   const read = (key, fallback, min, max) => {
@@ -50,7 +51,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const courseCandidate = confirmed.find(decision => decision.stage === 1)?.candidate;
   const transcript = courseCandidate?.artifacts?.find(file => file.path === courseTranscriptPath(courseCandidate.run_id));
   const transcriptInstructions = production && task.stage === 1
-    ? `先读取 ${path.join(repositoryRoot, '.agents', 'skills', 'course-to-topics', 'references', 'workbench-transcript.md')}。取得字幕或已有转写时，完整整理讲述正文，删除字幕序号、时间戳、来源说明和订正附录。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 简要记录课程来源、资料范围、缺口和制作要求。`
+    ? `整理实际课程逐字稿。保留完整课程正文与有意义的段落。已有字幕时删除字幕序号、时间戳、来源说明和订正附录。有课文直接使用课文，勿把制作要求或课程摘要当成正文。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 简要记录资料范围、缺口和制作要求。`
     : usesTopicSkill(task) && transcript
       ? `先通读已确认的课程逐字稿（只读）：${path.resolve(workspace, '..', 'candidates', courseCandidate.candidate_id, transcript.sha256)}。需要核对时间或措辞时参考原始字幕。`
       : '';
@@ -167,10 +168,10 @@ export function prepareStage(task, store, repositoryRoot) {
       + '只从这份课程选题；Skill 内演示标题和示例时间都不是课程证据。';
   }
   if (task.workflow === workflow && task.stage === 1) {
-    const transcript = path.join(workspace, courseTranscriptPath(runId));
-    fs.mkdirSync(path.dirname(transcript), {recursive:true});
-    prompt += '\n逐字稿目录已准备好。有课程正文时，用文件工具写入此确切路径：' + transcript
-      + '。在 artifacts 列出：' + courseTranscriptPath(runId);
+    const transcript = courseTranscriptPath(runId);
+    fs.mkdirSync(path.dirname(path.join(workspace, transcript)), {recursive:true});
+    prompt += '\n逐字稿目录已准备好。有课程正文时，用文件工具写入此工作目录相对路径：' + transcript
+      + '。在 artifacts 列出同一路径。';
   }
   if (task.workflow === workflow && task.stage === 5) {
     const directory = path.join(workspace, 'style-references', runId);
@@ -211,7 +212,7 @@ export function freezeFinalSubmission(output, {schema, workspace, runDir, requir
   let result;
   try {
     if (typeof output!=='string' || Buffer.byteLength(output)>180000) throw Error();
-    result=JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));
+    result=parseModelObject(output);
   } catch { throw Error(provider+' 已结束但未交付有效的阶段 JSON；草稿已保留。'); }
   if (!result || !schema.required.every(key=>Object.hasOwn(result,key)) ||
       !Object.keys(result).every(key=>Object.hasOwn(schema.properties,key)) ||

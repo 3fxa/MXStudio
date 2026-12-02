@@ -62,7 +62,7 @@ hermes mxstudio check
 
 ### 使用 Hermes Runs 执行阶段任务
 
-工作台未配置 Runs 地址时使用 SDK worker。启用 Runs 后，所有阶段交给已加载 MXStudio 0.3.0 插件的 Hermes API Server；连接或插件失败会明确报错，不自动退回 worker。工作台和 Hermes 服务必须能访问同一份任务数据目录。
+工作台未配置 Runs 地址时使用 SDK worker。启用 Runs 后，所有阶段交给已加载 MXStudio 0.3.1 插件的 Hermes API Server；连接或插件失败会明确报错，不自动退回 worker。工作台和 Hermes 服务必须能访问同一份任务数据目录。
 
 1. 在 Hermes API Server 所用配置中设置插件的 `workbench_data_dir`，与工作台设置的 `XIXI_DATA_DIR` 指向同一数据目录。两端使用各自进程看到的绝对路径。
 2. 在 `platform_toolsets.api_server` 只启用 `mxstudio`，关闭此专用配置的工具搜索，让阶段工具直接提供给模型。插件设置放在 `plugins.entries.mxstudio.settings`。例如：

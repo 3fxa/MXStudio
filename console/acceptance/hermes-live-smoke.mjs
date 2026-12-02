@@ -73,6 +73,9 @@ try {
     assert.equal(execution.provider, 'hermes');
     if (transport === 'plugin-runs') assert.equal(execution.transport, transport);
     console.log('第', stage, '步', candidate.summary, candidate.artifacts.map(file => file.path).join(', '));
+    if (stage === 1) {
+      assert.ok(candidate.artifacts.some(file => file.path.endsWith('/course-transcript.md')));
+    }
     if (stage === 2) {
       assert.equal(candidate.choices.length, 10);
       assert.ok(task.events.some(event => event.run_id === task.run_id && /正在盲审/.test(event.message || '')));
