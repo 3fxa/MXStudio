@@ -662,8 +662,12 @@ test('twenty requested topics require matching paragraphs and a complete title r
     ...candidate(), choices,
     choice_details: choices.map(() => '先讲缓存如何复用。再用具体读取过程说明什么时候能省掉一次计算。'),
   };
+  result.choice_details[6] = '先讲缓存如何复用。'.repeat(30) + '再说明适用条件。';
+  assert.ok(result.choice_details[6].length > 240);
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choices:choices.slice(0,10) }), /20 个不同/);
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:result.choice_details.slice(0,10) }), /一段对应/);
+  const missing = result.choice_details.with(6, '  ');
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:missing }), /第 7 个选题缺少知识点/);
   assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
   task = store.result(task.task_id, task.run_id, result, undefined, {finalTopicTitles:choices});
   const saved = new TaskStore(store.root).get(task.task_id).candidate;

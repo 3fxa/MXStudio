@@ -292,10 +292,10 @@ export class TaskStore extends EventEmitter {
       const count = requestedTopicCount(task);
       requireThat(choices.length === count && new Set(choices.map(choice => choice.trim())).size === count, `请提供 ${count} 个不同的选题标题`);
       requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一段对应的知识点');
-      choiceDetails = input.choice_details.map(detail => {
-        const paragraph = textField(detail, 240);
-        requireThat(!/[\r\n]/.test(paragraph), '每个选题的知识点请写成一段话');
-        return paragraph;
+      choiceDetails = input.choice_details.map((detail, index) => {
+        const paragraph = typeof detail === 'string' ? detail.trim() : '';
+        requireThat(paragraph, '第 ' + (index + 1) + ' 个选题缺少知识点');
+        return paragraph.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
       });
       requireThat(Array.isArray(finalTopicTitles) && finalTopicTitles.length === choices.length
         && choices.every((choice, index) => choice === finalTopicTitles[index]), '选题须完成独立标题盲审和必要修改后才能提交');
