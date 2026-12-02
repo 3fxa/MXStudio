@@ -412,7 +412,6 @@ function renderRunProgress(stage, reviewing) {
 function renderStageReview(stage, reviewing) {
   $('#create-form').hidden = stage !== 1 || Boolean(task);
   $('#course-source').hidden = !reviewing;
-  $('#review-feedback-title').hidden = !reviewing;
   $('#start-course').disabled = pending || Boolean(task);
   if (reviewing) {
     const url = task.request.match(/https?:\/\/[^\s<>()"'，。；、）】]+/i)?.[0];

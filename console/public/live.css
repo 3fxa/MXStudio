@@ -14,6 +14,7 @@
   --font-page-title: 22px;
   --sidebar-width: 216px;
   --gutter: clamp(24px, 2.5vw, 40px);
+  background: #fff;
   color: var(--ink);
   font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   font-size: var(--font-ui);
@@ -118,9 +119,6 @@
 .live-main {
   container: workspace / inline-size;
   min-width: 0;
-  width: 100%;
-  max-width: 1512px;
-  margin-inline: auto;
   padding: var(--gutter);
 }
 .live-card {
@@ -156,30 +154,19 @@
 .live iframe { display: block; width: 100%; height: 640px; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .live #artifacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 
-.review-workbench {
-  --review-pad: clamp(20px, 3cqi, 40px);
-  max-width: 860px;
-  margin-inline: auto;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  overflow: clip;
-}
 .review-workbench > .live-card {
   margin: 0;
-  padding-inline: var(--review-pad);
+  padding-inline: 0;
   border: 0;
   border-radius: 0;
 }
-.review-workbench #create-form { padding-block: var(--review-pad); }
+#create-form { padding-block: 0; }
 #create-form h1 { margin: 0 0 24px; }
-.stage-review { max-width: 1120px; }
 #course-source {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px 16px;
-  margin: var(--review-pad) var(--review-pad) 0;
   padding: 12px 16px;
   border-radius: 8px;
   background: var(--bg);
@@ -191,24 +178,16 @@
 #course-topic span { margin-inline-end: 6px; color: var(--muted); }
 #course-text { flex-basis: 100%; min-width: 0; }
 #course-text-body { margin-block: 8px 0; max-height: 12em; }
-.stage-review > :is(#notice, #stage-error):not(:empty) { margin: 12px var(--review-pad) 0; max-width: none; }
-.review-workbench #stage-workspace { --stage-padding: var(--review-pad); display: block; border: 0; border-radius: 0; }
-.review-workbench #feedback-home {
-  margin-inline: var(--review-pad);
-  border-block-start: 1px solid var(--line);
-  border-inline-start: 0;
-  background: transparent;
-}
-.review-workbench #candidate-home:has(#candidate-panel[hidden]) + #feedback-home { border-block-start: 0; }
+.stage-review > :is(#notice, #stage-error):not(:empty) { margin: 12px 0 0; }
+.review-workbench #stage-workspace { display: block; }
+.review-workbench #stage-workspace :is(.live-card, .stage-empty) { padding-inline: 0; }
 .review-workbench #stage-workspace #feedback-form { padding: 16px 0 0; }
-#review-feedback-title { margin-bottom: 8px; font-weight: 600; }
 #review-footer {
-  padding: 12px var(--review-pad) var(--review-pad);
+  padding-top: 12px;
 }
 #approve-controls { justify-content: flex-end; }
 #review-footer #approve-controls { margin: 0; }
 #course-text summary { cursor: pointer; }
-.live #notice:has(+ .review-workbench) { max-width: 860px; margin-inline: auto; }
 #create-form > label, .output-options legend { color: var(--ink); font-size: var(--font-ui); font-weight: 600; }
 .course-editor {
   margin: 8px 0 24px;
@@ -276,15 +255,10 @@
   .live-step > span { width: 21px; height: 21px; }
 }
 
-/* The reading column and the feedback margin share a single surface. */
 #stage-workspace {
   --stage-padding: clamp(20px, 3cqi, 36px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  overflow: clip;
 }
 #stage-workspace .live-card {
   border: 0;
@@ -296,8 +270,7 @@
 #candidate-home, #feedback-home, #video-workspace, #video-side, #motion-panel { min-width: 0; }
 #video-workspace:not([hidden]) ~ #candidate-home,
 #feedback-home:not(:has(#feedback-form:not([hidden]))) { display: none; }
-#feedback-home, #video-side { border-block-start: 1px solid var(--line); }
-#feedback-home { background: var(--bg); }
+#video-side { border-block-start: 1px solid var(--line); }
 #stage-workspace #feedback-form { padding: clamp(16px, 2.2cqi, 24px); }
 #stage-workspace .stage-empty {
   padding: var(--stage-padding);
@@ -309,7 +282,6 @@
   #stage-workspace:has(> #feedback-home > #feedback-form:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) clamp(250px, 28%, 350px);
   }
-  #feedback-home { border-block-start: none; border-inline-start: 1px solid var(--line); }
 }
 
 #candidate-summary, #course-transcript-title, #motion-panel h2 {
@@ -422,7 +394,6 @@
 #motion-panel label { flex: none; white-space: nowrap; }
 #motion-format { width: auto; }
 #motion-error:empty { display: none; }
-#video-side #feedback-form { border-block-start: 1px solid var(--line); background: var(--bg); }
 #video-side #candidate-panel { padding: clamp(16px, 2.2cqi, 24px); }
 .keyframe-grid {
   display: grid;
@@ -509,5 +480,4 @@
 #run-operation { font-weight: 600; }
 #stage-workspace:has(> #candidate-home > #candidate-empty[hidden]):has(> #candidate-home > #candidate-panel[hidden]) > #feedback-home {
   grid-column: 1 / -1;
-  border: 0;
 }
