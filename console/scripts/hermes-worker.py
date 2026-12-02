@@ -253,6 +253,7 @@ def main():
     load_hermes_dotenv(hermes_home=home, project_env=repository / ".env")
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     chat = request.get("chat", False)
+    topic_turn = request.get("topic_turn", False)
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
@@ -334,7 +335,7 @@ def main():
         arguments.update(max_tokens=8192, request_overrides={"extra_body": {"response_format": {
             "type": "json_schema", "json_schema": {"name": "workspace_edit", "strict": True, "schema": schema}}}})
     agent = AIAgent(
-        model=model, enabled_toolsets=[] if structured_edit else toolsets, cwd=cwd, quiet_mode=True,
+        model=model, enabled_toolsets=[] if structured_edit or topic_turn else toolsets, cwd=cwd, quiet_mode=True,
         skip_context_files=True, skip_memory=True, skip_background_review=True,
         session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
         tool_start_callback=tool_activity if not chat else None,
@@ -365,11 +366,11 @@ def main():
             if not chat:
                 reset_response()
                 emit("status", message="正在准备模型输入" if not attempt else "正在让模型补齐交付")
-            result = agent.run_conversation(prompt, system_message=host_context, conversation_history=history)
+            result = agent.run_conversation(prompt, system_message=None if topic_turn else host_context, conversation_history=history)
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
-            problem = None if chat else artifact_feedback(result["final_response"], Path(cwd), request.get("untimed_source", False), request.get("topic_examples", []), request.get("required_artifacts", []))
+            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("untimed_source", False), request.get("topic_examples", []), request.get("required_artifacts", []))
             if structured_edit:
                 edit = json.loads(result["final_response"])
                 if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):

@@ -1,7 +1,9 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
@@ -21,6 +23,11 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     const target = path.join(reference, name);
     fs.mkdirSync(path.dirname(target), {recursive:true}); fs.writeFileSync(target, bytes);
   };
+  const replacePath = (host, reference) => {
+    const escaped = JSON.stringify(host).slice(1,-1);
+    prompt = prompt.split(escaped).join(reference);
+    if (host !== escaped) prompt = prompt.split(host).join(reference);
+  };
   for (const name of names) copy('repository/'+name, fs.readFileSync(safeFile(repositoryRoot,name)));
   const index = [];
   for (const decision of task.decisions) {
@@ -34,21 +41,31 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       copy(relative, bytes);
       index.push({stage:decision.stage, path:artifact.path, read:'reference/'+relative,
         kind:/\.(png|jpe?g)$/i.test(artifact.path)?'image-metadata-only':'file'});
-      prompt = prompt.split(path.join(store.directory(task.task_id),relative)).join('reference/'+relative);
+      replacePath(path.join(store.directory(task.task_id),relative), 'reference/'+relative);
     }
   }
-  // Timed subtitles are provenance, never substitute a mutable course draft.
+  // During intake the acquired subtitles belong to this run. Later stages use the approved source.
   const course = task.decisions.find(d=>d.stage===1);
   const courseCandidate = task.candidates.find(c=>c.candidate_id===course?.candidate_id);
-  if (courseCandidate) {
-    const dir = path.join(store.directory(task.task_id),'runs',courseCandidate.run_id,'course');
-    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n=>/\.(srt|vtt|ttml|json)$/.test(n)) : []) {
+  const sourceRun = task.stage === 1 ? task.run_id : courseCandidate?.run_id;
+  if (sourceRun) {
+    const dir = path.join(store.directory(task.task_id),'runs',sourceRun,'course');
+    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n=>/\.(srt|vtt|ttml|json)$/i.test(n)) : []) {
       const file = safeFile(dir,name), alias='course/'+name;
-      copy(alias,fs.readFileSync(file)); prompt=prompt.split(file).join('reference/'+alias);
+      copy(alias,fs.readFileSync(file));
+      replacePath(file, 'reference/'+alias);
     }
   }
-  prompt = prompt.split(repositoryRoot).join('reference/repository');
+  replacePath(store.workspace(task.task_id), '.');
+  replacePath(repositoryRoot, 'reference/repository');
   prompt = prompt.replace('用可用的文件工具创建它，并核对实际路径后再返回', '将正文放入 mxstudio_submit.files，连同阶段结果一次保存并提交');
+  if (task.stage === 1) {
+    const transcript = courseTranscriptPath(task.run_id);
+    prompt = '本轮新建课程逐字稿。课程正文已经粘贴在任务资料中时直接使用；只有提供了外部字幕文件才需读取。'
+      + '直接调用 mxstudio_submit，result.artifacts 包含逐字稿相对路径，files 包含下列对象：'
+      + JSON.stringify({path:transcript,content:'在此填入逐字稿正文',expected_sha256:null})
+      + '。只替换 content，expected_sha256 固定为 JSON null。无需读取将要新建的文件。\n\n' + prompt;
+  }
   if (task.stage===7) prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
@@ -84,29 +101,67 @@ export function hermesRunsConfig(env = process.env, dataDirectory) {
   return { url: url.href.replace(/\/$/, ''), key: key.trim() };
 }
 
-export async function runPluginStage({ config, store, task, job, prompt, schema, permissions, requiredArtifacts, complete }) {
+async function callRuns(config, route, data, idempotencyKey) {
+  const response = await fetch(config.url + route, {
+    method: data === undefined ? 'GET' : 'POST',
+    headers: {
+      Authorization: 'Bearer ' + config.key,
+      ...(data !== undefined && { 'Content-Type':'application/json' }),
+      ...(idempotencyKey && { 'Idempotency-Key':idempotencyKey }),
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw Error('Hermes Runs 请求失败（HTTP ' + response.status + '）。');
+  return response.json();
+}
+
+async function startRuns(config, request, key) {
+  let accepted;
+  try { accepted = await callRuns(config, '/runs', request, key); }
+  catch (error) {
+    if (error.name !== 'TypeError' && error.name !== 'TimeoutError') throw error;
+    accepted = await callRuns(config, '/runs', request, key);
+  }
+  if (typeof accepted.run_id !== 'string' || !/^run_[a-f0-9]{32}$/.test(accepted.run_id)) {
+    throw Error('Hermes Runs 未返回有效的执行编号。');
+  }
+  return accepted.run_id;
+}
+
+export async function runPluginTopicTurn(config, prompt, job, deadline) {
+  const sessionId = 'mxstudio-blind-' + randomUUID();
+  let route, ended = false;
+  try {
+    if (job.stopped) return;
+    if (Date.now() >= deadline) throw Error('选题盲审达到阶段时限，请重试。');
+    route = '/runs/' + await startRuns(config, {session_id:sessionId, input:prompt}, sessionId);
+    while (!job.stopped && Date.now() < deadline) {
+      const status = await callRuns(config, route);
+      if (job.stopped) return;
+      if (status.status === 'completed') {
+        ended = true;
+        return status.output;
+      }
+      if (!['running', 'queued'].includes(status.status)) throw Error('Hermes 选题审阅未完成，请重试。');
+      await delay(500);
+    }
+    if (!job.stopped) throw Error('选题盲审达到阶段时限，请重试。');
+  } finally {
+    if (route && !ended) await callRuns(config, route + '/stop', {}).catch(() => {});
+  }
+}
+
+export async function runPluginStage({ config, store, task, job, prompt, schema, permissions, requiredArtifacts, complete, deadline = Date.now() + stageBudget(task.stage).milliseconds }) {
   const { task_id:id, run_id:runId } = task;
   const root = path.dirname(store.root);
   const runDir = path.join(store.directory(id), 'runs', runId);
   const bindingDir = path.join(root, 'hermes-plugin-runs');
   const binding = path.join(bindingDir, runId + '.json');
   const progress = (clientId, message) => { if (!job.stopped) store.progress(id, runId, { client_event_id:clientId, message }); };
-  const budget = stageBudget(task.stage), deadline = Date.now()+budget.milliseconds;
-  async function call(route, data, idempotencyKey) {
-    const response = await fetch(config.url + route, {
-      method: data === undefined ? 'GET' : 'POST',
-      headers: {
-        Authorization: 'Bearer ' + config.key,
-        ...(data !== undefined && { 'Content-Type':'application/json' }),
-        ...(idempotencyKey && { 'Idempotency-Key':idempotencyKey }),
-      },
-      body: data === undefined ? undefined : JSON.stringify(data),
-      redirect: 'error',
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!response.ok) throw Error('Hermes Runs 请求失败（HTTP ' + response.status + '）。');
-    return response.json();
-  }
+  const budget = stageBudget(task.stage);
+  const call = (route, data) => callRuns(config, route, data);
 
   fs.mkdirSync(runDir, { recursive:true, mode:0o700 });
   fs.mkdirSync(bindingDir, { recursive:true, mode:0o700 });
@@ -115,19 +170,10 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
   let route, ended = false;
   try {
     progress('plugin-dispatch', `正在向 Hermes 插件派发第 ${task.stage} 步 · 时限 ${budget.milliseconds/60000} 分钟`);
-    const request = { session_id:'mxstudio-' + runId, input:prompt };
-    let accepted;
-    try { accepted = await call('/runs', request, runId); }
-    catch (error) {
-      if (error.name !== 'TypeError' && error.name !== 'TimeoutError') throw error;
-      accepted = await call('/runs', request, runId);
-    }
-    if (typeof accepted.run_id !== 'string' || !/^run_[a-f0-9]{32}$/.test(accepted.run_id)) {
-      throw Error('Hermes Runs 未返回有效的执行编号。');
-    }
-    route = '/runs/' + accepted.run_id;
+    const gatewayRunId = await startRuns(config, {session_id:'mxstudio-' + runId, input:prompt}, runId);
+    route = '/runs/' + gatewayRunId;
     fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({
-      schema_version:1, provider:'hermes', transport:'plugin-runs', gateway_run_id:accepted.run_id, budget,
+      schema_version:1, provider:'hermes', transport:'plugin-runs', gateway_run_id:gatewayRunId, budget,
     }), { mode:0o600 });
     let lastOperation;
     const operations = new Map([

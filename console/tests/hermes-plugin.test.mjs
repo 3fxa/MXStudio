@@ -10,8 +10,9 @@ import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { workerEnv } from '../scripts/hermes-launch.mjs';
 import { HermesRunner, resultSchema } from '../scripts/hermes-runner.mjs';
 import { hermesRunsConfig, freezeFinalSubmission } from '../scripts/hermes-plugin-runner.mjs';
-import { preparePluginReferences } from '../scripts/hermes-plugin-runner.mjs';
+import { preparePluginReferences, runPluginTopicTurn } from '../scripts/hermes-plugin-runner.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
+import { prepareStage } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -37,9 +38,27 @@ test('terminal native JSON requires explicit structure and safe artifacts before
   assert.throws(()=>freezeFinalSubmission(JSON.stringify({...result,artifacts:[]}),options),/必要附件/);
   assert.throws(()=>freezeFinalSubmission(JSON.stringify({...result,artifacts:['narration.md','../run/secret']}),options),/非法/);
   assert.ok(!fs.existsSync(path.join(runDir,'submission')));
-  const frozen=freezeFinalSubmission(JSON.stringify(result),options);
+  const structured = JSON.stringify(result);
+  assert.throws(() => freezeFinalSubmission(structured+'\n'+structured,options), /有效的阶段 JSON/);
+  const frozen=freezeFinalSubmission('口播稿已整理。\n\n```json\n'+structured+'\n```',options);
   fs.writeFileSync(path.join(workspace,'narration.md'),'new draft');
   assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
+});
+
+test('native intake exposes acquired subtitles and uses a new relative transcript path', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-plugin-intake-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const store = new TaskStore(path.join(root,'tasks'));
+  const task = store.start(store.create({request:'从带时间字幕制作课程视频。'}).task_id);
+  const {prompt, runDir, workspace} = prepareStage(task,store,repositoryRoot);
+  const subtitles = path.join(runDir,'course','captions.vtt');
+  fs.mkdirSync(path.dirname(subtitles),{recursive:true});
+  fs.writeFileSync(subtitles,'WEBVTT');
+  const native = preparePluginReferences(store,task,repositoryRoot,prompt+'\n'+JSON.stringify([subtitles]));
+  assert.ok(!native.includes(workspace));
+  assert.ok(native.includes('reference/course/captions.vtt'));
+  assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
+  assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
 });
 
 test('Hermes plugin transport uses a scoped handoff and preserves workbench approval and cancellation', async t => {
@@ -170,4 +189,42 @@ test('Hermes plugin transport uses a scoped handoff and preserves workbench appr
   const snapshot = path.join(store.directory(created.task_id), 'candidates', courseCandidate.candidate_id, courseCandidate.artifacts[0].sha256);
   fs.writeFileSync(snapshot, '被改坏的确认快照');
   assert.throws(() => preparePluginReferences(store, created, repositoryRoot, '保存口播'), /已确认资料内容发生变化/);
+});
+
+
+test('native topic turns open independent unbound sessions and stop on cancellation', async t => {
+  const runs = new Map(), sessions = [];
+  const gateway = http.createServer(async (req, res) => {
+    function reply(data) { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(data)); }
+    if (req.url === '/v1/runs' && req.method === 'POST') {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const request = JSON.parse(body);
+      const run = 'run_' + String(sessions.length + 1).padStart(32, '0');
+      sessions.push(request.session_id);
+      runs.set('/v1/runs/' + run, request.input);
+      return reply({run_id:run});
+    }
+    if (req.url.endsWith('/stop')) {
+      runs.delete(req.url.slice(0,-5));
+      return reply({status:'stopping'});
+    }
+    const input = runs.get(req.url);
+    return reply(input === '等待取消' ? {status:'running'} : {status:'completed', output:input});
+  });
+  gateway.listen(0, '127.0.0.1');
+  await once(gateway,'listening');
+  t.after(() => new Promise(resolve => gateway.close(resolve)));
+  const config = {url:'http://127.0.0.1:'+gateway.address().port+'/v1',key:'fixture'};
+  const job = {stopped:false}, deadline = Date.now()+5000;
+  assert.equal(await runPluginTopicTurn(config,'只提供标题',job,deadline),'只提供标题');
+  assert.equal(await runPluginTopicTurn(config,'只提供新标题',job,deadline),'只提供新标题');
+  const request = once(gateway,'request');
+  const cancelled = runPluginTopicTurn(config,'等待取消',job,deadline);
+  await request;
+  job.stopped = true;
+  assert.equal(await cancelled,undefined);
+  assert.equal(runs.size,2);
+  assert.equal(new Set(sessions).size,3);
+  assert.ok(sessions.every(id => id.startsWith('mxstudio-blind-')));
 });

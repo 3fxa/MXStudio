@@ -10,7 +10,7 @@ if (!output || process.argv.length !== 3) throw Error('用法：node console/scr
 if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录。');
 
 const skillEntries = [
-  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md',
+  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md','references/example-course.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
 ];
 const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
@@ -55,7 +55,7 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),

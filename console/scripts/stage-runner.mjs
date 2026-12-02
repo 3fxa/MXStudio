@@ -7,6 +7,8 @@ import { courseTranscriptPath, workflow, stagesFor } from '../public/production-
 import { safeFile, digest } from './agent-store.mjs';
 import { browserDraftInstructions, stageDraftVideo } from './xiaohongshu.mjs';
 import { stopProcess } from './hermes-launch.mjs';
+import { reviewTopics, topicCount } from './topic-review.mjs';
+import { parseModelObject } from './model-response.mjs';
 
 export function stageBudget(stage, env = process.env) {
   const read = (key, fallback, min, max) => {
@@ -29,7 +31,7 @@ export const resultSchema = {
   },
 };
 
-function usesTopicSkill(task) {
+export function usesTopicSkill(task) {
   return task.workflow === workflow && task.stage === 2;
 }
 
@@ -49,7 +51,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const courseCandidate = confirmed.find(decision => decision.stage === 1)?.candidate;
   const transcript = courseCandidate?.artifacts?.find(file => file.path === courseTranscriptPath(courseCandidate.run_id));
   const transcriptInstructions = production && task.stage === 1
-    ? `先读取 ${path.join(repositoryRoot, '.agents', 'skills', 'course-to-topics', 'references', 'workbench-transcript.md')}。取得字幕或已有转写时，完整整理讲述正文，删除字幕序号、时间戳、来源说明和订正附录。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 简要记录课程来源、资料范围、缺口和制作要求。`
+    ? `整理实际课程逐字稿。保留完整课程正文与有意义的段落。已有字幕时删除字幕序号、时间戳、来源说明和订正附录。有课文直接使用课文，勿把制作要求或课程摘要当成正文。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 简要记录资料范围、缺口和制作要求。`
     : usesTopicSkill(task) && transcript
       ? `先通读已确认的课程逐字稿（只读）：${path.resolve(workspace, '..', 'candidates', courseCandidate.candidate_id, transcript.sha256)}。需要核对时间或措辞时参考原始字幕。`
       : '';
@@ -68,7 +70,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。粘贴的课程原文可直接使用。无法取得的链接明确说明。提出时长、声音和分镜规格供确认。',
-    '根据已确认课程按推荐顺序给出恰好五个不同的可选标题，列入 choices。choice_details 按相同顺序给出每题对应的口语化推荐理由。choice_tags 按相同顺序给出简短特点标签，具体写法遵循当前选题 Skill。choice_sources 写对应原片时间及课程名称，如“第二课 36:00–40:00”。只有粗分段时保留区间，不编造秒级时间。无时间依据时写“原片时间待定位”，文档来源可写章节或页码。界面展示这四组字段，content 只留一句简短说明。资料不足以支撑五项时返回 blocked，并将四组数组留空。',
+    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。先确定每道题面向小白还是泛技术开发者，允许混合，每题聚焦一个能在 3–5 分钟讲清的问题。summary 用一句简短标题说明这批选题面向谁。choice_details 写同序的口语化推荐理由，choice_tags 写同序的简短特点，choice_sources 写同序的课程和原片时间。只有粗分段时保留区间，无时间依据时写“原片时间待定位”，文档来源可写章节或页码。content 只留一句简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，并将四组数组留空。工作台会在生成后调用独立子 Agent 审查，不要自行调用审查，也不要把草案或候选标题写到进度。`,
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '先选视觉风格。提供三个不同主题的风格方向，choices 与三个 PNG/JPG 风格参考图按顺序一一对应。只做风格提案。可复用 '+repositoryRoot+'/console/public/motion/style-examples 中 A 工程蓝图、B 扁平插画、C 编辑拼贴三张主题样图，复制到工作目录，按图说明风格。等待网页选定风格。',
@@ -82,7 +84,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     .filter(item => item.target_stage == null || item.target_stage === task.stage).slice(-1);
   const revisingProduction = production && promptFeedback.length > 0;
   const keepTopicDraft = usesTopicSkill(task)
-    && /(?:保留|原题|微调|改第|换掉第|替换第|第\s*[1-5一二三四五]\s*[题条个])/.test(promptFeedback[0]?.message || '');
+    && /(?:保留|原题|微调|改第|换掉第|替换第|第\s*(?:10|[1-9一二三四五六七八九十])\s*[题条个])/.test(promptFeedback[0]?.message || '');
   const previousCandidates = usesTopicSkill(task)
     ? (keepTopicDraft ? stageCandidates.slice(-1) : [])
     : stageCandidates.slice(-2);
@@ -166,10 +168,10 @@ export function prepareStage(task, store, repositoryRoot) {
       + '只从这份课程选题；Skill 内演示标题和示例时间都不是课程证据。';
   }
   if (task.workflow === workflow && task.stage === 1) {
-    const transcript = path.join(workspace, courseTranscriptPath(runId));
-    fs.mkdirSync(path.dirname(transcript), {recursive:true});
-    prompt += '\n逐字稿目录已准备好。有课程正文时，用文件工具写入此确切路径：' + transcript
-      + '。在 artifacts 列出：' + courseTranscriptPath(runId);
+    const transcript = courseTranscriptPath(runId);
+    fs.mkdirSync(path.dirname(path.join(workspace, transcript)), {recursive:true});
+    prompt += '\n逐字稿目录已准备好。有课程正文时，用文件工具写入此工作目录相对路径：' + transcript
+      + '。在 artifacts 列出同一路径。';
   }
   if (task.workflow === workflow && task.stage === 5) {
     const directory = path.join(workspace, 'style-references', runId);
@@ -210,7 +212,7 @@ export function freezeFinalSubmission(output, {schema, workspace, runDir, requir
   let result;
   try {
     if (typeof output!=='string' || Buffer.byteLength(output)>180000) throw Error();
-    result=JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));
+    result=parseModelObject(output);
   } catch { throw Error(provider+' 已结束但未交付有效的阶段 JSON；草稿已保留。'); }
   if (!result || !schema.required.every(key=>Object.hasOwn(result,key)) ||
       !Object.keys(result).every(key=>Object.hasOwn(schema.properties,key)) ||
@@ -251,7 +253,13 @@ export class StageRunner {
     this.bilibiliSession = bilibiliSession;
     this.jobs = new Map();
   }
-  async complete(task,job,result,progress,artifactRoot) {
+  async complete(task, job, result, progress, artifactRoot, runTopicTurn) {
+    let reviewedTopicTitles;
+    if (usesTopicSkill(task) && result.kind === 'candidate') {
+      result = await reviewTopics(result, {runTurn:runTopicTurn, job, progress});
+      if (job.stopped) return;
+      if (result.kind === 'candidate') reviewedTopicTitles = result.choices;
+    }
     const id=task.task_id,runId=task.run_id,runDir=path.join(this.store.directory(id),'runs',runId);
     let serial=0;
     let media;
@@ -281,7 +289,7 @@ export class StageRunner {
     }
     if (!job.stopped) {
       if (result.kind === 'candidate') progress('正在校验并保存候选成果', 'save-candidate');
-      this.store.result(id,runId,result,media,{artifactRoot});
+      this.store.result(id,runId,result,media,{artifactRoot, reviewedTopicTitles});
     }
   }
   async stop(id) {

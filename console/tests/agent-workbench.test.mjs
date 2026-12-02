@@ -208,9 +208,11 @@ test('from course to a downloadable package, with independent style, frame and p
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
     if (stage===2) {
-      input.choices = Array.from({ length:5 }, (_, index) => `选题 ${index + 1}`);
+      input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
       input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
-      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /五个不同/);
+      input.choice_tags = input.choices.map(() => '测试');
+      input.choice_sources = input.choices.map(() => '测试课程');
+      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /10 个不同/);
       assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一句对应/);
     }
     if (stage===5) input.choices=['甲','乙','丙'];
@@ -267,7 +269,7 @@ test('from course to a downloadable package, with independent style, frame and p
       input.artifacts=['copy-xhs.md','copy-bili.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
     }
-    approved=store.result(id,run.run_id,input,media).candidate;
+    approved=store.result(id,run.run_id,input,media,{reviewedTopicTitles:input.choices}).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
     if (stage===7) {
       const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
@@ -650,16 +652,17 @@ test('topic tags and source times survive storage and reject mismatched metadata
   task = store.result(task.task_id, task.run_id, candidate());
   store.answer(task.task_id, { candidate_id: task.candidate.candidate_id, sha256: task.candidate.sha256 });
   task = store.start(task.task_id);
-  const choices = Array.from({ length: 5 }, (_, index) => `题目 ${index + 1}`);
+  const choices = Array.from({ length: 10 }, (_, index) => `题目 ${index + 1}`);
   const result = {
     ...candidate(), choices,
     choice_details: choices.map(() => '本题的推荐理由。'),
-    choice_tags: ['推荐首选 · 反直觉爆点', '悬念追问', '荒诞反差', '拆错觉', '避大坑'],
+    choice_tags: choices.map((_, index) => index === 0 ? '推荐首选 · 反直觉' : '机制'),
     choice_sources: choices.map(() => '第二课 36:00–40:00'),
   };
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_tags: ['缺少四条'] }), /对应的特点标签与来源时间/);
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_sources: choices.map(() => '第二课\n36:00') }), /单行/);
-  task = store.result(task.task_id, task.run_id, result);
+  assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
+  task = store.result(task.task_id, task.run_id, result, undefined, {reviewedTopicTitles:choices});
   const saved = new TaskStore(store.root).get(task.task_id).candidate;
   assert.deepEqual(saved.choice_tags, result.choice_tags);
   assert.deepEqual(saved.choice_sources, result.choice_sources);
