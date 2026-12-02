@@ -40,7 +40,7 @@ test('previous stages can be browsed without approving or losing the current sta
     { path:'course.zh.srt', sha256:'c'.repeat(64) },
   ];
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
-  const transcript = '## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
+  const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -48,31 +48,24 @@ test('previous stages can be browsed without approving or losing the current sta
     candidates, candidate:candidates[2], events:[],
   };
   const requests = [];
-  let eventStream, fork, refreshFailures = 0;
+  let eventStream, refreshFailures = 0;
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
     requests.push(request);
-    if (['feedback','approve','retry','fork'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
+    if (['feedback','approve'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         request.body = JSON.parse(body);
-        if (url.pathname.endsWith('/retry')) {
-          Object.assign(task,{stage:2,status:'running',candidate:null,decisions:task.decisions.slice(0,1)});
-        }
         res.setHeader('Content-Type','application/json');
-        if (url.pathname.endsWith('/fork') && fork?.task_id !== request.body.client_request_id) {
-          fork = { ...task, task_id:request.body.client_request_id, stage:2, run_id:'fork-run', status:'running',
-            candidate:null, candidates:[course], decisions:task.decisions.slice(0,1),
-            provenance:{kind:'fork',parent_task_id:taskId,fork_stage:2} };
-        }
-        res.end(JSON.stringify({task:url.pathname.endsWith('/fork') ? fork : task}));
+        res.end(JSON.stringify({task}));
       });
       return;
     }
     if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{available:true,version:'fixture'}]}));
-    if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:fork ? [task,fork] : [task]}));
+    if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
+    if (url.pathname === `/api/tasks/${taskId}/motion`) return res.end(JSON.stringify({url:'/motion/scene/index.html'}));
     if (url.pathname === `/api/tasks/${taskId}`) {
       if (refreshFailures > 0) {
         refreshFailures--;
@@ -81,10 +74,9 @@ test('previous stages can be browsed without approving or losing the current sta
       }
       return res.end(JSON.stringify({task}));
     }
-    if (fork && url.pathname === `/api/tasks/${fork.task_id}`) return res.end(JSON.stringify({task:fork}));
     if (url.pathname === transcriptRoute) return res.end(transcript);
     if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
-    if (url.pathname === `/api/tasks/${taskId}/events` || (fork && url.pathname === `/api/tasks/${fork.task_id}/events`)) {
+    if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       res.write(': connected\n\n');
       eventStream = res;
@@ -112,17 +104,12 @@ test('previous stages can be browsed without approving or losing the current sta
   const content = page.locator('#candidate-content');
   const approval = page.locator('#approve-button');
   const next = page.getByRole('button', {name:'下一步', exact:true});
-  const taskActions = page.getByText('任务操作', {exact:true});
-  const openTaskActions = async () => {
-    if (!(await page.locator('#review-more').evaluate(details => details.open))) await taskActions.click();
-  };
   await page.getByRole('heading', {name:'课程大纲'}).waitFor();
   assert.equal(await content.isVisible(),true);
   assert.equal(await content.locator('li').textContent(), '缓存命中的判断');
   assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
-  assert.equal(await page.locator('#course-context-body').isVisible(), false);
-  await page.getByText('课程来源与制作要求', {exact:true}).click();
-  assert.match(await page.locator('#course-context-body').textContent(), /课程原文/);
+  assert.equal(await page.getByText('课程来源与制作要求', {exact:true}).count(), 0);
+  assert.doesNotMatch(await content.textContent(), /课程原文|制作要求|资料缺口/);
   assert.equal(await page.locator('#artifacts button').count(), 0);
   const sourceInput = page.getByRole('link', {name:task.request, exact:true});
   assert.equal(await sourceInput.getAttribute('href'), task.request);
@@ -130,6 +117,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await reader.getByRole('heading', {name:'课程逐字稿'}).waitFor();
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
+  assert.doesNotMatch(await reader.textContent(), /课程原名|旧课程附件|内部字幕数据/);
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
   assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
   assert.ok((await reader.boundingBox()).x > (await content.boundingBox()).x);
@@ -168,8 +156,10 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(requests.some(request=>request.method === 'POST'),false);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   const feedback = page.locator('#feedback-form');
-  assert.equal(await feedback.getByRole('combobox').isVisible(), false);
-  assert.equal(await feedback.locator('details').getAttribute('open'), null);
+  assert.equal(await feedback.getByRole('combobox').count(), 0);
+  assert.equal(await feedback.locator('details').count(), 0);
+  assert.equal(await page.getByText('任务操作', {exact:true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:/重试此步骤|从此步骤分叉|^停止$/}).count(), 0);
   const feedbackInput = feedback.getByRole('textbox', {name:'修改意见'});
   const initialHeight = await feedbackInput.evaluate(input => input.clientHeight);
   assert.equal(await feedbackInput.evaluate(input => getComputedStyle(input).resize), 'none');
@@ -247,74 +237,14 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#feedback-form').isVisible(),true);
 
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  await openTaskActions();
-  const forkButton = page.getByRole('button',{name:'从此步骤分叉'});
-  const form = page.locator('#feedback-form');
-  const fields = ['#feedback','#shot','#time','#motion-revision'].map(selector => form.locator(selector));
-  const draft = ['只修改原任务的开头','s-original','12.5','original-preview'];
-  await form.locator('.feedback-options').evaluate(element => { element.open = true; });
-  for (const [i, field] of fields.entries()) await field.fill(draft[i]);
-  page.once('dialog', dialog => dialog.accept());
-  await Promise.all([
-    page.waitForResponse(response => response.url().endsWith('/fork')),
-    forkButton.click(),
-  ]);
-  await page.waitForFunction(id => document.querySelector('#task-list').value === id, fork.task_id);
-  assert.equal(new URL(page.url()).searchParams.get('task'), fork.task_id);
-  assert.equal((await page.locator('#task-list option:checked').textContent()).startsWith('分叉 · '),true);
-  const forkRequest = requests.find(request => request.path.endsWith('/fork')).body;
-  assert.equal(forkRequest.run_id,'current-run');
-  assert.equal(forkRequest.revision,3);
-  assert.equal(forkRequest.target_stage,2);
-  assert.equal(task.stage,3);
-  assert.equal(task.status,'waiting');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), ['','','','']);
-  await page.locator('#task-list').selectOption(taskId);
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
+  await feedbackInput.fill('稍后修改的选题意见');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  assert.equal(await feedbackInput.inputValue(), '');
+  await feedbackInput.fill('单独修改研究计划');
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), draft);
-  await form.locator('#target-stage').selectOption('1');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), ['','','','']);
-  await form.locator('#target-stage').selectOption('2');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), draft);
-
-  await page.route('**/fork', async route => {
-    await route.fetch();
-    await route.abort();
-  });
-  page.once('dialog', dialog => dialog.accept());
-  await forkButton.click();
-  await page.locator('#notice:not(:empty)').waitFor();
-  const unacknowledgedFork = fork.task_id;
-  assert.notEqual(unacknowledgedFork, forkRequest.client_request_id);
-  await page.unroute('**/fork');
-  await page.reload();
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
-  await page.getByRole('button',{name:'✓ 选题'}).click();
-  await openTaskActions();
-  page.once('dialog', dialog => dialog.accept());
-  await Promise.all([page.waitForResponse(response => response.url().endsWith('/fork')), forkButton.click()]);
-  await page.waitForFunction(id => document.querySelector('#task-list').value === id, unacknowledgedFork);
-  const forkIds = requests.filter(request => request.path.endsWith('/fork')).map(request => request.body.client_request_id);
-  assert.deepEqual(forkIds, [forkRequest.client_request_id, unacknowledgedFork, unacknowledgedFork]);
-  await page.locator('#task-list').selectOption(taskId);
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
-  await page.getByRole('button',{name:'✓ 选题'}).click();
-  await openTaskActions();
-  const retry = page.getByRole('button',{name:'重试此步骤'});
-  let confirmation;
-  page.once('dialog',async dialog => { confirmation = dialog.message(); await dialog.dismiss(); });
-  await retry.click();
-  assert.match(confirmation,/重试「选题」/);
-  assert.ok(!requests.some(request => request.path.endsWith('/retry')));
-  page.once('dialog',dialog => dialog.accept());
-  await Promise.all([
-    page.waitForResponse(response => response.url().endsWith('/retry')),
-    retry.click(),
-  ]);
-  await page.locator('#run-stage').getByText(/正在执行/).waitFor();
-  assert.deepEqual(requests.find(request => request.path.endsWith('/retry')).body,{run_id:'current-run',revision:3,target_stage:2});
-  assert.equal(await approval.isVisible(), false);
+  assert.equal(await feedbackInput.inputValue(), '稍后修改的选题意见');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  assert.equal(await feedbackInput.inputValue(), '单独修改研究计划');
 
   const choices = Array.from({ length: 20 }, (_, i) => `选题 ${i + 1}`);
   const knowledge = choices.map((_, i) => `说明知识点 ${i + 1} 的原理。再给一个课程中的例子。`);
@@ -333,13 +263,13 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await list.locator('.topic-num, .topic-badge, .topic-card-source').count(), 0);
   assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
   await list.getByRole('radio', { name: '选题 20', exact: true }).check();
-  await page.getByRole('textbox', {name:'确认备注'}).fill('优先讲清楚这个选题');
+  assert.equal(await page.getByRole('textbox', {name:'确认备注'}).count(), 0);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
     next.click(),
   ]);
   assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 20');
-  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.note, '优先讲清楚这个选题');
+
 
   const at = new Date().toISOString();
   const event = (event_id, type, message, run_id = 'live-run') => ({event_id,type,message,run_id,at});
@@ -354,18 +284,14 @@ test('previous stages can be browsed without approving or losing the current sta
     page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events')),
     page.reload(),
   ]);
-  await page.locator('#run-stage').getByText('正在执行 · 研究与计划').waitFor();
+  await page.locator('#run-operation').getByText('正在整理研究计划').waitFor();
   assert.equal(await page.locator('#course-topic-name').textContent(), '选题 20');
-  await page.locator('#run-operation').getByText('正在请求模型，等待响应').waitFor();
-  await page.waitForFunction(() => document.querySelector('#run-timing').textContent.includes('最近活动'));
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
-  assert.equal(await page.locator('#run-stage').textContent(),'正在执行 · 研究与计划');
+  assert.equal(await page.locator('#run-operation').textContent(), '正在整理研究计划');
   const nextEvent = event(4,'progress','正在读取资料 · 课程逐字稿');
   task.events.push(nextEvent);
   eventStream.write(`data: ${JSON.stringify(nextEvent)}\n\n`);
-  await page.locator('#run-operation').getByText(nextEvent.message).waitFor();
-  assert.match(await page.locator('#run-history').textContent(),/正在请求模型/);
-  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行/);
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行|正在请求模型|正在读取资料/);
   task.status = 'waiting';
   task.candidate = candidate(3,'新的研究计划');
   const completed = event(5,'candidate');
@@ -384,13 +310,25 @@ test('previous stages can be browsed without approving or losing the current sta
   eventStream.end();
   const response = await reconnected;
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
-  await page.getByText('正在执行 · 研究与计划').waitFor();
+  await page.getByText('正在整理研究计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
   Object.assign(task, { stage: 9, candidate: materials });
   await page.reload();
   await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
   assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
+
+  Object.assign(task, {stage:8, candidate:candidate(8,'整片已生成'), status:'waiting'});
+  await page.reload();
+  await page.getByRole('button', {name:'确认预览，生成材料包'}).waitFor();
+  assert.equal(await page.locator('#motion-frame').isVisible(), true);
+  assert.equal(await feedback.locator('details, select').count(), 0);
+  await feedbackInput.fill('把 12 秒时的字幕留久一点');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback')),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
+  ]);
+  assert.equal(requests.findLast(request => request.path.endsWith('/feedback')).body.target_stage, 7);
 
   Object.assign(task, {stage:1, candidate:null, decisions:[], status:'running'});
   task.events = [
@@ -400,11 +338,14 @@ test('previous stages can be browsed without approving or losing the current sta
     event(10,'progress','正在生成工具参数 · 764 字节 · 255 个数据块'),
   ];
   await page.reload();
-  await page.getByText('正在执行 · 课程输入').waitFor();
-  assert.equal(await page.locator('#run-operation').textContent(),'正在整理课程逐字稿和大纲');
-  assert.equal(await page.locator('#run-history').isVisible(), false);
-  await page.getByText('执行详情', {exact:true}).click();
-  await page.locator('#run-history').waitFor();
-  assert.match(await page.locator('#run-history').textContent(),/B 站 AI 字幕/);
-  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/764 字节/);
+  await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕，正在整理课程大纲和逐字稿').waitFor();
+  assert.equal(await page.getByText('执行详情', {exact:true}).count(), 0);
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/字节|数据块/);
+
+  Object.assign(task, {stage:2, status:'failed', candidate:null, decisions:[{stage:1,candidate_id:course.candidate_id}],
+    error:'三轮独立盲审后仍有标题未通过，请补充课程资料或重试。'});
+  await page.reload();
+  await page.getByText('选题暂未通过检查。可以在下方补充要求后重新生成。').waitFor();
+  await page.getByRole('button',{name:'✓ 课程输入'}).click();
+  assert.equal(await page.locator('#stage-error').isVisible(), false);
 });

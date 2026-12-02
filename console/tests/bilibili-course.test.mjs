@@ -266,7 +266,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
   assert.ok(await panel.evaluate(element => Boolean(element.closest('#run-progress'))));
   assert.equal(await page.locator('.output-options').isVisible(), false);
-  assert.equal(await page.locator('#run-operation').textContent(), '等待登录 B 站');
+  assert.equal(await panel.getByRole('heading', {name:'登录 B 站获取字幕'}).isVisible(), true);
   const courseLink = page.getByRole('link', {name:courseUrl, exact:true});
   const loginInput = await courseLink.boundingBox();
   assert.equal(await courseLink.getAttribute('href'), courseUrl);
