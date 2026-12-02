@@ -47,6 +47,18 @@ test('a response missing any review cannot clear the topic gate', async () => {
   }), /未逐题返回/);
 });
 
+test('an invalid review reply gets one format retry in an independent turn', async () => {
+  let turn = 0;
+  const result = await reviewTopics(draft, {job:{stopped:false}, progress(){}, runTurn(input) {
+    assert.deepEqual(JSON.parse(input.split('\n').at(-1)),draft.choices);
+    if (++turn === 1) return '{"reviews": "包含"未转义引号"的内容"}';
+    assert.match(input, /上一次的回复不是有效 JSON/);
+    return reviews(draft.choices,-1);
+  }});
+  assert.equal(turn,2);
+  assert.deepEqual(result.choices,draft.choices);
+});
+
 test('late reviewer response cannot publish a cancelled topic draft', async () => {
   const job = {stopped:false};
   const result = await reviewTopics(draft, {job, progress(){}, runTurn() {
