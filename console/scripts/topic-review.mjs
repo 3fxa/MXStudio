@@ -1,6 +1,7 @@
 import { parseModelObject } from './model-response.mjs';
 
 export const defaultTopicCount = 10;
+export const topicDetailInstruction = '每题说明约 30～50 字，优先用一句话直接讲清视频会解释的一个知识点，必要时用第二句补足原理。省略背景、推荐理由和「知识点：」「说明：」等开头标签。';
 const countText = '([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)';
 const topicNoun = '(?:(?:课程|短视频)[ \t]*)?(?:选题|题目)';
 const countVerb = '(?:给(?:我|出)?|提供|生成|推荐|需要|想要|我要|改(?:成|为)|调整(?:到|为)|增加到|减少到)';
@@ -139,7 +140,7 @@ export async function reviewTopics(draft, { count = defaultTopicCount, runTurn, 
     accepted_titles: titles.filter((_, index) => reviews[index].plain_language),
     edit: rejected.map(({index, feedback}) => ({index, feedback, title:titles[index - 1], detail:details[index - 1]})),
   };
-  const prompt = `你是负责本轮选题的主 Agent。根据这一次独立审阅的意见返修 edit 列出的题目，保留原序号。让标题写清具体对象和问题，并与 accepted_titles 区分。对应知识点用一小段话说明课程中会讲什么，不查资料、不使用工具、不补造事实。只返回 JSON 对象 {"revisions":[{"index":1,"title":"新标题","detail":"知识点段落"}]}，index 用 edit 中的真实序号。资料不足时返回 {"kind":"blocked","summary":"缺口","content":"具体原因"}。字符串中使用中文引号「」。
+  const prompt = `你是负责本轮选题的主 Agent。根据这一次独立审阅的意见返修 edit 列出的题目，保留原序号。让标题写清具体对象和问题，并与 accepted_titles 区分。${topicDetailInstruction}只依据原稿和盲审意见，不查资料、不使用工具、不补造事实。只返回 JSON 对象 {"revisions":[{"index":1,"title":"新标题","detail":"知识点段落"}]}，index 用 edit 中的真实序号。资料不足时返回 {"kind":"blocked","summary":"缺口","content":"具体原因"}。字符串中使用中文引号「」。
 ${JSON.stringify(context)}`;
   let revised = await runTopicJson(runTurn, prompt, job);
   if (job.stopped) return;

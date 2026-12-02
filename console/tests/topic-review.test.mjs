@@ -40,6 +40,8 @@ test('one blind review is followed by revisions to flagged titles and no further
       assert.deepEqual(data.edit.map(topic => topic.index),[2]);
       assert.deepEqual(data.accepted_titles, draft.choices.filter((_, i) => i !== 1));
       assert.match(input, /主 Agent/);
+      assert.match(input, /每题说明约 30～50 字/);
+      assert.match(input, /优先用一句话.*必要时用第二句.*省略.*「知识点：」「说明：」/);
       return JSON.stringify({revisions:[{index:2, title:'改写后的选题', detail:'修改后的知识点。'}]});
     }
     assert.equal(turn,1);

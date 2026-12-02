@@ -18,6 +18,8 @@ function verifyRouting(repositoryRoot) {
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
       assert.match(prompt, /恰好 10 个.*choice_details/);
+      assert.match(prompt, /choice_details 与标题逐一对应。每题说明约 30～50 字/);
+      assert.match(prompt, /优先用一句话.*必要时用第二句.*省略.*「知识点：」「说明：」/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));

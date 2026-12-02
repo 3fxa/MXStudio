@@ -258,6 +258,20 @@ function showCourseTranscript(isCourse, loadTranscript) {
   });
 }
 
+const topicSentences = new Intl.Segmenter('zh-CN', { granularity: 'sentence' });
+function topicPreview(text) {
+  const limit = 60;
+  if ([...text].length <= limit) return text;
+  const [first, second] = [...topicSentences.segment(text)].map(({ segment }) => segment);
+  const twoSentences = (first + (second ?? '')).trim();
+  if ([...twoSentences].length <= limit) return twoSentences;
+  const oneSentence = first.trim();
+  if ([...oneSentence].length <= limit) return oneSentence;
+  const start = [...oneSentence].slice(0, limit).join('');
+  const phraseEnd = start.search(/[，、；,;][^，、；,;]*$/u);
+  return (phraseEnd >= 30 ? start.slice(0, phraseEnd) : start).trimEnd() + '…';
+}
+
 function showCandidate(candidate, canApprove) {
   previewUrls.forEach(url => URL.revokeObjectURL(url));
   previewUrls = [];
@@ -290,10 +304,13 @@ function showCandidate(candidate, canApprove) {
     $('#approve-controls').hidden = true;
     return;
   }
-  $('#candidate-summary').hidden = false;
-  const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
+  const isTopic = candidate.stage === 2;
+  const summary = $('#candidate-summary');
+  summary.hidden = isTopic;
+  summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : candidate.summary;
+  const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  $('#candidate-summary').textContent = isCourse ? '课程大纲' : topicDetails ? '候选选题' : candidate.summary;
+  $('#candidate-reading').hidden = Boolean(topicDetails);
   if (topicDetails) {
     $('#candidate-content').replaceChildren();
     $('#candidate-content').hidden = true;
@@ -318,6 +335,8 @@ function showCandidate(candidate, canApprove) {
     input.disabled = !canApprove;
     input.checked = selectedChoice ? selectedChoice === choice : i === 0;
     if (topicDetails) {
+      const row = document.createElement('div');
+      row.className = 'topic-card';
       const title = document.createElement('strong');
       title.id = `topic-title-${i}`;
       title.className = 'topic-card-title';
@@ -325,12 +344,31 @@ function showCandidate(candidate, canApprove) {
       const detail = document.createElement('span');
       detail.id = `topic-detail-${i}`;
       detail.className = 'topic-card-detail';
-      detail.textContent = topicDetails[i];
+      const fullText = topicDetails[i].trim().replace(/^(?:知识点(?:说明)?|说明)\s*[：:]\s*/, '');
+      const preview = topicPreview(fullText);
+      detail.textContent = preview;
       input.setAttribute('aria-labelledby', title.id);
       input.setAttribute('aria-describedby', detail.id);
-      label.classList.add('topic-card');
-      label.append(title, input, detail);
-    } else label.append(input, document.createTextNode(choice));
+      label.append(input, title, detail);
+      row.append(label);
+      if (fullText !== preview) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'topic-card-expand';
+        button.setAttribute('aria-controls', detail.id);
+        const setExpanded = expanded => {
+          detail.textContent = expanded ? fullText : preview;
+          button.textContent = expanded ? '收起' : '全文';
+          button.setAttribute('aria-expanded', String(expanded));
+          button.setAttribute('aria-label', `${expanded ? '收起说明' : '查看说明全文'}：${choice}`);
+        };
+        setExpanded(false);
+        button.addEventListener('click', () => setExpanded(button.getAttribute('aria-expanded') === 'false'));
+        row.append(button);
+      }
+      return row;
+    }
+    label.append(input, document.createTextNode(choice));
     return label;
   }));
   const pictures = transcript ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path) || (demo && file.time !== undefined));

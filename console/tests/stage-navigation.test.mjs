@@ -129,7 +129,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.match(await currentStep.textContent(), /选题$/);
   assert.equal(await reader.isVisible(),false);
   assert.equal(await sourceInput.isVisible(), true);
-  assert.equal(await page.locator('#candidate-summary').isVisible(),true);
+  assert.equal(await page.locator('#candidate-summary').isVisible(),false);
   assert.equal(await content.locator('h3').textContent(),'选题结果');
   assert.equal(await content.locator('ul > li').count(),2);
   assert.equal(await content.locator('strong').textContent(),'课程出处');
@@ -248,21 +248,42 @@ test('previous stages can be browsed without approving or losing the current sta
 
   const choices = Array.from({ length: 20 }, (_, i) => `选题 ${i + 1}`);
   const knowledge = choices.map((_, i) => `说明知识点 ${i + 1} 的原理。再给一个课程中的例子。`);
+  const preview = '用缓存减少对服务器的重复请求。缓存过期后再检查原始内容是否改变。';
+  const longDetail = preview + '这里还有旧版本保存的补充内容，包括具体请求头和不同过期策略下的一些边界情况。';
   const tags = choices.map((_, index) => index === 0 ? '推荐首选 · 反直觉爆点' : '拆错觉');
   const sources = choices.map((_, index) => `第二课 ${30 + index}:00–${31 + index}:00`);
-  const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge, choice_tags: tags, choice_sources: sources };
+  const topics = { ...candidate(2, '简短的选题说明', choices),
+    choice_details:knowledge.with(0, '知识点：'+knowledge[0]).with(1, longDetail), choice_tags:tags, choice_sources:sources };
   Object.assign(task, { stage: 2, status: 'waiting', candidates: [candidates[0], topics], candidate: topics, decisions: task.decisions.slice(0, 1) });
+  await page.setViewportSize({width:1280,height:720});
   await page.reload();
   await currentStep.filter({ hasText: '选题' }).waitFor();
   const list = page.locator('#choices');
   await list.locator('.topic-card-detail').first().waitFor();
   assert.equal(await list.getByRole('radio').count(), 20);
-  assert.deepEqual(await list.locator('.topic-card-detail').allTextContents(), knowledge);
+  assert.equal(await page.locator('#candidate-summary').isVisible(), false);
+  assert.deepEqual(await list.locator('.topic-card-detail').allTextContents(), knowledge.with(1, preview));
   assert.equal(await content.isVisible(), false);
   assert.deepEqual(await list.locator('.topic-card-title').allTextContents(), choices);
   assert.equal(await list.locator('.topic-num, .topic-badge, .topic-card-source').count(), 0);
   assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
-  await list.getByRole('radio', { name: '选题 20', exact: true }).check();
+  const firstTitle = list.locator('.topic-card-title').first();
+  const firstDetail = list.locator('.topic-card-detail').first();
+  assert.ok((await firstTitle.boundingBox()).x < (await firstDetail.boundingBox()).x);
+  await page.setViewportSize({width:420,height:850});
+  assert.equal((await firstTitle.boundingBox()).x, (await firstDetail.boundingBox()).x);
+  assert.ok((await firstTitle.boundingBox()).y < (await firstDetail.boundingBox()).y);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const expand = list.getByRole('button', {name:'查看说明全文：选题 2'});
+  const secondDetail = list.locator('.topic-card-detail').nth(1);
+  await expand.press('Enter');
+  assert.equal(await secondDetail.textContent(), longDetail);
+  assert.equal(await list.getByRole('radio', {name:'选题 1', exact:true}).isChecked(), true);
+  await list.getByRole('button', {name:'收起说明：选题 2'}).click();
+  assert.equal(await secondDetail.textContent(), preview);
+  await page.setViewportSize({width:1280,height:720});
+  await list.locator('.topic-card-title').last().click();
+  assert.equal(await list.getByRole('radio', { name: '选题 20', exact: true }).isChecked(), true);
   assert.equal(await page.getByRole('textbox', {name:'确认备注'}).count(), 0);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
