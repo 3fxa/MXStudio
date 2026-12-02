@@ -139,7 +139,7 @@ test('selects the requested part, handles logged-out metadata and reads logged-i
     if (url.pathname === '/x/web-interface/view') {
       assert.equal(url.searchParams.get('bvid'), 'BV1BbKw6XEWq');
       assert.equal(cookie, undefined);
-      return Response.json({ code: 0, data: { aid: 123, pages: [{ page: 1, cid: 2, duration: 10 }, { page: 2, cid: 3, duration: 32 }] } });
+      return Response.json({ code: 0, data: { aid: 123, title: '测试课程名称', pages: [{ page: 1, cid: 2, duration: 10 }, { page: 2, cid: 3, duration: 32 }] } });
     }
     if (url.pathname === '/x/player/wbi/v2') {
       assert.equal(url.searchParams.get('cid'), '3');
@@ -157,10 +157,10 @@ test('selects the requested part, handles logged-out metadata and reads logged-i
   };
   const source = 'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2';
   const signal = AbortSignal.timeout(5000);
-  assert.deepEqual(await readBilibiliSubtitles(source, signal, { fetch }), { state: 'login_required' });
+  assert.deepEqual(await readBilibiliSubtitles(source, signal, { fetch }), { state: 'login_required', title: '测试课程名称' });
   assert.ok(!requests.includes('/fixture.json'));
   assert.deepEqual(await readBilibiliSubtitles(source, signal, { fetch, credential: { sessdata: credential } }), {
-    state: 'found', srt: '1\n00:00:00,001 --> 00:00:01,500\n测试字幕\n', ai: true, part: 2, cid: 3,
+    state: 'found', srt: '1\n00:00:00,001 --> 00:00:01,500\n测试字幕\n', ai: true, part: 2, cid: 3, title: '测试课程名称',
   });
 });
 
@@ -187,6 +187,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
     },
   });
   const launches = [];
+  let finishCourse;
   const repositoryRoot = path.resolve(import.meta.dirname, '../..');
   const api = createAgentApi({ root, repositoryRoot, bilibiliSession: session, runnerFactory: store => ({
     availability: () => ({ available: true, version: 'fixture' }),
@@ -195,7 +196,13 @@ test('workbench opens the QR only after a subtitle block and retries the same co
       if (task.request.startsWith('https://') && !session.credential() && !options?.skipLogin) {
         store.fail(task.task_id, task.run_id, '字幕需要登录', 'bilibili_login_required');
       } else {
-        store.result(task.task_id, task.run_id, { kind: 'candidate', summary: '课程已读取', content: '示例课程字幕' });
+        const complete = () => store.result(task.task_id, task.run_id, {
+          kind: 'candidate', summary: '课程已读取', content: '**课程名称**：测试课程名称\n\n## 课程大纲\n\n- 示例课程内容',
+        });
+        if (task.request.startsWith('https://')) {
+          store.progress(task.task_id, task.run_id, {client_event_id:'subtitle-ready', message:'已取得 B 站 AI 字幕，正在整理逐字稿和大纲'});
+          finishCourse = complete;
+        } else complete();
       }
     },
     stop: async () => {},
@@ -247,19 +254,37 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.ok(await request.inputValue() === previousRequest);
 
   await page.getByRole('button', { name: '开始创作' }).click();
-  await page.getByRole('heading', { name: '课程已读取' }).waitFor();
+  await page.getByRole('heading', { name: '课程大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.ok(launches[0].request === '整理课程原文。\n\ncourse.txt\n' + source);
   await page.getByRole('button', { name: '新任务' }).click();
-  await page.getByLabel('任务与课程资料').fill('https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2');
+  const courseUrl = 'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2';
+  await request.fill(courseUrl);
+  assert.equal(await page.locator('#run-progress').isVisible(), false);
+  assert.equal(await page.locator('#stage-workspace').isVisible(), false);
   await page.getByRole('button', { name: '开始创作' }).click();
   await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
-  const main = await page.locator('.live-main').boundingBox();
-  const side = await panel.boundingBox();
-  assert.ok(side.x >= main.x + main.width - 1);
+  assert.ok(await panel.evaluate(element => Boolean(element.closest('#run-progress'))));
+  assert.equal(await page.locator('.output-options').isVisible(), false);
+  assert.equal(await page.locator('#run-operation').textContent(), '等待登录 B 站');
+  const courseLink = page.getByRole('link', {name:courseUrl, exact:true});
+  const loginInput = await courseLink.boundingBox();
+  assert.equal(await courseLink.getAttribute('href'), courseUrl);
   await panel.getByText('已扫码，请在手机上确认。').waitFor();
-  await page.getByRole('heading', { name: '课程已读取' }).waitFor();
+  await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕', {exact:false}).waitFor();
+  assert.equal(await page.locator('#candidate-empty').isVisible(), false);
+  const runningInput = await courseLink.boundingBox();
+  assert.equal(runningInput.x, loginInput.x);
+  assert.equal(runningInput.width, loginInput.width);
+  finishCourse();
+  await page.getByRole('heading', { name: '课程大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
+  assert.equal(await page.locator('#run-progress').isVisible(), false);
+  assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');
+  const completedInput = await courseLink.boundingBox();
+  assert.equal(completedInput.x, loginInput.x);
+  assert.equal(completedInput.y, loginInput.y);
+  assert.equal(completedInput.width, loginInput.width);
   assert.equal(launches[1].task_id, launches[2].task_id);
   assert.notEqual(launches[1].run_id, launches[2].run_id);
   assert.equal(launches[1].request, launches[2].request);

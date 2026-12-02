@@ -27,7 +27,11 @@ test('previous stages can be browsed without approving or losing the current sta
     '',
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
-  const candidates = [candidate(1,'课程输入内容\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
+  const candidates = [
+    candidate(1,'**标题**：缓存入门\n**课程结构**：\n- 缓存命中的判断\n\n**资料缺口**：无\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),
+    candidate(2,topicMarkdown,['选题一','选题二']),
+    candidate(3,'当前研究计划'),
+  ];
   candidates[2].artifacts = [{ path:'research-plan.md', sha256:'d'.repeat(64) }];
   const course = candidates[0];
   course.run_id = '602926fe-528c-4ab0-859f-7d05b669ef31';
@@ -106,20 +110,26 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
-  assert.equal(await content.isVisible(),false);
-  assert.equal(await page.locator('#candidate-summary').isVisible(),false);
+  await page.getByRole('heading', {name:'课程大纲'}).waitFor();
+  assert.equal(await content.isVisible(),true);
+  assert.equal(await content.locator('li').textContent(), '缓存命中的判断');
+  assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
+  assert.equal(await page.locator('#course-context-body').isVisible(), false);
+  await page.getByText('课程来源与制作要求', {exact:true}).click();
+  assert.match(await page.locator('#course-context-body').textContent(), /课程原文/);
   assert.equal(await page.locator('#artifacts button').count(), 0);
-  const sourceInput = page.getByRole('textbox', {name:'课程输入', exact:true});
-  assert.equal(await sourceInput.inputValue(), task.request);
-  assert.equal(await sourceInput.evaluate(input => input.readOnly), true);
-  await sourceInput.click();
-  assert.equal(await sourceInput.evaluate(input => getComputedStyle(input).outlineStyle), 'none');
-  const reader = page.getByRole('region', { name:'课程整理结果' });
-  assert.equal(await reader.getByRole('heading', {name:'课程逐字稿'}).count(), 0);
+  const sourceInput = page.getByRole('link', {name:task.request, exact:true});
+  assert.equal(await sourceInput.getAttribute('href'), task.request);
+  const reader = page.getByRole('region', { name:'课程逐字稿' });
+  await reader.getByRole('heading', {name:'课程逐字稿'}).waitFor();
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
   assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
+  assert.ok((await reader.boundingBox()).x > (await content.boundingBox()).x);
+  await page.setViewportSize({width:420,height:850});
+  assert.ok((await reader.boundingBox()).y > (await content.boundingBox()).y);
+  await page.setViewportSize({width:1280,height:720});
   assert.equal(await page.locator('#candidate-expand').count(),0);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.match(await currentStep.textContent(), /选题$/);
@@ -173,7 +183,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
-  assert.equal(await sourceInput.inputValue(), 'https://example.com/courses/kv-cache');
+  assert.equal(await page.locator('#course-address').getAttribute('href'), 'https://example.com/courses/kv-cache');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   const steps = page.getByRole('navigation', { name:'创作流程' });
   const workspace = page.locator('#stage-workspace');
@@ -187,7 +197,9 @@ test('previous stages can be browsed without approving or losing the current sta
     const bounds = button.getBoundingClientRect();
     return bounds.width > 0 && bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
   })));
-  await page.getByRole('button', {name:'确认逐字稿，开始选题'}).click();
+  const next = page.getByRole('button', {name:'下一步', exact:true});
+  assert.ok((await next.boundingBox()).y > (await page.locator('#feedback').boundingBox()).y);
+  await next.click();
   assert.equal(await page.locator('#choices .topic-card').count(), 5);
   await page.getByRole('button', {name:'确认并继续'}).click();
   assert.equal(await feedback.isVisible(), true);
@@ -348,11 +360,27 @@ test('previous stages can be browsed without approving or losing the current sta
   eventStream.end();
   const response = await reconnected;
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
-  await page.locator('#run-progress').waitFor({state:'visible'});
+  await page.getByText('正在执行 · 研究与计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
   Object.assign(task, { stage: 9, candidate: materials });
   await page.reload();
   await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
   assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
+
+  Object.assign(task, {stage:1, candidate:null, decisions:[], status:'running'});
+  task.events = [
+    event(7,'started'),
+    event(8,'progress','已取得 B 站 AI 字幕，正在整理逐字稿和大纲'),
+    event(9,'progress','模型正在输出 · 145 个数据块'),
+    event(10,'progress','正在生成工具参数 · 764 字节 · 255 个数据块'),
+  ];
+  await page.reload();
+  await page.getByText('正在执行 · 课程输入').waitFor();
+  assert.equal(await page.locator('#run-operation').textContent(),'正在整理课程逐字稿和大纲');
+  assert.equal(await page.locator('#run-history').isVisible(), false);
+  await page.getByText('执行详情', {exact:true}).click();
+  await page.locator('#run-history').waitFor();
+  assert.match(await page.locator('#run-history').textContent(),/B 站 AI 字幕/);
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/764 字节/);
 });

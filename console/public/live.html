@@ -21,26 +21,42 @@
     </aside>
     <section class="live-main">
       <div id="notice" role="status" aria-live="polite"></div>
-      <form id="create-form" class="live-card">
-        <h1>新建创作任务</h1>
-        <label for="request">任务与课程资料</label>
-        <div class="course-editor">
-          <textarea id="request" rows="4" required placeholder="输入制作任务、课程链接或粘贴原文…"></textarea>
-          <label class="course-import" for="course-file">导入课程原文或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+      <section id="task-panel" class="course-workbench">
+        <form id="create-form" class="live-card">
+          <h1>课程输入</h1>
+          <label for="request">任务与课程资料</label>
+          <div class="course-editor">
+            <textarea id="request" rows="4" required placeholder="输入课程链接、粘贴原文或填写制作要求…"></textarea>
+            <label class="course-import" for="course-file">导入课程原文或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+          </div>
+          <div class="output-options">
+            <fieldset><legend>发布平台</legend><label><input type="checkbox" name="platforms" value="xhs" checked>小红书</label><label><input type="checkbox" name="platforms" value="bili">B 站</label><label><input type="checkbox" name="platforms" value="douyin">抖音</label><label><input type="checkbox" name="platforms" value="channels">视频号</label></fieldset>
+            <fieldset><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait_3_4" checked>竖屏 3:4</label><label><input type="checkbox" name="formats" value="portrait">竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
+          </div>
+          <div class="live-actions"><span id="provider" class="muted" role="status" hidden></span><button id="start-course" class="button primary" type="submit">开始创作</button></div>
+        </form>
+        <div id="course-source" hidden>
+          <a id="course-address" target="_blank" rel="noopener noreferrer" hidden></a>
+          <details id="course-text" hidden><summary>已提交课程资料</summary><pre id="course-text-body"></pre></details>
+          <strong id="course-name" hidden></strong>
         </div>
-        <div class="output-options">
-          <fieldset><legend>发布平台</legend><label><input type="checkbox" name="platforms" value="xhs" checked>小红书</label><label><input type="checkbox" name="platforms" value="bili">B 站</label><label><input type="checkbox" name="platforms" value="douyin">抖音</label><label><input type="checkbox" name="platforms" value="channels">视频号</label></fieldset>
-          <fieldset><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait_3_4" checked>竖屏 3:4</label><label><input type="checkbox" name="formats" value="portrait">竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
-        </div>
-        <div class="live-actions"><span id="provider" class="muted" role="status" hidden></span><button class="button primary" type="submit">开始创作</button></div>
-      </form>
-      <section id="task-panel" hidden>
-        <section id="run-progress" class="live-card run-progress" aria-labelledby="run-stage" hidden>
+        <section id="run-progress" class="live-card run-progress course-progress" aria-labelledby="run-stage" hidden>
           <h2 id="run-stage"></h2>
           <p id="run-topic" class="muted" hidden></p>
           <p id="run-operation" role="status"></p>
-          <p id="run-timing" class="muted"></p>
-          <ol id="run-history" aria-label="最近活动"></ol>
+          <details id="run-details">
+            <summary>执行详情</summary>
+            <p id="run-timing" class="muted"></p>
+            <ol id="run-history" aria-label="最近活动"></ol>
+          </details>
+          <aside id="bilibili-login" class="live-card" aria-labelledby="bilibili-title" hidden>
+            <h2 id="bilibili-title">登录 B 站获取字幕</h2>
+            <p class="muted">用哔哩哔哩 App 扫码并确认。登录后，工作台会自动重试这条链接。</p>
+            <img id="bilibili-qr" alt="B 站登录二维码" width="224" height="224" hidden>
+            <p id="bilibili-state" role="status"></p>
+            <button id="bilibili-refresh" class="button" type="button" hidden>刷新二维码</button>
+            <button id="bilibili-skip" class="textbtn" type="button">使用已有课程资料</button>
+          </aside>
         </section>
         <div id="stage-workspace">
         <div id="video-workspace" hidden><nav id="video-steps" aria-label="视频制作进度"></nav>
@@ -48,17 +64,22 @@
         <div id="video-side"></div>
         </div>
         <div id="candidate-home">
-          <div id="course-source" class="live-card" hidden>
-            <label for="course-request">课程输入</label>
-            <textarea id="course-request" rows="2" readonly spellcheck="false"></textarea>
-          </div>
           <div id="candidate-empty" class="stage-empty" hidden role="status"></div>
           <section id="candidate-panel" class="live-card" hidden>
-            <h2 id="candidate-summary"></h2>
-            <div id="candidate-content" class="candidate-markdown"></div>
-            <section id="course-transcript" aria-label="课程整理结果" hidden>
-              <div id="course-transcript-body"></div>
-            </section>
+            <div id="candidate-reading">
+              <section aria-labelledby="candidate-summary">
+                <h2 id="candidate-summary"></h2>
+                <div id="candidate-content" class="candidate-markdown"></div>
+                <details id="course-context" hidden>
+                  <summary>课程来源与制作要求</summary>
+                  <div id="course-context-body" class="candidate-markdown"></div>
+                </details>
+              </section>
+              <section id="course-transcript" aria-labelledby="course-transcript-title" hidden>
+                <h2 id="course-transcript-title">课程逐字稿</h2>
+                <div id="course-transcript-body"></div>
+              </section>
+            </div>
             <div id="draft-preview" hidden><h3>即将保存的小红书草稿</h3><pre id="draft-preview-text"></pre></div>
             <div id="demo-feedback-history" hidden></div>
             <div id="keyframes" class="keyframe-grid"></div><div id="artifacts"></div>
@@ -71,6 +92,7 @@
               <label for="target-stage">返修到</label><select id="target-stage" aria-label="返修到哪一步"></select>
               <div class="live-feedback-meta"><input id="shot" maxlength="128" placeholder="镜头 ID（选填）" aria-label="镜头 ID"><input id="time" type="number" min="0" step="0.01" placeholder="时间点 / 秒" aria-label="时间点秒"><input id="motion-revision" maxlength="128" placeholder="视频版本（选填）" aria-label="视频版本"></div>
             </details>
+            <label id="course-feedback-title" for="feedback" hidden>提出修改意见</label>
             <div class="feedback-composer">
               <textarea id="feedback" rows="3" maxlength="10000" required aria-label="修改意见" placeholder="说说哪里需要调整…"></textarea>
               <button class="button primary" type="submit" aria-label="发送" title="发送"><span aria-hidden="true">↑</span></button>
@@ -78,19 +100,12 @@
           </form>
         </div>
         </div>
-        <div class="task-actions"><button id="retry" class="button" hidden>重试此步骤</button><button id="fork" class="button" hidden>从此步骤分叉</button><button id="cancel" class="button">停止</button></div>
+        <div class="task-actions" hidden><button id="retry" class="button" hidden>重试此步骤</button><button id="fork" class="button" hidden>从此步骤分叉</button><button id="cancel" class="button">停止</button></div>
+        <div id="course-footer" hidden><details id="course-more"><summary>任务操作</summary></details></div>
         <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
 
       </section>
     </section>
-    <aside id="bilibili-login" class="live-card" aria-labelledby="bilibili-title" hidden>
-      <h2 id="bilibili-title">登录 B 站获取字幕</h2>
-      <p class="muted">用哔哩哔哩 App 扫码并确认。登录后，工作台会自动重试这条链接。</p>
-      <img id="bilibili-qr" alt="B 站登录二维码" width="224" height="224" hidden>
-      <p id="bilibili-state" role="status"></p>
-      <button id="bilibili-refresh" class="button" type="button" hidden>刷新二维码</button>
-      <button id="bilibili-skip" class="textbtn" type="button">使用已有课程资料</button>
-    </aside>
   </main>
   <script type="module" src="live.js"></script>
 </body>

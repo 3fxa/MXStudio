@@ -95,7 +95,7 @@ Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台�
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 简要记录来源与资料范围。界面的课程输入结果只显示该逐字稿附件快照。第 2 步优先使用已确认的逐字稿，候选包含十个不同的 `choices` 标题，及同序的 `choice_details` 单句推荐理由、`choice_tags` 特点标签与 `choice_sources` 来源时间。每轮使用新会话，仅把标题交给审阅者。未通过的题先返修，再盲审整批。工作台只保存通过盲审的完整候选；历史候选仍可查看。资料不足时可以返回 `blocked`。
+正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，课程输入阶段的 Hermes 只使用文件工具整理资料。第 2 步优先使用已确认的逐字稿，候选包含十个不同的 `choices` 标题，及同序的 `choice_details` 单句推荐理由、`choice_tags` 特点标签与 `choice_sources` 来源时间。每轮使用新会话，仅把标题交给审阅者。未通过的题先返修，再盲审整批。工作台只保存通过盲审的完整候选；历史候选仍可查看。资料不足时可以返回 `blocked`。
 
 第 4 步用 `narration.md` 快照生成审阅正文，配音和材料包都读取同一份已确认快照。插件执行口播时接收已确认逐字稿的正文。第 6 步支持 SVG 与 PNG/JPG 混合提交，转换后统一校验至少两张不同的本片关键帧，`storyboard.md` 可随候选提交。有分镜时第 7 步使用其确认快照，缺少分镜时根据已确认的口播和关键帧安排镜头。
 

@@ -35,7 +35,7 @@ function exampleCandidate(stage, summary, content = '', fields = {}) {
 }
 
 export const demoCandidates = [
-  exampleCandidate(1, '课程资料', '', {
+  exampleCandidate(1, '课程资料', '**课程名称**：大模型推理入门 · KV Cache\n\n## 课程大纲\n\n- 生成一个 token 时如何使用上下文\n- 如何保存并复用 Key 和 Value\n- 缓存怎样影响计算量和显存占用', {
     run_id: 'example',
     artifacts: [{ path:'course/example/course-transcript.md', text:demoTranscript }],
   }),

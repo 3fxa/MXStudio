@@ -62,6 +62,8 @@ export class HermesRunner extends StageRunner {
   launch(task, { skipLogin = false } = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, untimedSource, topicExamples} = prepared;
+    const courseIntake = task.workflow === workflow && task.stage === 1;
+    const settings = courseIntake ? executionSettings({permissions:'workspace'}) : this.settings;
     let {prompt} = prepared;
     if (this.pluginRuns) {
       const job={runId,stopped:false,child:null,courseAbort:new AbortController()};
@@ -70,7 +72,7 @@ export class HermesRunner extends StageRunner {
       const progress=(message,clientId)=>{ if (!job.stopped) this.store.progress(id,runId,{message,client_event_id:clientId}); };
       job.done=(async()=>{
         const requiredArtifacts=task.stage===9 ? task.platforms.map(p=>'copy-'+p+'.md') : task.stage===4 ? ['narration.md'] : [];
-        if (task.stage===1 && task.workflow===workflow) {
+        if (courseIntake) {
           progress('正在获取课程字幕','course-input');
           const previous=task.candidates.findLast(c=>c.stage===1)?.run_id;
           const input=await readCourse(task.request,runDir,job.courseAbort.signal,{session:this.bilibiliSession,skipLogin,
@@ -80,12 +82,15 @@ export class HermesRunner extends StageRunner {
             this.store.fail(id,runId,'未取得字幕，请登录 B 站后重试。','bilibili_login_required'); return;
           }
           prompt+='\n'+input.context;
-          if (input.hasSubtitles) requiredArtifacts.push(courseTranscriptPath(runId));
+          if (input.hasSubtitles) {
+            requiredArtifacts.push(courseTranscriptPath(runId));
+            progress(`已取得 ${input.subtitleLabel || '课程字幕'}，正在整理逐字稿和大纲`, 'course-transcript');
+          }
         }
         prompt=preparePluginReferences(this.store,task,this.repositoryRoot,prompt);
         prompt+='\n必须提交的附件：'+JSON.stringify(requiredArtifacts);
         await runPluginStage({config:this.pluginRuns,store:this.store,task,job,prompt,schema,
-          permissions:task.stage>=8?'workspace':this.settings.permissions,requiredArtifacts,
+          permissions:task.stage>=8?'workspace':settings.permissions,requiredArtifacts,
           deadline, complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot,
             text => runPluginTopicTurn(this.pluginRuns, text, job, deadline))});
       })().catch(error=>{
@@ -93,13 +98,13 @@ export class HermesRunner extends StageRunner {
       }).finally(()=>{ if (this.jobs.get(id)===job) this.jobs.delete(id); });
       return job;
     }
-    fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({ schema_version: 1, provider:'hermes', ...this.settings }));
+    fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({ schema_version: 1, provider:'hermes', ...settings }));
     fs.writeFileSync(path.join(workspace, 'agent-progress.jsonl'), '');
     const token = randomBytes(32).toString('hex');
     const { command, args: prefix } = this.invocation;
     const args = prefix;
     const child = this.spawnProcess(command, args, {
-      cwd: workspace, env: { ...workerEnv(workspace, this.settings.permissions), XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '' },
+      cwd: workspace, env: { ...workerEnv(workspace, settings.permissions), XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '' },
       detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     let resolveDone;
@@ -172,7 +177,7 @@ export class HermesRunner extends StageRunner {
                 ? typeof result[key] === 'string' : Array.isArray(result[key]) && result[key].every(v => typeof v === 'string')) ||
               !['candidate','blocked'].includes(result.kind)) throw Error('Hermes 阶段结果不符合字段约定');
           fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({schema_version:1, provider:'hermes',
-            ...this.settings, session_id:response.session_id, model:response.model}));
+            ...settings, session_id:response.session_id, model:response.model}));
           if (Array.isArray(result.artifacts)) {
             result.artifacts = result.artifacts.map(normalizeArtifactPath);
           }
@@ -207,21 +212,24 @@ export class HermesRunner extends StageRunner {
     if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';
     const submit = text => child.stdin.end(JSON.stringify({prompt:text, untimed_source:untimedSource, topic_examples:topicExamples,
       required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget}));
-    if (task.stage === 1 && task.workflow === workflow) {
+    if (courseIntake) {
       progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
       const previousRunId = task.candidates.findLast(candidate => candidate.stage === 1)?.run_id;
       const previousRunDirectory = /^[a-f0-9-]{36}$/.test(previousRunId)
         ? path.join(this.store.directory(id), 'runs', previousRunId)
         : undefined;
       readCourse(task.request, runDir, courseAbort.signal, { session: this.bilibiliSession, skipLogin, previousRunDirectory })
-        .then(({ context, hasSubtitles, loginRequired }) => {
+        .then(({ context, hasSubtitles, subtitleLabel, loginRequired }) => {
           if (job.stopped || finished) return;
           if (loginRequired) {
             this.store.fail(id, runId, '未取得这个视频的字幕。可扫码登录 B 站后重试，或继续使用已有的课程资料。', 'bilibili_login_required');
             void this.stop(id);
             return;
           }
-          if (hasSubtitles) progress('已取得课程字幕，正在整理逐字稿。', 'course-transcript');
+          if (hasSubtitles) {
+            requiredArtifacts.push(courseTranscriptPath(runId));
+            progress(`已取得 ${subtitleLabel || '课程字幕'}，正在整理逐字稿和大纲`, 'course-transcript');
+          }
           submit(prompt+'\n'+context);
         })
         .catch(() => { if (!job.stopped && !finished) submit(prompt+'\n未取得字幕。请核对用户提供的课程原文。'); });

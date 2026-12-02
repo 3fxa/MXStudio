@@ -211,7 +211,10 @@ export class AcpRunner extends StageRunner {
         }
         prompt += '\n'+input.context;
         if (fs.existsSync(path.join(runDir,'course'))) allowSubtitles(runId);
-        if (input.hasSubtitles) requiredArtifacts.push(courseTranscriptPath(runId));
+        if (input.hasSubtitles) {
+          requiredArtifacts.push(courseTranscriptPath(runId));
+          progress(`已取得 ${input.subtitleLabel || '课程字幕'}，正在整理逐字稿和大纲`);
+        }
       }
       const outputPath = scopedPath(workspace, path.join(workspace, '.mxstudio-results', runId+'.json'), true);
       prompt += '\n本轮通过标准 ACP 执行。使用当前 Agent 可用的文件工具和项目 Skill；不依赖 Hermes 专用工具。'

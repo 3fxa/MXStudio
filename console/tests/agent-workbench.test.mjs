@@ -548,9 +548,10 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
 test('Hermes process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
   const root = temporary(t), store = new TaskStore(root);
   // Run JavaScript fixtures through Node on every OS; Windows does not execute shebangs.
-  let launchedArgs;
+  let launchedArgs, launchedPermissions;
   const spawnFixture = (executable, args, options) => {
     launchedArgs = args;
+    launchedPermissions = options.env.MXSTUDIO_HERMES_PERMISSIONS;
     return spawn(executable, args, options);
   };
   const fixture = path.join(root,'fake-codex.mjs');
@@ -572,13 +573,19 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
   await runner.launch(task).done;
   assert.deepEqual(launchedArgs, [fixture]);
   const execution = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', task.run_id, 'execution.json'), 'utf8'));
-  assert.equal(execution.permissions, 'full-access');
+  assert.equal(execution.permissions, 'workspace');
+  assert.equal(launchedPermissions, 'workspace');
   assert.equal(store.get(task.task_id).status,'waiting');
   assert.ok(store.get(task.task_id).events.some(e => e.message === 'Hermes 正在使用制作工具'));
   const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
   assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
   assert.ok(messages.includes('模型持续返回输出'));
   assert.equal(messages.at(-1),'正在校验并保存候选成果');
+  const research = store.create({request:'research fixture'});
+  research.stage = 3;
+  store.write(research);
+  await runner.launch(store.start(research.task_id)).done;
+  assert.equal(launchedPermissions, 'full-access');
   const invalidFile = path.join(root, 'invalid-result.mjs');
   fs.writeFileSync(invalidFile, "process.stdin.resume(); process.stdin.on('end',()=>console.log(JSON.stringify({type:'result',text:'{}'})));");
   const invalid = new HermesRunner({store, repositoryRoot, executable:invalidFile});

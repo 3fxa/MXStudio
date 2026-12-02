@@ -31,7 +31,7 @@ const demoChoices = new Map();
 const demoTask = {
   task_id: 'demo', workflow, stage: 1, status: 'waiting',
   request: 'https://example.com/courses/kv-cache',
-  formats: ['portrait', 'landscape', 'square'],
+  formats: ['portrait', 'landscape', 'square'], platforms:['xhs'],
   candidates: demoCandidates, candidate: demoCandidates[0], decisions: [], events: [],
 };
 function renderMarkdown(target, markdown) {
@@ -68,7 +68,11 @@ async function action(fn) {
   const buttons = [...document.querySelectorAll('button')].map(button => ({ button, disabled:button.disabled }));
   buttons.forEach(({ button }) => { button.disabled = true; });
   try { notice(); await fn(); } catch (error) { notice(error.message); }
-  finally { pending = false; buttons.forEach(({ button, disabled }) => { button.disabled = disabled; }); }
+  finally {
+    pending = false;
+    buttons.forEach(({ button, disabled }) => { button.disabled = disabled; });
+    $('#start-course').disabled = Boolean(task);
+  }
 }
 function videoStages() {
   return task && task.workflow !== workflow ? [5, 6, 7] : [5, 6, 7, 8];
@@ -96,13 +100,13 @@ function steps() {
   const names = stagesFor(task);
   const video = videoStages();
   const groups = [[1], [2], [3], [4], video, ...names.slice(video.at(-1)).map((_, index) => [video.at(-1) + index + 1])];
-  const active = viewedStage ?? task?.stage;
+  const active = viewedStage ?? task?.stage ?? 1;
   $('#steps').replaceChildren(...groups.map((group, index) => {
     const button = document.createElement('button'); button.type = 'button';
     const done = !!task && group.every(stage => task.decisions.some(decision => decision.stage === stage));
     const target = group.includes(active) ? active : demo ? group[0] : group.find(stage => stage === task?.stage) ?? group.findLast(canViewStage);
     button.className = `live-step ${done ? 'done' : ''} ${group.includes(active) ? 'active' : ''}`;
-    button.disabled = target == null;
+    button.disabled = !task || target == null;
     if (group.includes(active)) button.setAttribute('aria-current', 'step');
     const number = document.createElement('span'); number.textContent = done ? '✓' : String(index + 1).padStart(2,'0');
     button.append(number, document.createTextNode(group.length > 1 ? '视频制作' : names[group[0] - 1]));
@@ -213,21 +217,38 @@ function enterDemo() {
   render();
 }
 
-function showCourseTranscript(loadTranscript) {
+function courseReading(markdown) {
+  const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:课程名称|课程标题|课程名|视频标题|标题)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
+  const title = titleLine?.[1].trim().replace(/^\*\*(.+)\*\*$/, '$1') || '';
+  const body = (titleLine ? markdown.replace(titleLine[0], '') : markdown).trim();
+  const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?课程(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
+  if (!outline) return {title, outline:body, context:''};
+  const afterHeading = body.slice(outline.index + outline[0].length).trimStart();
+  const nextSection = afterHeading.search(/^(?:#{1,6}[ \t]+|\*\*)(?:课程来源|资料缺口|待确认规格|制作要求|来源|备注)/m);
+  const notes = nextSection < 0 ? '' : afterHeading.slice(nextSection);
+  return {
+    title,
+    outline:(nextSection < 0 ? afterHeading : afterHeading.slice(0, nextSection)).trim(),
+    context:[body.slice(0, outline.index).trim(), notes.trim()].filter(Boolean).join('\n\n'),
+  };
+}
+
+function showCourseTranscript(isCourse, loadTranscript) {
   const section = $('#course-transcript');
   const body = $('#course-transcript-body');
-  section.hidden = !loadTranscript;
+  section.hidden = !isCourse;
   body.replaceChildren();
-  if (!loadTranscript) return;
+  if (!isCourse) return;
 
   const article = document.createElement('article');
   article.className = 'candidate-markdown transcript-text';
   article.tabIndex = 0;
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  status.textContent = '正在载入逐字稿…';
+  status.textContent = loadTranscript ? '正在载入逐字稿…' : '暂无逐字稿';
   article.append(status);
   body.append(article);
+  if (!loadTranscript) return;
   loadTranscript().then(async response => {
     const markdown = await response.text();
     if (article.isConnected) renderMarkdown(article, markdown);
@@ -244,7 +265,16 @@ function showCandidate(candidate, canApprove) {
   displayedCandidate = candidate?.candidate_id || null;
   displayedCanApprove = canApprove;
   $('#candidate-panel').hidden = !candidate;
-  const transcript = candidate?.stage === 1
+  const isCourse = candidate?.stage === 1;
+  const reading = isCourse ? courseReading(candidate.content) : null;
+  const name = $('#course-name');
+  name.textContent = reading?.title || '';
+  name.hidden = !reading?.title;
+  const context = $('#course-context');
+  context.hidden = !reading?.context;
+  context.open = false;
+  if (reading?.context) renderMarkdown($('#course-context-body'), reading.context);
+  const transcript = isCourse
     ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id))
     : null;
   const artifactRoute = file => `/api/tasks/${task.task_id}/artifacts/${candidate.candidate_id}/${file.sha256}`;
@@ -260,17 +290,20 @@ function showCandidate(candidate, canApprove) {
     if (!response.ok) throw Error('示例文件暂时无法读取。');
     return response;
   };
-  showCourseTranscript(transcript ? () => loadArtifact(transcript) : null);
-  if (!candidate) return;
-  $('#candidate-summary').hidden = Boolean(transcript);
-  $('#candidate-summary').textContent = candidate.summary;
+  showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null);
+  if (!candidate) {
+    $('#approve-form').hidden = true;
+    return;
+  }
+  $('#candidate-summary').hidden = false;
+  $('#candidate-summary').textContent = isCourse ? '课程大纲' : candidate.summary;
   const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  if (transcript || topicDetails) {
+  if (topicDetails) {
     $('#candidate-content').replaceChildren();
     $('#candidate-content').hidden = true;
   } else {
-    renderMarkdown($('#candidate-content'), candidate.content);
+    renderMarkdown($('#candidate-content'), reading ? reading.outline || '暂无课程大纲' : candidate.content);
   }
   $('#draft-preview').hidden = !candidate.xhs_draft;
   if (candidate.xhs_draft) {
@@ -279,9 +312,9 @@ function showCandidate(candidate, canApprove) {
   }
   const selectedChoice = demo ? demoChoices.get(candidate.stage) : task.decisions.find(d => d.candidate_id === candidate.candidate_id)?.choice;
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
-  $('#decision-note').hidden = !canApprove;
+  $('#decision-note').hidden = !canApprove || isCourse;
   $('#approve-form .live-actions').hidden = !canApprove;
-  $('#approve-form button').textContent = transcript ? '确认逐字稿，开始选题' : task.workflow === workflow && candidate.stage >= 5 ? ({
+  $('#approve-form button').textContent = isCourse ? '下一步' : task.workflow === workflow && candidate.stage >= 5 ? ({
     5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.xhs_draft ? '确认并让 Agent 保存草稿' : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
   $('#decision-note').value = '';
@@ -372,7 +405,7 @@ function showCandidate(candidate, canApprove) {
 const activityClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 
 function updateRunClock() {
-  if ($('#run-progress').hidden || !task) return;
+  if ($('#run-progress').hidden || task?.status !== 'running') return;
   const started = task.events.find(event => event.run_id === task.run_id && ['started','example_started'].includes(event.type));
   const latest = task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress') || started;
   if (!started || !latest) return;
@@ -383,22 +416,42 @@ function updateRunClock() {
 }
 setInterval(updateRunClock,1000);
 
-function renderRunProgress() {
+function renderRunProgress(courseView, courseReady = false) {
   const panel = $('#run-progress');
-  panel.hidden = demo || task.status !== 'running';
+  const running = !demo && task?.status === 'running';
+  panel.hidden = !running && !(courseView && task && !demo && !courseReady);
   if (panel.hidden) return;
-  const events = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress').slice(-5);
-  $('#run-stage').textContent = `正在执行 · ${stagesFor(task)[task.stage - 1]}`;
-  const topic = task.decisions.find(decision => decision.stage === 2)?.choice;
+  const details = $('#run-details');
+  if (panel.classList.contains('course-progress') !== courseView) details.open = !courseView;
+  panel.classList.toggle('course-progress', courseView);
+  const courseRun = !demo && task?.stage === 1;
+  const events = [];
+  for (const event of (running || courseRun ? task.events : [])) {
+    if (event.run_id !== task.run_id || event.type !== 'progress') continue;
+    const message = task.stage === 1 && /^(?:正在接收模型输出|模型正在输出|正在生成工具(?:调用)?参数)/.test(event.message)
+      ? '正在整理课程逐字稿和大纲' : event.message;
+    if (events.at(-1)?.message === message) events.pop();
+    events.push({...event, message});
+  }
+  const recent = events.slice(-5);
+  $('#run-stage').classList.toggle('sr-only', courseView && (!running || task.stage === 1));
+  $('#run-stage').textContent = running ? `正在执行 · ${stagesFor(task)[task.stage - 1]}` : '执行进度';
+  const topic = running ? task.decisions.find(decision => decision.stage === 2)?.choice : '';
   $('#run-topic').hidden = !topic;
   $('#run-topic').textContent = topic ? `选题 · ${topic}` : '';
-  const operation = events.at(-1)?.message || '正在初始化本轮执行';
+  const operation = running ? recent.at(-1)?.message || '正在初始化本轮执行'
+    : courseRun && task.status === 'waiting' ? '课程资料已整理，等待确认'
+      : courseRun && task.error_code === 'bilibili_login_required' ? '等待登录 B 站'
+        : courseRun ? statuses[task.status] : '课程输入已整理';
   if ($('#run-operation').textContent !== operation) $('#run-operation').textContent = operation;
+  $('#run-timing').hidden = !running;
   $('#run-timing').textContent = '';
   updateRunClock();
   const history = $('#run-history');
-  history.hidden = events.length <= 1;
-  history.replaceChildren(...events.slice(0,-1).reverse().map(event => {
+  const entries = running ? recent.slice(0,-1) : recent.slice(-2);
+  details.hidden = !running && !entries.length;
+  history.hidden = !entries.length;
+  history.replaceChildren(...entries.reverse().map(event => {
     const item = document.createElement('li');
     const time = document.createElement('time');
     time.dateTime = event.at;
@@ -408,34 +461,80 @@ function renderRunProgress() {
   }));
 }
 
+function renderCourseInput(courseView) {
+  const reviewing = courseView && Boolean(task);
+  $('#create-form').hidden = !courseView || reviewing;
+  $('#course-source').hidden = !reviewing;
+  $('#course-feedback-title').hidden = !reviewing;
+  $('#start-course').disabled = pending || Boolean(task);
+  if (reviewing) {
+    const url = task.request.match(/https?:\/\/[^\s<>()"'，。；、）】]+/i)?.[0];
+    const address = $('#course-address'), sourceText = $('#course-text-body');
+    address.hidden = !url;
+    $('#course-text').hidden = Boolean(url);
+    if (url) {
+      address.href = url;
+      address.textContent = url;
+    } else if (sourceText.textContent !== task.request) {
+      $('#course-text').open = false;
+      sourceText.textContent = task.request;
+    }
+  }
+  const footer = $('#course-footer'), more = $('#course-more'), actions = $('.task-actions');
+  footer.hidden = !reviewing;
+  more.hidden = demo;
+  if (reviewing && actions.parentElement !== more) more.append(actions);
+  if (!reviewing && actions.parentElement === more) footer.before(actions);
+  const approval = $('#approve-form');
+  const approvalParent = reviewing ? footer : $('#candidate-panel');
+  if (approval.parentElement !== approvalParent) approvalParent.append(approval);
+}
+
 function render() {
   bilibili.sync(demo ? null : task);
   $('#demo-feedback-history').hidden = !demo || task?.stage !== 3;
   if (viewedStage && !task?.decisions.some(d=>d.stage===viewedStage)) viewedStage = null;
   $('#demo-toggle').textContent = demo ? '返回工作台' : '查看演示';
-  $('#create-form').hidden = !!task; $('#task-panel').hidden = !task; steps();
-  if (!task) { showFeedbackDraft(null); return; }
-  const stage = viewedStage ?? task.stage;
-  const courseSource = $('#course-source');
-  courseSource.hidden = stage !== 1 || !task.request;
-  const courseRequest = $('#course-request');
-  if (!courseSource.hidden && courseRequest.value !== task.request) courseRequest.value = task.request;
-  const lastDecision = task.decisions.find(d => d.stage === 9);
+  const stage = viewedStage ?? task?.stage ?? 1;
+  const courseView = stage === 1;
+  const taskPanel = $('#task-panel'), message = $('#notice');
+  taskPanel.classList.toggle('course-workbench', courseView);
+  taskPanel.classList.toggle('course-review', courseView && Boolean(task));
+  const lastDecision = task?.decisions.find(d => d.stage === 9);
+  const historical = viewedStage && task.decisions.find(d => d.stage === viewedStage);
+  const visible = historical ? task.candidates.find(c => c.candidate_id === historical.candidate_id)
+    : task?.candidate || (task?.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
+  renderRunProgress(courseView, visible?.stage === 1 && (historical || task.status === 'waiting'));
+  const progressPanel = $('#run-progress');
+  if (courseView && task) {
+    const noticeAnchor = progressPanel.hidden ? $('#course-source') : $('#run-details');
+    if (noticeAnchor.nextElementSibling !== message) noticeAnchor.after(message);
+  } else if (message.parentElement !== taskPanel.parentElement) taskPanel.before(message);
+  $('#stage-workspace').hidden = !task;
+  $('.task-actions').hidden = !task;
+  $('#feedback-form').hidden = !task;
+  renderCourseInput(courseView);
+  steps();
+  if (!task) {
+    renderVideoSteps(stage);
+    showCandidate(null, false);
+    $('#draft-receipt').hidden = true;
+    showFeedbackDraft(null);
+    return;
+  }
   const receipt = (task.candidate || task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id))?.draft_receipt;
   $('#draft-receipt').hidden = !receipt;
   if (receipt) $('#draft-detail').textContent = `${receipt.account} · 《${receipt.title}》 · ${new Date(receipt.saved_at).toLocaleString('zh-CN')}。请在同一 Chrome 浏览器的草稿箱中打开并手动发布。`;
   const video = videoStages(), inVideo = video.includes(stage);
   renderVideoSteps(stage);
-  renderRunProgress();
   $('#retry').hidden = demo;
   $('#fork').hidden = demo || task.workflow !== workflow;
   $('#cancel').hidden = demo || task.status === 'complete' || task.status === 'cancelled';
   if (task.error) notice(task.error);
-  const historical = viewedStage && task.decisions.find(d=>d.stage===viewedStage);
-  const visible = historical ? task.candidates.find(c=>c.candidate_id===historical.candidate_id) : task.candidate || (task.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
   const canApprove = !historical && task.status === 'waiting';
-  $('#candidate-empty').hidden = !!visible || inVideo || task.status === 'running';
-  $('#candidate-empty').textContent = task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
+  $('#candidate-empty').hidden = !!visible || inVideo || courseView || task.status === 'running';
+  $('#candidate-empty').textContent = task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。'
+    : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
   if (feedbackViews.get(task.task_id) !== stage) {
     feedbackTargets.delete(task.task_id);
@@ -446,7 +545,7 @@ function render() {
   const defaultTarget = task.workflow === workflow && stage === 8 ? 7 : stage;
   $('#target-stage').value = selected && Number(selected) <= task.stage ? selected : String(defaultTarget);
   showFeedbackDraft(demo ? 'demo' : task.task_id, $('#target-stage').value);
-  $('.feedback-options').hidden = demo;
+  $('.feedback-options').hidden = demo || task.stage === 1;
   if (inVideo) {
     const formatSelect = $('#motion-format'), selectedFormat = formatSelect.value;
     formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏 9:16',portrait_3_4:'竖屏 3:4',landscape:'横屏',square:'方形'})[f],f)));
@@ -580,6 +679,7 @@ $('#course-file').onchange = async event => {
   event.target.value = '';
 };
 $('#create-form').onsubmit = event => { event.preventDefault(); void action(async () => {
+  if (task) return;
   const data = new FormData(event.target);
   const taskRequest = $('#request').value;
   if (taskRequest.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
@@ -601,6 +701,7 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
   }
   await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '', note:$('#decision-note').value });
   notice(); await refresh(currentId); await taskList();
+  if (c.stage === 1 && task?.stage === 2) window.scrollTo({top:0});
 }); };
 $('#retry').onclick = () => action(async () => {
   const { task_id:id, run_id, revision, status } = task;
@@ -653,7 +754,7 @@ $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(as
   }
   notice(); await refresh(id); await taskList();
 }); };
-steps();
+render();
 const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('example');
 if (demoEntry) enterDemo();
 try {

@@ -51,7 +51,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const courseCandidate = confirmed.find(decision => decision.stage === 1)?.candidate;
   const transcript = courseCandidate?.artifacts?.find(file => file.path === courseTranscriptPath(courseCandidate.run_id));
   const transcriptInstructions = production && task.stage === 1
-    ? `整理实际课程逐字稿。保留完整课程正文与有意义的段落。已有字幕时删除字幕序号、时间戳、来源说明和订正附录。有课文直接使用课文，勿把制作要求或课程摘要当成正文。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 简要记录资料范围、缺口和制作要求。`
+    ? `整理实际课程逐字稿。保留完整课程正文与有意义的段落。已有字幕时删除字幕序号、时间戳、来源说明和订正附录。有课文直接使用课文，勿把制作要求或课程摘要当成正文。写到 ${courseTranscriptPath(task.run_id)} 并列入 artifacts。content 中若有平台元数据、课程资料或既有候选明确给出的课程名称，第一行用「**课程名称**：原名称」格式保留原名，没有可靠名称则省略。接着在「## 课程大纲」下按讲授顺序分点写主题与关键内容，再在「## 课程来源与制作要求」下简要记录来源、资料缺口和制作要求。大纲和逐字稿均去掉字幕时间戳。`
     : usesTopicSkill(task) && transcript
       ? `先通读已确认的课程逐字稿（只读）：${path.resolve(workspace, '..', 'candidates', courseCandidate.candidate_id, transcript.sha256)}。需要核对时间或措辞时参考原始字幕。`
       : '';
@@ -69,7 +69,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     ? `先读取 ${skillPath('script-to-video')} 与 ${skillPath('mx-studio')}。涉及角色时读取 ${skillPath('xixi-motion')}，安排字幕或配音时读取 ${skillPath('voice-sync')}。使用当前阶段交付格式；其中的样片只用于参考。`
     : '';
   const instructions = [
-    '整理实际课程、来源与用户规格。粘贴的课程原文可直接使用。无法取得的链接明确说明。提出时长、声音和分镜规格供确认。',
+    '整理实际课程、来源与用户规格。视频链接的字幕由工作台获取，本轮仅使用这些字幕或用户提供的课程原文。不得下载视频、音频或运行语音转录。有链接但缺少字幕和课程原文时，返回 blocked。提出时长、声音和分镜规格供确认。',
     `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。先确定每道题面向小白还是泛技术开发者，允许混合，每题聚焦一个能在 3–5 分钟讲清的问题。summary 用一句简短标题说明这批选题面向谁。choice_details 写同序的口语化推荐理由，choice_tags 写同序的简短特点，choice_sources 写同序的课程和原片时间。只有粗分段时保留区间，无时间依据时写“原片时间待定位”，文档来源可写章节或页码。content 只留一句简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，并将四组数组留空。工作台会在生成后调用独立子 Agent 审查，不要自行调用审查，也不要把草案或候选标题写到进度。`,
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
