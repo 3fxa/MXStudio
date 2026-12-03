@@ -123,6 +123,10 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
   const currentStep = page.locator('#steps [aria-current="step"]');
   await currentStep.filter({ hasText: '研究与计划' }).waitFor();
+  const issues = page.getByRole('navigation',{name:'工作台链接'}).getByRole('link',{name:/GitLink Issue/});
+  assert.equal(await issues.getAttribute('href'), 'https://www.gitlink.org.cn/p75298136/MXStudio/issues');
+  assert.equal(await issues.getAttribute('target'), '_blank');
+  assert.equal(await issues.getAttribute('rel'), 'noopener noreferrer');
   const connection = page.locator('#connection');
   const logo = connection.locator('.agent-logo');
   assert.equal(await connection.getAttribute('title'), 'Hermes · 可用');
@@ -454,6 +458,7 @@ test('previous stages can be browsed without approving or losing the current sta
   provider = {id:'acp', name:'Codex', available:false};
   await page.setViewportSize({width:320,height:800});
   await page.reload();
+  assert.equal((await issues.innerText()).trim(), 'Issue');
   await page.locator('#connection[data-agent="codex"][data-state="offline"]').waitFor();
   assert.equal(await connection.getAttribute('title'), 'Codex · 未连接');
   assert.equal(await logo.getAttribute('src'), 'third-party/openai-codex/logo.png');
