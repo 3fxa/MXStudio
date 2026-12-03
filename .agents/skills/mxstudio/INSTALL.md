@@ -9,7 +9,7 @@ node .agents/skills/mxstudio/scripts/start.mjs --setup
 node .agents/skills/mxstudio/scripts/start.mjs --open
 ```
 
-独立发行包解压后，从包目录运行 `node scripts/install.mjs`。默认安装到 Hermes 的 skills 目录。安装器打印启动命令。开发版数据位于 `console/.runtime/agent`，安装版位于用户目录的 `.mxstudio/workbench`。通过 `XIXI_DATA_DIR` 可以选择已有任务目录。
+独立发行包解压后，从包目录运行 `node scripts/install.mjs`。默认安装到 Hermes 的 skills 目录。安装器打印启动命令。开发版和安装版按执行器共用用户目录下的任务。同一执行器已运行时，启动器会返回正在运行的链接。
 
 发行包附带 Hermes 原生插件 `hermes-plugin/mxstudio`，包含阶段工具、文件版本保护与流式进度模块。插件安装、命令和 Hermes Runs 全阶段接入见仓库 `docs/agent-integration.md` 的「Hermes 原生插件」，包内对应文件是 `runtime/docs/agent-integration.md`。
 
@@ -30,4 +30,5 @@ node .agents/skills/mxstudio/scripts/start.mjs --open
 - 升级时先停止旧工作台，将旧 `mxstudio` Skill 文件夹移到 `skills` 目录之外作备份，再运行安装器。
 - Linux 或 WSL2 制作中文字卡时，需要系统安装可用的中文字体，例如 Noto Sans CJK。若 Chromium 提示缺少共享库，请先按 Playwright 提示补齐 Linux 系统依赖。
 - 获取 B 站字幕时可用 yt-dlp 补充查找公开字幕。也可以直接粘贴原文或导入 TXT、MD、SRT、VTT。B 站扫码只在链接取字幕需要登录时出现，登录状态保存在本机工作台数据目录，需要时可点「断开 B 站」。配音任务还需要可用的声音来源。
-- 安装版将任务记录保存在 `~/.mxstudio/workbench`。如需自定义，启动前设置 `XIXI_DATA_DIR`，后续使用同一路径接续任务。
+- macOS 的 `~/.mxstudio/workbench` 和 Windows 的 `%USERPROFILE%\.mxstudio\workbench` 是默认根目录。Hermes 任务保存在 `tasks`，Codex ACP 任务保存在 `executors/codex/tasks`。页面「我的任务」下可查看实际目录。通过 `XIXI_DATA_DIR` 可以选择独立数据目录。
+- 旧源码版的 `console/.runtime/agent/tasks` 可迁移。停止相关工作台后，把每个完整任务目录复制到对应执行器的 `tasks`，保留原目录，避免覆盖同名任务。

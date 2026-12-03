@@ -8,13 +8,25 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
 import { createAgentApi } from "./agent-api.mjs";
 import { validPathComponent, workbenchPaths } from "./runtime-paths.mjs";
+import { connectionUrl, publishConnection, runningConnection } from "./workbench-connection.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
-const paths = workbenchPaths(root);
+const paths = workbenchPaths();
 useHermesMediaTools();
-const agents = createAgentApi({ root: paths.data, repositoryRoot });
+let agents;
+try {
+  agents = createAgentApi({ root: paths.data, repositoryRoot });
+} catch (error) {
+  if (error.code !== 'WORKBENCH_IN_USE') throw error;
+  const connection = await runningConnection(paths);
+  await new Promise(resolve => process.stdout.write(
+    `复用正在运行的工作台和任务目录。\nMXStudio 工作台：${connectionUrl(connection)}\n`,
+    resolve,
+  ));
+  process.exit(0);
+}
 await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
 const { formats } = globalThis.XixiMotion;
 const runtimes = new Map(),
@@ -234,22 +246,28 @@ const server = http.createServer(async (req, res) => {
   }
 });
 const port = Number(process.env.XIXI_PORT || 4173);
+let removeConnection;
 server.once('error', async error => {
   console.error(`工作台启动失败：${error.message}`);
+  removeConnection?.();
   await agents.close();
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const port = server.address().port;
+  try { removeConnection = publishConnection(paths, port, agents.uiToken); }
+  catch (error) { server.emit('error', error); server.close(); return; }
+  agents.runner.baseUrl = `http://127.0.0.1:${port}`;
   console.log(`执行环境：${agents.runner.settings.system} · ${agents.runner.settings.label}\n${agents.runner.settings.hint}`);
   console.log(
-    `MXStudio 工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 ${agents.runner.id === 'acp' ? agents.runner.config.name+'（ACP）' : 'Hermes'} 执行；每步等待工作台确认。`,
+    `MXStudio 工作台：${connectionUrl({ port, token:agents.uiToken })}\n任务目录：${agents.store.root}\nMotion Showreel：${skill}\n本机任务由 ${agents.runner.id === 'acp' ? agents.runner.config.name+'（ACP）' : 'Hermes'} 执行；每步等待工作台确认。`,
   );
 });
 let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
+  removeConnection?.();
   await agents.close();
   await Promise.all([...runtimes.values()].map((e) => e.close()));
   server.closeAllConnections();

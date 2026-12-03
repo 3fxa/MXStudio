@@ -88,5 +88,5 @@ export async function checkEnvironment() {
       checks.acp = agent.available;
     } catch (error) { agent = {id:'acp', available:false, error:error.message}; }
   }
-  return {schema_version:1,provider,agent,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths(consoleRoot).data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
+  return {schema_version:1,provider,agent,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:workbenchPaths().data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
 }

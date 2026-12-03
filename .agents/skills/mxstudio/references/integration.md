@@ -4,9 +4,9 @@
 
 ## 启动与故障
 
-`scripts/start.mjs --check` 是只读检查；`--open` 启动服务并用系统浏览器打开含界面令牌的 URL。默认端口为 4173。同一数据目录由一个服务独占。使用 Ctrl+C 停止服务和它管理的执行进程。
+`scripts/start.mjs --check` 是只读检查。`--open` 打开含界面令牌的链接。启动时优先复用同一任务目录已在运行的工作台，否则使用指定端口（默认 4173）。使用 Ctrl+C 停止首次启动的服务和它管理的执行进程。
 
-设置 `MXSTUDIO_HERMES_PYTHON` 可指定 Hermes Python 解释器，`XIXI_DATA_DIR` 指定任务目录。安装版默认使用 ~/.mxstudio/workbench，源码版默认使用 console/.runtime/agent。
+设置 `MXSTUDIO_HERMES_PYTHON` 可指定 Hermes Python 解释器。`XIXI_DATA_DIR` 可指定独立任务存储根目录。源码版和安装版默认使用用户目录的 `.mxstudio/workbench`，ACP 再按执行器分目录。自定义 ACP Agent 可用相同的 `MXSTUDIO_ACP_NAME` 标识其本机存储。
 
 运行失败时查看本机任务 runs/<run_id>/stderr.log。默认 Hermes worker 仅开放文件工具，文件写入限于任务工作目录。显式选择 --permissions full-access 可运行本机制作命令。
 

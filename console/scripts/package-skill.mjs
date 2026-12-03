@@ -57,7 +57,7 @@ const runtimeEntries = [
   ...[
     'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
-    'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
+    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
     'acp-runner.test.mjs','fixtures/acp-agent.mjs','agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',

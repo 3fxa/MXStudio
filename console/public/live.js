@@ -761,6 +761,8 @@ if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
   bilibili.setConnected(session.bilibili_connected === true);
+  $('#task-directory-path').textContent = session.task_directory || '';
+  $('#task-directory').hidden = !session.task_directory;
   activeAgent = session.providers[0];
   showAgentConnection();
   if (activeAgent?.available) void modelSettings.load();
@@ -768,4 +770,5 @@ try {
   const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
   else if (!demo && !activeAgent?.available) notice(activeAgent?.error || '无法开始创作，请检查 Agent 是否已启动。');
+  window.addEventListener('focus', () => { if (!demo && !pending) void taskList().catch(() => {}); });
 } catch (error) { notice(error.message); showAgentConnection('offline'); }

@@ -16,7 +16,7 @@ npm ci
 npm start
 ```
 
-打开终端显示的完整本机链接，按 Ctrl+C 停止。端口冲突时可设置 `XIXI_PORT`（例如 `XIXI_PORT=4175 npm start`）。服务仅监听本机，不作为团队服务器。
+打开终端显示的完整本机链接，按 Ctrl+C 停止。同一执行器已有工作台时，启动命令会显示已有链接。首次启动时可以用 `XIXI_PORT` 选择端口（例如 `XIXI_PORT=4175 npm start`）。服务仅监听本机。
 
 Windows 源码开发可直接使用 PowerShell。准备 Node.js 22 或更高版本、npm、已配置模型的 Hermes 或 ACP Agent 和带 libx264、ffprobe 的 FFmpeg。在仓库根目录运行以下命令。第一条准备依赖并检查浏览器、编码器和执行器可用性，检查通过后执行第二条，在空闲端口打开工作台。
 
@@ -55,7 +55,9 @@ B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧
 
 实际任务确认风格和关键帧后，使用 `mx-studio` v2 场景模块、新版曦曦大头库和统一字幕层制作连续动画；新任务默认3:4，仍支持9:16、16:9和1:1。旧 SVG 分层制作入口已移除，已发布的历史工程快照保留回放与导出。格式见 [场景接口](scripts/motion-format.md)。确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
 
-项目与编辑记录保存在被Git忽略的 `console/.runtime/`。需要交付时，人工将已验收成片放 `episodes/`，将可编辑工程放团队可访问的存储，并在Issue记录版本和入口。这里的临时工程不能成为唯一交付副本。
+源码版和安装版按执行器共用本机任务。页面「我的任务」下的「本机任务目录」显示实际路径。默认根目录为 macOS 的 `~/.mxstudio/workbench` 或 Windows 的 `%USERPROFILE%\.mxstudio\workbench`。Hermes 使用根目录下的 `tasks`，Codex ACP 使用 `executors/codex/tasks`，其他 ACP 执行器使用各自的子目录。显式设置 `XIXI_DATA_DIR` 可选用独立的数据目录。同一目录由一个服务管理，多次启动会复用该服务。
+
+旧源码版的任务可能还在 `console/.runtime/agent/tasks`。迁移时先停止相关工作台，按执行器复制完整任务目录到新的 `tasks`。遇到同一任务编号时保留两份源数据并核对版本后再处理。任务数据只在当前机器共享。团队交付仍将验收成片放 `episodes/`，并提供可访问的可编辑工程和 Issue 记录。
 
 ## 验证
 

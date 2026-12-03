@@ -161,6 +161,9 @@
 #new-task span { color: var(--purple); }
 .task-picker { display: grid; min-width: 0; gap: 6px; }
 .task-picker label { color: var(--muted); font-size: var(--font-small); }
+#task-directory { color: var(--muted); font-size: var(--font-small); }
+#task-directory summary { cursor: pointer; }
+#task-directory code { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .live-sidebar nav { display: grid; gap: 4px; }
 .live-step {
   display: flex;

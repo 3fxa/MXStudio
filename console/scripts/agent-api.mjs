@@ -32,14 +32,16 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root), uiToken = randomBytes(32).toString('hex') }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
+  const inUse = () => Object.assign(Error('此数据目录已有工作台服务运行。'), { code:'WORKBENCH_IN_USE', status:409 });
   if (fs.existsSync(lockFile)) {
     const pid = Number(fs.readFileSync(lockFile, 'utf8'));
     let alive = false;
     try { process.kill(pid, 0); alive = true; } catch (error) { if (error.code !== 'ESRCH') alive = true; }
-    requireThat(!alive, '此数据目录已有工作台服务运行。请使用原链接或设置独立 XIXI_DATA_DIR。', 409);
+    if (alive) throw inUse();
     fs.unlinkSync(lockFile);
   }
-  fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try { fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code === 'EEXIST') throw inUse(); throw error; }
   // Migrate a legacy plaintext session only after this server owns the data directory.
   try { bilibiliSession.credential(); }
   catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
@@ -220,7 +222,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     return motion.get(source);
   };
   async function handle(req, res, url) {
-    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/agent/model-settings', '/api/bilibili/logout'].includes(url.pathname)) return false;
+    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/agent/connection', '/api/agent/model-settings', '/api/bilibili/logout'].includes(url.pathname)) return false;
     try {
       const agentMatch = /^\/api\/tasks\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/(events|result)$/.exec(url.pathname);
       if (agentMatch) {
@@ -232,8 +234,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         json(res, 200, { task }); return true;
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
+      if (url.pathname === '/api/agent/connection' && req.method === 'GET') {
+        json(res, 200, { pid:process.pid }); return true;
+      }
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
+        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root }); return true;
       }
       if (url.pathname === '/api/agent/model-settings') {
         requireThat(['GET','POST'].includes(req.method), '方法不支持', 405);
