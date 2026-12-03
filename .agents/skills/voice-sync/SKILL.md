@@ -7,7 +7,7 @@ description: 为确认口播生成预设或参考声音克隆配音，按实际�
 
 读取 [配音 Skill](../../../production/voice-sync/SKILL.md)。工作台任务先读 [确认稿与 Motion 接入](../../../production/voice-sync/references/workbench.md)。脚本与可分发清禾参考音频在同一模块内。
 
-只读取本任务已确认稿与本轮声音要求，不使用历史样片台词替代。无配音要求时继续无声预演；要求声音却缺模型或对齐数据时返回具体阻塞，不把临时时间轴当实录。当前目录的 sample-script.json、timing.js 和 voices.json 是历史资料，不参与通用生成。
+工作台从本任务已确认的口播稿和声音要求开始。无配音要求时继续无声预演。需要配音却缺模型或对齐数据时说明具体缺项。历史样片的 `sample-script.json`、`timing.js` 和 `voices.json` 存放在 MXStudio 源码仓库的 `.agents/skills/voice-sync/`。
 
 以确认稿件和具体录音版本为依据。先区分任务是整理输入、制作声音、对齐已有录音还是换配音；整理目录和写Skill不等于要求生成声音。
 

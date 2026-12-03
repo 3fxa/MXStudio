@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Same-origin bridge to the unmodified Motion Showreel Node editor backend.
 import http from "node:http";
+import { createSceneEditor } from "./motion-project.mjs";
 import { randomBytes } from "node:crypto";
 import { useHermesMediaTools } from './hermes-launch.mjs';
 import fs from "node:fs";
@@ -145,11 +146,11 @@ async function runtime(
             ),
         );
         fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
-        const result = await createEditorServer(dir, {
+        const result = await createSceneEditor(createEditorServer, dir, {
           size: `${formats[aspect].width}x${formats[aspect].height}`,
           fps: 30,
-          allowExport: stage === 7,
-          readOnly: stage !== 7,
+          allowExport: false,
+          readOnly: true,
         });
         runtimes.set(id, result);
         return result;

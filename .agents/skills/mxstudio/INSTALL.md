@@ -1,6 +1,6 @@
 # 安装和启动 MXStudio
 
-MXStudio 默认使用本机 Hermes 的 Python 环境和模型配置。也可以设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 与 `MXSTUDIO_ACP_ARGS`（JSON 数组），使用已安装的 ACP Agent。例如 OpenCode 使用 `opencode` 与 `["acp"]`，Windows npm 用户可指定包内 .exe 的绝对路径。ACP 模式只需所选 Agent 和公共渲染依赖。准备 Node.js 22 或更高版本、npm、可编码 H.264 的 FFmpeg 和 ffprobe。工作台优先使用 PATH 里的编码工具，也会查找 Hermes 包管理器已安装的 FFmpeg。使用默认执行器时，按 [Hermes 安装说明](https://hermes-agent.nousresearch.com/docs/getting-started/installation) 安装源码版，在该环境中用 `hermes model` 选择可调用工具的模型。
+MXStudio 默认使用本机 Hermes 的 Python 环境和模型配置。也可以设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 与 `MXSTUDIO_ACP_ARGS`（JSON 数组），使用已安装的 ACP Agent。例如 Codex 使用 `codex-acp` 与 `[]`，Windows npm 用户可指定包内 .exe 的绝对路径。ACP 模式只需所选 Agent 和公共渲染依赖。准备 Node.js 22 或更高版本、npm、可编码 H.264 的 FFmpeg 和 ffprobe。工作台优先使用 PATH 里的编码工具，也会查找 Hermes 包管理器已安装的 FFmpeg。使用默认执行器时，按 [Hermes 安装说明](https://hermes-agent.nousresearch.com/docs/getting-started/installation) 安装源码版，在该环境中用 `hermes model` 选择可调用工具的模型。
 
 从 MXStudio 仓库根目录启动开发版。
 
@@ -9,13 +9,13 @@ node .agents/skills/mxstudio/scripts/start.mjs --setup
 node .agents/skills/mxstudio/scripts/start.mjs --open
 ```
 
-独立发行包解压后，从包目录运行 `node scripts/install.mjs`。默认安装到 Hermes 的 skills 目录。安装器打印启动命令。开发版和安装版按执行器共用用户目录下的任务。同一执行器已运行时，启动器会返回正在运行的链接。
+独立发行包解压后，从包目录运行 `node scripts/install.mjs`。默认安装到 Hermes 的 skills 目录。安装器打印启动命令。包内提供 `mx-studio` 的制作说明、示例、角色素材和控制台预览组件，Hermes 与 Codex 共用这份运行时。开发版和安装版按执行器共用用户目录下的任务。同一执行器已运行时，启动器会返回正在运行的链接。
 
 发行包附带 Hermes 原生插件 `hermes-plugin/mxstudio`，包含阶段工具、文件版本保护与流式进度模块。插件安装、命令和 Hermes Runs 全阶段接入见仓库 `docs/agent-integration.md` 的「Hermes 原生插件」，包内对应文件是 `runtime/docs/agent-integration.md`。
 
 启动器会查找 Hermes 源码安装的 Python 环境。自定义安装可通过 `MXSTUDIO_HERMES_PYTHON` 指定能够导入 `run_agent.AIAgent` 的解释器。默认使用 Hermes 的模型设置，也可通过 `MXSTUDIO_HERMES_PROVIDER` 和 `MXSTUDIO_HERMES_MODEL` 指定已有的供应商与模型。密钥保存在 Hermes 配置中。对本机 OpenAI 兼容服务，可用 MXSTUDIO_HERMES_LOCAL_URL 指定回环地址并用 MXSTUDIO_HERMES_MODEL 选择模型。Windows 和 WSL 各自在同一个系统环境中运行 Node、Hermes 和渲染工具。
 
-默认模式 `workspace` 给 Hermes 文件工具，并把可写目录设为当前任务。需要运行本机配音脚本时，用 `--permissions full-access` 开启终端工具。工作台负责渲染、视频导出和版本确认。运行 `node scripts/start.mjs --check` 可以查看 Hermes、浏览器与编码工具检查结果；模型连通性在真实任务中验证。
+默认模式 `workspace` 给 Hermes 文件工具，并把可写目录设为当前任务。Hermes SDK 在视频阶段可直接调用配音与音轨绑定工具。需要自行运行其他本机脚本时，可用 `--permissions full-access` 开启终端工具。工作台负责渲染、视频导出和版本确认。运行 `node scripts/start.mjs --check` 可以查看 Hermes、浏览器与编码工具检查结果；模型连通性在真实任务中验证。
 
 在网页粘贴课程原文或 B 站链接，选择平台和画幅，点「开始创作」。逐步确认课程、选题、计划、口播、动态短段、镜头与预览，再下载材料包。B 站字幕要求登录时，页面会给出二维码。关闭服务后可以从「我的任务」接续。
 

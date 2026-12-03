@@ -11,7 +11,7 @@ import { requireThat, safeFile } from './agent-store.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
 import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
-import { StageRunner, prepareStage } from './stage-runner.mjs';
+import { StageRunner, prepareStage, usesVideoSkill } from './stage-runner.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
@@ -236,7 +236,7 @@ export class HermesRunner extends StageRunner {
       requiredArtifacts.push(...task.platforms.map(platform => 'copy-'+platform+'.md'));
       prompt += '\n本轮材料包需列入这些附件：'+JSON.stringify(requiredArtifacts)+'。口播由工作台从确认快照写入材料包。';
     }
-    const motionFormats = task.workflow === workflow && (task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) ? task.formats : [];
+    const motionFormats = usesVideoSkill(task) ? task.formats : [];
     if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';
     const submit = text => child.stdin.end(JSON.stringify({prompt:text, topic_examples:topicExamples,
       required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget, model_settings:modelSettings}));

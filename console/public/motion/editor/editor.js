@@ -44,6 +44,7 @@ function updateButtons() {
 }
 function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => save().catch(report), 400); }
 async function save() {
+  if (embedded) return;
   clearTimeout(saveTimer);
   const snapshot = clone(session), text = JSON.stringify(snapshot);
   $('save-status').textContent = '保存中…';
@@ -287,8 +288,10 @@ async function exportVideo() {
   const result = await startJob('export'); return result;
 }
 
+const embedded = document.body.classList.contains('workbench-preview') || new URLSearchParams(location.search).get('workbench') === '1';
 async function init() {
-  if (new URLSearchParams(location.search).get('workbench') === '1') {
+  if (embedded) {
+    document.body.classList.add('workbench-preview');
     document.querySelector('.timeline-toolbar').hidden = true;
   }
   updateButtons();
@@ -299,6 +302,7 @@ async function init() {
     message('等待阶段成果'); return;
   }
   project = data.project; session = data.session; token = data.token;
+  if (embedded) { project.readOnly = true; project.canExport = false; }
   $('project-name').textContent = project.name === 'project' ? '当前作品' : project.name; document.title = `${project.name} · Motion Studio`;
   $('spec').textContent = `${project.size.replace('x', ' × ')} / ${project.fps} FPS`;
   $('range-end').value = project.duration; $('range-end').max = project.duration; $('range-start').max = project.duration;
@@ -323,15 +327,19 @@ async function init() {
   ready = true; $('loading').hidden = true; await seek(0);
   if (project.tracks.length) select(project.tracks[0].id, project.tracks[0].clips[0]?.id);
   for (const track of project.tracks) api(`/api/wave/${track.id}`).then(wave => { peaks.set(track.id, wave); for (const el of document.querySelectorAll('.clip')) if (el.dataset.track === track.id) drawWave(el); }).catch(error => message(`波形未生成：${error.message}`, true));
-  if (data.activeJob?.status === 'running') {
+  if (!embedded && data.activeJob?.status === 'running') {
     message('正在恢复当前任务的进度…');
     try { await startJob(data.activeJob.type, data.activeJob); } catch (error) { report(error); }
   }
-  await applyAudio();
+  if (embedded) {
+    const file = project.originalAudio;
+    const url = file ? new URL(file.split('/').map(encodeURIComponent).join('/'), $('scene-link').href).href : null;
+    await attachAudio({file, url, original:true});
+  } else await applyAudio();
   $('save-status').textContent = '已保存';
   const qualityNotes = (data.quality.grain || data.quality.subframes > 1 || data.quality.dpr > 1) ? '当前导出含额外采样或后期，实时预览未模拟这些导出效果。' : '';
   message([data.restoreWarning, ...project.notes, qualityNotes].filter(Boolean).join(' ') || '就绪');
-  if (project.readOnly) message('制作预览 · 最终版本开放调音与导出');
+  if (project.readOnly && !embedded) message('制作预览');
   window.__showreelEditor.ready = true; updateButtons();
   if(parent!==window)parent.postMessage({source:'xixi-motion',type:'ready'},location.origin);
 }

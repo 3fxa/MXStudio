@@ -12,7 +12,7 @@
 node console/scripts/package-skill.mjs dist/mxstudio
 ```
 
-在原生 Windows 的 PowerShell 中可对发行包做九步回归。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
+在原生 Windows 的 PowerShell 中可验证发行包从课程输入到材料包下载的完整流程。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
 
 ```powershell
 npm.cmd --prefix console ci
@@ -55,7 +55,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并把各平台的 copy-<platform>.md 与 narration.md 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
 
 本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Hermes 会话与工作台消息记录，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
 

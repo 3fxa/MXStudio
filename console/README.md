@@ -4,7 +4,7 @@
 
 启动器默认使用受限文件工具。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `MXSTUDIO_HERMES_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
 
-从课程输入、选题到视频制作与材料包的网页工作台。视频制作的四个环节共用仓库固定的 Motion Showreel 编辑器与本机预览服务。
+从课程输入、选题到视频制作与材料包的网页工作台。Hermes 与 Codex 使用同一个 `mx-studio` 视频制作 Skill。控制台内嵌 Motion Showreel 的预览框，可查看当前制作阶段和逐镜成果。
 
 ## 启动
 
@@ -51,7 +51,7 @@ B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧
 
 ## 预览与导出
 
-本机服务默认使用 `../vendor/skills/motion-showreel/` 固定版本；不读取 `~/.codex`，不自动运行上游setup，不修改vendor。适配代码和编辑器副本在本目录。
+源码与发行包共用固定版本的 Motion Showreel 预览组件。场景制作读取项目内的 `mx-studio` Skill，确认后由工作台渲染并导出。
 
 实际任务确认动态短段后，使用 `mx-studio` v2 场景模块、新版曦曦大头库和统一字幕层制作连续动画；新任务默认3:4，仍支持9:16、16:9和1:1。旧 SVG 分层制作入口已移除，已发布的历史工程快照保留回放与导出。格式见 [场景接口](scripts/motion-format.md)。确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
 
@@ -66,7 +66,7 @@ npm run check
 npm test
 ```
 
-`check`检查控制台JavaScript语法，并核对155个上游文件与 `vendor/sources.lock.json` 的字节数和Git blob SHA。
+`check` 检查控制台 JavaScript 语法，并按 `vendor/sources.lock.json` 核对每个上游文件的字节数和 Git blob SHA。
 
 测试覆盖确定性场景与四种画幅、原生编辑器接口、非审核阶段禁用导出、session保存与CSRF、任务/输入版本隔离，以及仓库原稿的哈希与路径读取范围。集成测试会导出短片并校验ZIP、批准快照与音轨；模型使用测试替身，不证明真实模型或平台服务可用。原生插件需另做真实 Runs 验收。
 

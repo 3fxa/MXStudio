@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
-import { StageRunner, prepareStage, freezeFinalSubmission } from './stage-runner.mjs';
+import { StageRunner, prepareStage, freezeFinalSubmission, stageReferenceFiles } from './stage-runner.mjs';
 import { requireThat, safeFile } from './agent-store.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { stopProcess, executionSettings } from './hermes-launch.mjs';
@@ -202,9 +202,7 @@ export class AcpRunner extends StageRunner {
     const taskDir = this.store.directory(id);
     const allowedFiles = new Map();
     const allow = (root, name) => allowedFiles.set(path.resolve(root,name), () => safeFile(root,name));
-    for (const name of ['docs/workflow.md','console/scripts/motion-format.md','production/voice-sync/references/workbench.md',
-      'production/xixi-motion/head-motion-library/README.md','vendor/skills/motion-showreel/SKILL.md','vendor/skills/motion-showreel/references/progress.md']) allow(this.repositoryRoot,name);
-    const skills = new Set(['course-to-topics','topic-to-script','script-to-video','mx-studio','voice-sync','xixi-motion']);
+    for (const name of stageReferenceFiles(task)) allow(this.repositoryRoot, name);
     const allowSubtitles = run => {
       const directory = 'runs/'+run+'/course';
       const names = fs.readdirSync(path.join(taskDir,directory), {withFileTypes:true});
@@ -218,9 +216,7 @@ export class AcpRunner extends StageRunner {
     }
     app.onRequest('fs/read_text_file', ({params:{sessionId, path:file, line, limit}}) => {
       active(sessionId);
-      const relative = path.relative(this.repositoryRoot, file).split(path.sep).join('/');
-      const [,skill] = /^\.agents\/skills\/([^/]+)\/(?:SKILL\.md|references\/[^/]+\.md)$/.exec(relative) || [];
-      const target = skills.has(skill) ? safeFile(this.repositoryRoot, relative) : allowedFiles.get(path.resolve(file))?.() || scopedPath(workspace, file);
+      const target = allowedFiles.get(path.resolve(file))?.() || scopedPath(workspace, file);
       if (!target || fs.statSync(target).size > 2_000_000) throw Error('ACP 文件不可读或超出文本大小限制');
       const content = fs.readFileSync(target, 'utf8');
       if (content.includes('\0')) throw Error('ACP 文本接口不能读取二进制文件');

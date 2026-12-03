@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
-import { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
+import { stageBudget, readSubmission, freezeFinalSubmission, stageReferenceFiles } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
 // Copy only approved bytes and project reference text into this run's read-only input area.
@@ -12,13 +12,7 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
   const runDir = path.join(store.directory(task.task_id), 'runs', task.run_id);
   const reference = path.join(runDir, 'references');
   fs.mkdirSync(reference, {recursive:true});
-  const names = task.stage>=8 ? [] : ['docs/workflow.md','production/xixi-motion/head-motion-library/README.md','console/scripts/motion-format.md','production/voice-sync/references/workbench.md',
-    'vendor/skills/motion-showreel/SKILL.md','vendor/skills/motion-showreel/references/progress.md',
-    '.agents/skills/topic-to-script/references/technical-review.md',
-    '.agents/skills/script-to-video/references/timeline-and-reuse.md',
-    ...['integration','production','shots'].map(name=>'.agents/skills/mx-studio/references/'+name+'.md'),
-    '.agents/skills/course-to-topics/references/workbench-transcript.md',
-    ...['topic-to-script','script-to-video','mx-studio','voice-sync','xixi-motion'].map(name=>'.agents/skills/'+name+'/SKILL.md')];
+  const names = stageReferenceFiles(task);
   const copy = (name, bytes) => {
     const target = path.join(reference, name);
     fs.mkdirSync(path.dirname(target), {recursive:true}); fs.writeFileSync(target, bytes);
@@ -66,7 +60,7 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       + JSON.stringify({path:transcript,content:'在此填入逐字稿正文',expected_sha256:null})
       + '。只替换 content，expected_sha256 固定为 JSON null。无需读取将要新建的文件。\n\n' + prompt;
   }
-  if (task.stage===7) prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
+  if (task.stage===7 && task.video_flow !== 'mx-studio-short-preview') prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
     '。模型只读取下面reference/索引中的确认工程，不读取workspace外的preview目录，不把浏览器HTML当作文本工具的输入。';
@@ -77,7 +71,7 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     '\n已有配音工具的实际入口（供命令工具运行）：'+path.join(repositoryRoot,'production/voice-sync/scripts/workbench.py')+
     '\n本轮通过 Hermes Runs 原生插件执行。只使用 mxstudio_* 工具。read_file/write_file 分别对应 mxstudio_read_file/mxstudio_write_file；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
     '工程已有时直接读取并完成当前修改，保留已确认的时长、配音、字幕与风格。不要重新探查依赖或重复验证无关文件。需要运行程序用 mxstudio_run_command 的 argv 数组；本机系统为 '+process.platform+'，命令工作目录就是本轮工作目录，python 指安装的 Hermes Python，无需查找解释器。\n'+
-    '最终文本文件优先直接放入 mxstudio_submit({result:阶段JSON,files:[{path,content,expected_sha256}]})，一次保存并提交；新文件的expected_sha256为null，覆盖仍须完整读取取得哈希。已保存附件只列入result.artifacts，不必重复放files。这就是收尾，写好后不要再读回、运行自检或探查依赖；工作台负责结构校验与真实渲染，有问题会返回可返修的具体错误。第7步同时提交 v2 清单、scene.js、所有自定义资源和音轨，不能自行导出。若工具或资料阻塞，提交 kind=blocked 的具体原因。';
+    '最终文本文件优先直接放入 mxstudio_submit({result:阶段JSON,files:[{path,content,expected_sha256}]})，一次保存并提交；新文件的expected_sha256为null，覆盖仍须完整读取取得哈希。已保存附件只列入result.artifacts，不必重复放files。这就是收尾，写好后不要再读回、运行自检或探查依赖；工作台负责结构校验与真实渲染，有问题会返回可返修的具体错误。若工具或资料阻塞，提交 kind=blocked 的具体原因。';
 }
 
 export function hermesRunsConfig(env = process.env, dataDirectory) {
@@ -166,7 +160,7 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
   fs.mkdirSync(runDir, { recursive:true, mode:0o700 });
   fs.mkdirSync(bindingDir, { recursive:true, mode:0o700 });
   fs.writeFileSync(binding, JSON.stringify({ task_id:id, stage:task.stage, revision:task.revision,
-    deadline:deadline/1000, schema, permissions, formats:task.formats, required_artifacts:requiredArtifacts }), { flag:'wx', mode:0o600 });
+    deadline:deadline/1000, schema, permissions, formats:task.formats, video_flow:task.video_flow, required_artifacts:requiredArtifacts }), { flag:'wx', mode:0o600 });
   let route, ended = false;
   try {
     progress('plugin-dispatch', `正在向 Hermes 插件派发第 ${task.stage} 步 · 时限 ${budget.milliseconds/60000} 分钟`);

@@ -93,7 +93,8 @@ async function verifyWorkflow({ origin, token }) {
   const base = '/api/tasks/' + task.task_id;
   await api(base + '/start', {});
   let final;
-  for (let stage = 1; stage <= 9; stage++) {
+  const stages = [1, 2, 3, 4, 6, 7, 8, 9];
+  for (const stage of stages) {
     const deadline = Date.now() + 90000;
     do {
       ({ task } = await api(base));
@@ -103,12 +104,12 @@ async function verifyWorkflow({ origin, token }) {
     assert.equal(task.status, 'waiting', '第 ' + stage + ' 步：' + (task.error || task.status));
     assert.equal(task.stage, stage);
     const c = task.candidate;
-    if (stage === 6) assert.equal(c.artifacts.filter((f) => f.path.endsWith('.png')).length, 2);
-    if (stage === 7 || stage === 8) {
+    if ([6, 7, 8].includes(stage)) {
       const { url } = await api(base + '/motion', { format: 'portrait' });
       const preview = await (await fetch(new URL('/api/progress', url), { signal: clientTimeout() })).json();
       assert.equal(preview.preview.id, c.motion_revisions.portrait);
-      assert.equal(preview.preview.stage, stage === 7 ? 'scenes' : 'review');
+      assert.equal(preview.preview.stage, stage === 8 ? 'review' : 'scenes');
+      assert.deepEqual(preview.stages.map(item => item.id), ['narration', 'sample', 'scenes', 'review', 'delivery']);
     }
     ({ task } = await api(base + '/approve', {
       candidate_id: c.candidate_id,
@@ -119,7 +120,7 @@ async function verifyWorkflow({ origin, token }) {
     final = c;
   }
   assert.equal(task.status, 'complete');
-  assert.equal(task.decisions.length, 9);
+  assert.deepEqual(task.decisions.map(item => item.stage), stages);
   const download = async (name) => {
     const file = final.artifacts.find((item) => item.path === name);
     assert.ok(file, name);
@@ -172,14 +173,19 @@ try {
     'scripts/install.mjs',
     'scripts/start.mjs',
     'references/integration.md',
-    'runtime/.agents/skills/mx-studio/examples/transformer-v3/index.html',
+    'runtime/.agents/skills/mx-studio/SKILL.md',
+    'runtime/.agents/skills/mx-studio/examples/transformer-v3/storyboard.md',
+    'runtime/console/scripts/scene-renderer.mjs',
+    'runtime/vendor/skills/motion-showreel/assets/editor/index.html',
     'runtime/console/scripts/motion-scene/runtime.js',
     'runtime/production/xixi-motion/head-motion-library/library.js',
     'runtime/production/xixi-motion/head-motion-library/assets/explaining.png',
-    'runtime/.agents/skills/voice-sync/timing.js',
+    'runtime/production/voice-sync/scripts/workbench.py',
   ]) {
     assert.ok(archiveFiles['mxstudio/' + required], '发行包缺少 ' + required);
   }
+  assert.equal(archiveFiles['mxstudio/runtime/vendor/skills/motion-showreel/SKILL.md'], undefined);
+  assert.equal(archiveFiles['mxstudio/runtime/vendor/skills/motion-showreel/scripts/render.mjs'], undefined);
   const disallowed = new Set(['.git', 'node_modules', '.runtime', '.cache', '.ds_store', '.env', 'server.lock', 'auth.json']);
   for (const [entry, bytes] of Object.entries(archiveFiles)) {
     const directory = entry.endsWith('/');
@@ -208,7 +214,7 @@ try {
   await verifyWorkflow(server);
   assert.ok(!fs.existsSync(path.join(installed, 'runtime/console/.runtime')), '运行数据写入了安装目录');
   console.log(
-    '通过：独立安装、九步确认、关键帧、角色与字幕预览及导出、H.264/AAC 和 ZIP 下载。Hermes 使用测试替身。',
+    '通过：独立安装、口播确认、动态短段、完整视频、进度预览与审片，已验证 H.264/AAC、字幕、角色和 ZIP 下载。Hermes 使用测试替身。',
   );
 } finally {
   try {

@@ -12,7 +12,7 @@
 
 ## 执行器契约
 
-执行器接收已保存任务、当前阶段、历史确认和反馈，先读仓库 AGENTS.md、workflow.md 及当前阶段 Skill，只写任务 workspace。第 5–8 步按需读取视频制作 Skill。Hermes 工作进程通过 JSONL 返回工具进展及最终结果。可选的进展脚本读取 `XIXI_TASK_ID`、`XIXI_RUN_ID`、`XIXI_RUN_TOKEN`，调用当前执行的事件与结果接口；该令牌不能批准或管理其他任务。后端通过 XIXI_WORKBENCH_URL 注入实际接口地址，不猜测端口。
+执行器接收已保存任务、当前阶段、历史确认和反馈，根据工作台提供的流程资料和当前阶段 Skill，只写任务 workspace。第 6、7 步使用视频制作 Skill。Hermes 工作进程通过 JSONL 返回工具进展及最终结果。可选的进展脚本读取 `XIXI_TASK_ID`、`XIXI_RUN_ID`、`XIXI_RUN_TOKEN`，调用当前执行的事件与结果接口；该令牌不能批准或管理其他任务。后端通过 XIXI_WORKBENCH_URL 注入实际接口地址，不猜测端口。
 
 若 CLI 沙箱不允许 localhost 请求，可把进展按 JSONL 追加到 workspace 的 `agent-progress.jsonl`，字段为 `client_event_id`、`message`；后端轮询读取。默认 Hermes 适配器无需访问 HTTP API 即可返回结构化成果。
 
@@ -20,9 +20,9 @@
 
 新增执行器需实现 `availability()`、`launch(task)`、`stop(task_id)` 和 `close()`，维护当前 jobs 的 runId 与 token；在执行退出后调用 TaskStore.result/fail。不得让 Agent 提供任意 next_stage。具有 ACP stdio 入口的 Agent 共用内置执行器，具体配置见仓库 `docs/agent-integration.md` 或发行包内 `runtime/docs/agent-integration.md`。
 
-## Motion Showreel
+## 视频制作与预览
 
-新任务第 7 步由当前 Agent 按 motion-format.md 编写镜头数据，服务在任务的 preview/ 下生成对应该轮次和画幅的原生 Motion Showreel 版本。第 8 步审看已确认工程，第 9 步从审片快照导出材料包。旧任务保留原路径。
+第 6 步由 Hermes 或 Codex 按 `mx-studio` 的分镜与动画规范，使用第 4 步确认的口播稿生成代表性短段。确认后，第 7 步沿用其工程扩展为完整视频。Motion Showreel 的只读预览框显示制作阶段、镜头与对应版本。第 8 步审片，确认后由工作台从快照渲染所选画幅的 MP4 并打包。
 
 ## 注意事项
 

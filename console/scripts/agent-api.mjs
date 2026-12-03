@@ -1,3 +1,4 @@
+import { attachVideoProgress, videoPreviewProgress } from './video-preview-progress.mjs';
 import { adaptWorkbenchEditor, createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -207,6 +208,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
       const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
       adaptWorkbenchEditor(server.server, ['/', '/progress']);
+      if (task.video_flow === 'mx-studio-short-preview') {
+        attachVideoProgress(server.server, () => store.get(task.task_id), (viewStage ?? task.stage) === 6);
+      }
       const earlyStage = task.video_flow === 'mx-studio-short-preview' && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {
@@ -329,7 +333,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       }
       if (action === 'motion-state' && req.method === 'GET') {
         const file = path.join(motionSource(task,url.searchParams.get('format') || undefined), '.showreel-progress/status.json');
-        json(res, 200, { progress: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null }); return true;
+        const media = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+        const progress = task.video_flow === 'mx-studio-short-preview'
+          ? videoPreviewProgress(task, media, task.stage === 6) : media;
+        json(res, 200, { progress }); return true;
       }
       const artifact = /^artifacts\/([a-f0-9-]{36})\/([a-f0-9]{64})$/.exec(action);
       if (artifact && req.method === 'GET') {

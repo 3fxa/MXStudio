@@ -17,7 +17,7 @@ export function stageBudget(stage, env = process.env) {
     return value;
   };
   return { milliseconds:read('MXSTUDIO_STAGE_TIMEOUT_MS', [6,7].includes(stage) ? 1200000 : [1,4].includes(stage) ? 900000 : 600000, 1000, 3600000),
-    requests:read('MXSTUDIO_STAGE_MODEL_CALLS', 20, 1, 80), tools:read('MXSTUDIO_STAGE_TOOL_CALLS', 40, 1, 200) };
+    requests:read('MXSTUDIO_STAGE_MODEL_CALLS', stage === 7 ? 60 : 20, 1, 80), tools:read('MXSTUDIO_STAGE_TOOL_CALLS', stage === 7 ? 120 : 40, 1, 200) };
 }
 
 export const resultSchema = {
@@ -33,6 +33,34 @@ export const resultSchema = {
 
 export function usesTopicSkill(task) {
   return task.workflow === workflow && task.stage === 2;
+}
+
+export function usesVideoSkill(task) {
+  return task.workflow === workflow && (task.stage === 7 ||
+    (task.stage === 6 && task.video_flow === 'mx-studio-short-preview'));
+}
+
+// Both transports expose the same project documents. Files are resolved relative
+// to the installed runtime so no global Skill installation is required.
+export function stageReferenceFiles(task) {
+  if (task.stage >= 8) return [];
+  const names = ['docs/workflow.md'];
+  if (usesVideoSkill(task)) return [...names,
+    '.agents/skills/mx-studio/SKILL.md',
+    ...['shots','production','integration'].map(name => `.agents/skills/mx-studio/references/${name}.md`),
+    ...['README','storyboard'].map(name => `.agents/skills/mx-studio/examples/transformer-v3/${name}.md`),
+    'console/scripts/motion-format.md', '.agents/skills/xixi-motion/SKILL.md',
+    'production/xixi-motion/head-motion-library/README.md', '.agents/skills/voice-sync/SKILL.md',
+    'production/voice-sync/SKILL.md', 'production/voice-sync/references/workbench.md',
+    'production/voice-sync/references/input-output.md', 'production/voice-sync/references/engines.md'];
+  if ([1,2].includes(task.stage)) return [...names,
+    '.agents/skills/course-to-topics/SKILL.md', '.agents/skills/course-to-topics/references/workbench-transcript.md'];
+  if ([3,4].includes(task.stage)) return [...names,
+    '.agents/skills/topic-to-script/SKILL.md', '.agents/skills/topic-to-script/references/technical-review.md',
+    '.agents/skills/mx-studio/references/shots.md'];
+  return [...names, '.agents/skills/topic-to-script/SKILL.md', '.agents/skills/topic-to-script/references/technical-review.md',
+    '.agents/skills/script-to-video/SKILL.md', '.agents/skills/script-to-video/references/timeline-and-reuse.md',
+    '.agents/skills/mx-studio/SKILL.md', '.agents/skills/xixi-motion/SKILL.md', '.agents/skills/voice-sync/SKILL.md'];
 }
 
 export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []) {
@@ -65,8 +93,13 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const scriptInstructions = production && ([3, 4].includes(task.stage) || (task.stage === 6 && !shortPreview))
     ? `先读取 ${skillPath('topic-to-script')}。使用其中当前阶段的口播或分镜规范，按本轮交付要求提交。`
     : '';
-  const videoInstructions = production && (task.stage === 7 || (task.stage === 6 && shortPreview))
-    ? `先读取 ${skillPath('mx-studio')} 与 ${repositoryRoot}/console/scripts/motion-format.md。涉及角色时按 ${repositoryRoot}/production/xixi-motion/head-motion-library/README.md 的现成API编排，不重新制作角色库。只有需要生成或对齐录音时才读取 ${skillPath('voice-sync')}。工作台已负责安装、渲染、预览和导出，不执行其他制作工具的初始化流程。`
+  const videoStage = usesVideoSkill(task);
+  const videoInstructions = videoStage
+    ? `以下是本轮制作使用的项目级 mx-studio Skill。以第4步确认的口播稿为唯一台词来源，先读取工作目录中的 voice-input/${task.run_id}/narration.md。按原稿拆拍、编排对象变化和字幕，保留已确认台词与语义顺序。
+<workbench-video-skill path="${skillPath('mx-studio')}">
+${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
+</workbench-video-skill>
+按 ${repositoryRoot}/console/scripts/motion-format.md 的 createScene 接口交付。相对参考链接从 Skill 文件所在目录解析。启用角色时使用 ${skillPath('xixi-motion')} 和 ${repositoryRoot}/production/xixi-motion/head-motion-library/README.md；需要配音或音频对齐时使用 ${skillPath('voice-sync')}。预览由工作台提供，收到本阶段确认后才继续。`
     : production && task.stage >= 5 && task.stage <= 6
     ? `先读取 ${skillPath('script-to-video')} 与 ${skillPath('mx-studio')}。涉及角色时读取 ${skillPath('xixi-motion')}，安排字幕或配音时读取 ${skillPath('voice-sync')}。使用当前阶段交付格式；其中的样片只用于参考。`
     : '';
@@ -76,8 +109,8 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '根据本片口播设计视觉方向，为历史任务提供三个可比较的方向和对应的参考图，等待用户选择。',
-    '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台用 Motion 渲染为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
-    '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台用 Motion Showreel 逐镜渲染和发布，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
+    '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
+    '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台将场景发布到预览框，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
     '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
     '准备每个目标平台的标题与正文，保存 copy-<platform>.md 于 workspace 根目录并列入 artifacts。工作台会读取已确认的口播快照，从确认的各画幅预览导出 MP4、封面和 ZIP；不自行重复导出、存草稿或发布。'
   ];
@@ -94,7 +127,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const previousCandidates = usesTopicSkill(task)
     ? (keepTopicDraft ? stageCandidates.slice(-1) : [])
     : stageCandidates.slice(-2);
-  const relevantConfirmed = production && task.stage === 7
+  const relevantConfirmed = videoStage
     ? confirmed.filter(item=>item.stage>=2)
     : production && task.stage >= 8
     ? confirmed.filter(item=>(task.stage===8?[4,7]:[2,4,8]).includes(item.stage)) : confirmed;
@@ -119,11 +152,11 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   ${transcriptInstructions}
   ${topicInstructions}
   ${courseSubtitles.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(courseSubtitles) : ''}
-  ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${shortPreview && [6,7].includes(task.stage) ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
+  ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
   ${production && task.stage === 7 ? `若本次要求配音，读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md。该目录是第4步确认稿的哈希校验副本；不从当前草稿或样片取词。通过 workbench.py prepare 创建本轮请求，按用户选声生成、对齐，再用 bind-motion 接到本轮各画幅 JSON。用户指定声音优先；清禾 qinghe 是可选的课程克隆女声，四种模型内置声音仍可选择。没有配音要求不自动合成；缺少模型、权限或可靠时间戳就明确阻塞，不用估计秒数冒充已对齐。` : ''}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
-  ${task.stage >= 5 && task.stage <= 7 && !revisingProduction ? (production ? '工作台使用固定版本 Motion Showreel 负责逐镜发布、预览和导出；模型只提交当前阶段文件，无需读取独立渲染器的启动指南。' : '使用 '+repositoryRoot+'/vendor/skills/motion-showreel/SKILL.md，参照 references/progress.md，以确定性的 render(t) 组织 ./motion 工程。只有预览已确认且进入材料包步骤后才导出。') : ''}
+  ${!production && task.stage >= 5 && task.stage <= 7 ? '接续本任务已有的 ./motion 工程，沿用其时间轴，以确定性的 render(t) 更新预览画面。' : ''}
   工作台转发工具活动。需要精确进度时可以把 JSONL 写入 ./agent-progress.jsonl，每行 {"client_event_id":"唯一ID","message":"实际进展"}；不写凭据或环境变量。
   下列JSON是任务及已确认版本。只执行当前阶段，已有决定直接复用；返修反馈优先。\n${JSON.stringify({ task_id: task.task_id, run_id: task.run_id, revision: task.revision, stage: task.stage, request: task.request, confirmed:relevantConfirmed, feedback: promptFeedback, previous_candidates: previousCandidates })}`;
 }
@@ -134,7 +167,10 @@ export function prepareStage(task, store, repositoryRoot) {
   const workspace = store.workspace(id), runDir = path.join(store.directory(id), 'runs', runId);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   stageDraftVideo(task, store, digest);
-  if (task.workflow === workflow && (task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview'))) snapshotVoiceInput(task, store.directory(id), workspace);
+  if (usesVideoSkill(task)) {
+    const context = snapshotVoiceInput(task, store.directory(id), workspace);
+    if (!context) throw Error('缺少第4步已确认的口播稿，请先确认口播稿再制作视频。');
+  }
   if (task.workflow === workflow && task.stage === 7 && task.video_flow === 'mx-studio-short-preview') {
     const decision = task.decisions.find(item => item.stage === 6);
     const candidate = task.candidates.find(item => item.candidate_id === decision?.candidate_id && item.sha256 === decision?.sha256);
@@ -177,6 +213,25 @@ export function prepareStage(task, store, repositoryRoot) {
     : [];
   let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles)
     + '\n最终回复只写一个 JSON 对象，必须满足此结构：' + JSON.stringify(schema);
+  if (usesVideoSkill(task)) {
+    const drafts = [];
+    for (const event of [...task.events].reverse()) {
+      if (event.stage !== task.stage) break;
+      if (!['failed','interrupted','cancelled'].includes(event.type) || !/^[a-f0-9-]{36}$/.test(event.run_id)) continue;
+      for (const format of task.formats) {
+        const name = `motion/${event.run_id}/${format}.json`;
+        try {
+          const file = safeFile(workspace, name);
+          if (fs.statSync(file).size > 2_000_000) continue;
+          const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (Array.isArray(plan.shots)) drafts.push({path:name, shots:plan.shots.length});
+        } catch { /* An interrupted draft may not yet contain a readable manifest. */ }
+      }
+      if (drafts.length >= 3 * task.formats.length) break;
+    }
+    if (drafts.length) prompt += '\n本阶段续跑，已有未确认草稿：' + JSON.stringify(drafts)
+      + '。优先核对镜头覆盖完整的清单、对应场景和本轮确认输入。符合要求的已有文件直接列入 artifacts 提交，仅补缺失部分。占位清单不能作为成片。';
+  }
   if (task.workflow === workflow && task.stage === 1) {
     const transcript = courseTranscriptPath(runId);
     fs.mkdirSync(path.dirname(path.join(workspace, transcript)), {recursive:true});

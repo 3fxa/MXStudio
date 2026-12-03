@@ -1,0 +1,5 @@
+/* The workbench owns approvals and exports. This frame is for playback and production progress. */
+.workbench-preview :is(#toggle-inspector, #save, #export, #local-workspace, #sound-panel, #save-status, [data-mute]),
+.workbench-preview .statusbar:not(:has(.error)) {
+  display: none !important;
+}

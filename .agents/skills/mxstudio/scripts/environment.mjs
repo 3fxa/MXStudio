@@ -28,10 +28,8 @@ export function dependenciesInstalled() {
 }
 
 function browserProbe() {
-  // Use Motion's actual browser selection (including CHROME_PATH and system Chrome).
-  // Its CLI helpers may exit the process on failure, so run them in a child.
-  const script = `import { loadChromium, launch } from ${JSON.stringify(pathToFileURL(path.join(root,'vendor/skills/motion-showreel/scripts/lib/browser.mjs')).href)};
-    const browser = await launch(await loadChromium(process.cwd()));
+  const script = `import { openRenderBrowser } from ${JSON.stringify(pathToFileURL(path.join(consoleRoot,'scripts/scene-renderer.mjs')).href)};
+    const browser = await openRenderBrowser();
     try {
       const page = await browser.newPage();
       await page.setContent('<canvas width="32" height="32"></canvas>');

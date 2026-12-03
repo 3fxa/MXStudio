@@ -11,9 +11,9 @@ from the surrounding MXStudio task view.
 Online: deterministic scene preview and browser-local session storage; MP4 export
 is disabled. No narration or audio tracks are included in this example project.
 
-Local: scripts/serve-workbench.mjs connects the same editor to the original
-vendor/skills/motion-showreel/scripts/editor.mjs backend. The export pipeline is unchanged.
-Export remains disabled in style/production stages and available in final review.
+Local: scripts/serve-workbench.mjs connects the preview to the upstream editor
+service. MXStudio publishes read-only scene snapshots for playback and uses its
+own renderer to export the approved film when preparing the delivery package.
 
 No mascot is included in this version.
 

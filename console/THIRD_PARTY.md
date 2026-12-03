@@ -12,7 +12,7 @@
 
 `public/motion/editor/` 中的编辑器来自仓库固定的 [ConardLi/garden-skills@9578a34](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills/motion-showreel/assets/editor)。MIT许可原文见 [vendor/licenses/garden-skills-LICENSE](../vendor/licenses/garden-skills-LICENSE)。
 
-`vendor/` 原件不变；本目录中的副本适配相对资源路径、同源接口、关键帧与播放时间通信、静态预览及无声音轨状态。后台直接使用vendor中的 `scripts/editor.mjs`。适配摘要见 `public/motion/editor/NOTICE.txt`。
+安装包按 `vendor/sources.lock.json` 收录预览界面、编辑器服务与读取镜头和音轨所需的依赖。本目录中的编辑器副本适配相对资源路径、同源接口、播放时间通信、静态预览及无声音轨状态。适配摘要见 `public/motion/editor/NOTICE.txt`。
 
 ## Noto Sans CJK
 
@@ -22,7 +22,7 @@
 
 ACP stdio 客户端使用官方 [Agent Client Protocol TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk)，版本固定于锁文件，Apache-2.0 许可随 npm 包分发。
 
-Playwright、Tone.js 和用于打包 ZIP 的 [fflate](https://github.com/101arrowz/fflate) 按 `package-lock.json` 安装到控制台的 `node_modules/`。fflate 的 MIT 许可随 npm 包分发。
+Playwright 和用于打包 ZIP 的 [fflate](https://github.com/101arrowz/fflate) 按 `package-lock.json` 安装到控制台的 `node_modules/`。fflate 的 MIT 许可随 npm 包分发。
 
 登录二维码使用 [node-qrcode](https://github.com/soldair/node-qrcode) 在本机生成，MIT 许可随 npm 包分发。B 站字幕接口的二进制字段参考 [字幕流程记录](https://github.com/ccBilly-aipm/bilibili-ai-subtitle/blob/main/docs/FLOW_CN.md)。
 

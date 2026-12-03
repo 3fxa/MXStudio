@@ -44,7 +44,7 @@ node .agents/skills/mxstudio/scripts/install.mjs
 | 05视觉风格、06制作、07返修 | [script-to-video](.agents/skills/script-to-video/SKILL.md) |
 | 07预览验收及各阶段审查 | [review-delivery](.agents/skills/review-delivery/SKILL.md) |
 | 08发布包、09发布与沉淀 | [prepare-publication](.agents/skills/prepare-publication/SKILL.md) |
-| 上游视频能力 | [两份完整Skill与固定版本](vendor/README.md) |
+| 上游视频能力 | [Motion Showreel 预览组件和 SGLang Explainer Skill 的固定版本](vendor/README.md) |
 | 画面设计、角色动作、配音时间轴 | [mX Studio](.agents/skills/mx-studio/SKILL.md)、[曦曦动作](.agents/skills/xixi-motion/SKILL.md)、[配音匹配](.agents/skills/voice-sync/SKILL.md) |
 | 控制台开发 | [接口设计](docs/console-interface.md)、[代码约定](docs/code-conventions.md)、[运行环境](docs/video-runtime.md) |
 | 设计依据 | [设计文档](docs/inputs/设计文档.md)、[参考取舍](docs/reference-analysis.md) |

@@ -72,6 +72,7 @@ def tool_activity(_call_id, name, arguments):
         "read_file": "正在读取资料", "search_files": "正在查找资料",
         "write_file": "正在写入成果", "patch": "正在修改草稿",
         "save_motion_plan": "正在保存分镜工程", "terminal": "正在运行本机制作工具",
+        "synthesize_narration": "Hermes 正在合成确认稿配音", "bind_narration": "Hermes 正在绑定配音和字幕",
     }
     target = (arguments.get("path") if isinstance(arguments, dict) else "") or ""
     artifact = Path(target).name if isinstance(target, str) else ""
@@ -295,6 +296,10 @@ def describe_model_settings(config, requested_model):
     return result
 
 
+class IterationLimitReached(RuntimeError):
+    pass
+
+
 def main():
     home = Path(os.environ.get("HERMES_HOME") or (
         Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.name == "nt" else Path.home() / ".hermes"))
@@ -352,6 +357,10 @@ def main():
         from uuid import UUID
         run_id = str(UUID(os.environ["XIXI_RUN_ID"]))
         save_motion = register_motion_tool(request["motion_formats"], run_id)
+        if (Path.cwd() / "voice-input" / run_id / "context.json").is_file():
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from hermes_voice import register_voice_tools
+            register_voice_tools(run_id, request["motion_formats"], emit)
         toolsets.append("mxstudio_motion")
     if not chat and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
         toolsets.append("terminal")
@@ -438,6 +447,8 @@ def main():
             result = agent.run_conversation(prompt, system_message=None if topic_turn else host_context, conversation_history=history)
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
+                if str(result.get("turn_exit_reason", "")).startswith(("max_iterations_reached", "budget_exhausted")):
+                    raise IterationLimitReached("Hermes 达到本轮迭代上限")
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
             problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
             if structured_edit:
@@ -473,7 +484,9 @@ if __name__ == "__main__":
             main()
         except Exception as error:
             message = str(error).lower()
-            if isinstance(error, ImportError):
+            if isinstance(error, IterationLimitReached):
+                code = "iteration_limit"
+            elif isinstance(error, ImportError):
                 code = "dependencies"
             elif "401" in message or "invalid api key" in message:
                 code = "auth"

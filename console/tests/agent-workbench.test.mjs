@@ -94,6 +94,12 @@ test('confirmed playable sample is frozen and passed to full production', async 
     target_stage:7, client_request_id:randomUUID()}).task;
   assert.equal(fork.decisions.find(item => item.stage === 6).candidate_id, sample.candidate_id);
   assert.ok(fs.existsSync(path.join(store.directory(fork.task_id), 'preview', run.run_id, 'portrait_3_4', '.showreel-progress/status.json')));
+  const draft = 'motion/' + production.run_id + '/portrait_3_4.json';
+  fs.mkdirSync(path.dirname(path.join(workspace, draft)), {recursive:true});
+  fs.copyFileSync(path.join(workspace, plan), path.join(workspace, draft));
+  store.fail(task.task_id, production.run_id, 'iteration limit');
+  const resumed = prepareStage(store.start(task.task_id), store, repositoryRoot);
+  assert.ok(resumed.prompt.includes(JSON.stringify({path:draft, shots:1})));
 });
 
 test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
@@ -491,6 +497,29 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.equal(api.runner.jobs.get(id).runId,original.run_id);
   assert.equal(launches,5); assert.equal(stops,3);
   assert.equal((await call(base+'/motion',{})).status,400);
+  const sample = api.store.create({request:'制作代表短段', formats:['portrait']});
+  sample.stage = 6;
+  sample.decisions = [{stage:4}];
+  api.store.write(sample);
+  const sampleRun = api.store.start(sample.task_id);
+  const sampleRoute = '/api/tasks/' + sample.task_id;
+  const sampleView = await call(sampleRoute+'/motion',{format:'portrait',view_stage:6});
+  assert.equal(sampleView.status,200);
+  const progressUrl = new URL('/api/progress',sampleView.url);
+  const readProgress = async () => (await fetch(progressUrl)).json();
+  const initial = await readProgress();
+  assert.equal(initial.current,'sample');
+  assert.equal(initial.preview,null);
+  assert.deepEqual(initial.stages.map(s=>s.name),['口播稿','代表短段','完整视频制作','整片审阅','材料包导出']);
+  assert.deepEqual(initial.stages.map(s=>s.status),['ready','running','pending','pending','pending']);
+  api.store.progress(sample.task_id,sampleRun.run_id,{message:'正在制作第二镜',client_event_id:'scene-2'});
+  assert.equal((await readProgress()).stages[1].message,'正在制作第二镜');
+  assert.equal((await call(sampleRoute+'/motion-state')).progress.stages[1].message,'正在制作第二镜');
+  api.store.fail(sample.task_id,sampleRun.run_id,'场景文件缺失');
+  const failedSample = (await readProgress()).stages[1];
+  assert.equal(failedSample.status,'failed');
+  assert.equal(failedSample.message,'场景文件缺失');
+  assert.equal((await fetch(progressUrl,{headers:{Origin:'https://example.org'}})).status,403);
   // Style and keyframe review use an empty, task-specific native progress view.
   // It must not present the example video as an output of this task.
   let videoTask = api.store.get(id);

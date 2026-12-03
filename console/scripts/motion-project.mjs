@@ -75,15 +75,27 @@ export function adaptWorkbenchEditor(server, routes) {
   const original = server.listeners('request')[0];
   server.removeListener('request', original);
   server.on('request', (req, res) => {
-    if (!routes.includes(req.url?.split('?')[0])) return original.call(server, req, res);
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(403, {'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify({error:'制作预览为只读'})); return;
+    }
+    const pathname = req.url?.split('?')[0];
+    const client = pathname === '/__showreel-editor/editor.js';
+    if (!routes.includes(pathname) && !client) return original.call(server, req, res);
     const port = server.address().port;
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (!hosts.includes(req.headers.host) || (req.headers.origin && !hosts.some(host => req.headers.origin === `http://${host}`))) {
       res.writeHead(403); res.end(); return;
     }
-    if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
+    if (client) {
+      res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'no-store'});
+      res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(path.join(root, 'console/public/motion/editor/editor.js'))); return;
+    }
     const file = path.join(root, 'vendor/skills/motion-showreel/assets/editor/index.html');
+    const styles = fs.readFileSync(path.join(root, 'console/public/motion/editor/workbench-preview.css'), 'utf8');
     const html = fs.readFileSync(file, 'utf8')
+      .replace('</head>', '<style>' + styles + '</style></head>')
+      .replace('<body>', '<body class="workbench-preview">')
       .replace(/\s*<a class="brand"[^>]*>[^<]*<\/a>/, '')
       .replace('<div class="timeline-toolbar">', '<div class="timeline-toolbar" hidden>');
     res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
@@ -110,6 +122,8 @@ export async function createSceneEditor(createEditorServer, directory, options) 
       if (!/^(?:assets\/|index\.html$|player\.js$|runtime\.js$|scene\.json$|audio\/final\.wav$)/.test(name))
         return original.call(server, req, res);
       const file = safeFile(directory, name);
+      // Use the editor's byte-range responses for seeking through the original narration.
+      if (name === 'audio/final.wav' && req.headers.origin !== 'null') return original.call(server, req, res);
       res.writeHead(200, {'Content-Type': types[path.extname(file)] || 'application/octet-stream',
         'Access-Control-Allow-Origin':'*', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
       if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);

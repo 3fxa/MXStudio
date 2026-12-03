@@ -49,6 +49,7 @@ class FinalMotionHandoffTests(unittest.TestCase):
         agent = Mock(session_id='fixture', run_conversation=Mock(side_effect=generate))
         modules = {
             'hermes_bootstrap': SimpleNamespace(),
+            'hermes_constants': SimpleNamespace(parse_reasoning_effort=lambda _: None),
             'hermes_cli.config': SimpleNamespace(load_config=lambda: {'model': {'default': 'fixture'}}),
             'hermes_cli.env_loader': SimpleNamespace(load_hermes_dotenv=lambda **kwargs: None),
             'hermes_cli.runtime_provider': SimpleNamespace(resolve_runtime_provider=lambda **kwargs: {}),
