@@ -101,7 +101,9 @@ try {
   assert.equal(digest(bytes), archive.sha256);
   const materials = unzipSync(bytes);
   fs.writeFileSync(path.join(root, 'MXStudio.zip'), bytes);
-  for (const name of ['copy-xhs.md', 'narration.md', 'cover.png', 'video-portrait_3_4.mp4']) {
+  const names = ['copy-xhs.md', 'cover.png', 'video-portrait_3_4.mp4'];
+  assert.deepEqual(Object.keys(materials).sort(), [...names].sort());
+  for (const name of names) {
     assert.ok(materials[name]?.length > 0, name);
     assert.equal(digest(materials[name]), final.artifacts.find(file => file.path === name).sha256);
     fs.writeFileSync(path.join(root, name), materials[name]);
