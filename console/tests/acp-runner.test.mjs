@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AcpRunner, acpConfig } from '../scripts/acp-runner.mjs';
 import { TaskStore } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
+import { agentModelSettings } from '../scripts/agent-model-settings.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
@@ -34,6 +35,8 @@ test('ACP command config rejects shells and invalid parameters', () => {
   assert.throws(() => acpConfig({MXSTUDIO_ACP_COMMAND:'agent',MXSTUDIO_ACP_ARGS:'--foo'}), /JSON/);
   assert.throws(() => acpConfig({MXSTUDIO_ACP_COMMAND:'agent.ps1'}), /shell/);
   assert.equal(acpConfig({MXSTUDIO_ACP_COMMAND:'agent'}).permissions,'deny');
+  assert.equal(acpConfig({MXSTUDIO_ACP_COMMAND:'codex-acp'}).name,'Codex');
+  assert.equal(acpConfig({MXSTUDIO_ACP_COMMAND:'codex-acp.exe', MXSTUDIO_ACP_NAME:'Local Agent'}).name,'Local Agent');
 });
 
 test('shutting down the workbench also closes an in-flight ACP availability check', async () => {
@@ -43,11 +46,30 @@ test('shutting down the workbench also closes an in-flight ACP availability chec
   assert.equal((await probe).available,false);
 });
 
+test('ACP model choices persist and are applied before a stage prompt', async t => {
+  const {root, store, runner, task} = setup(t, 'settings');
+  const settings = agentModelSettings(root, runner);
+  assert.equal((await settings.get()).model.value, 'fixture-fast');
+  assert.equal((await settings.get({effort:'high'})).effort.value, 'high');
+  assert.equal((await settings.get({fast:'on'})).fast.value, 'on');
+  const restored = agentModelSettings(root, runner);
+  const started = store.start(task.task_id, {provider:'acp'});
+  await runner.launch(started, {modelSettings:restored.selection()}).done;
+  assert.equal(store.get(task.task_id).status, 'waiting');
+  const {model, effort, fast} = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', started.run_id, 'execution.json')));
+  assert.deepEqual({model, effort, fast}, {model:'fixture-fast', effort:'high', fast:'on'});
+  const next = await restored.get({model:'fixture-standard'});
+  assert.equal(next.effort.value, 'low');
+  assert.equal(next.fast, undefined);
+  await assert.rejects(restored.get({fast:'on'}), /不支持此选项/);
+  assert.deepEqual(restored.selection(), {model:'fixture-standard'});
+});
+
 test('production launcher starts an ACP workbench from environment and serves its provider', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-acp-launch-'));
   const launcher = path.join(repositoryRoot,'.agents/skills/mxstudio/scripts/start.mjs');
   const child = spawn(process.execPath,[launcher,'--port','0'], {env:{...process.env, XIXI_DATA_DIR:root,
-    MXSTUDIO_RUNNER:'acp', MXSTUDIO_ACP_COMMAND:process.execPath, MXSTUDIO_ACP_ARGS:JSON.stringify([fixture])},
+    MXSTUDIO_RUNNER:'acp', MXSTUDIO_ACP_NAME:'ACP Agent', MXSTUDIO_ACP_COMMAND:process.execPath, MXSTUDIO_ACP_ARGS:JSON.stringify([fixture])},
     stdio:['ignore','pipe','pipe','ipc'],windowsHide:true});
   // Windows may emit exit without close after the parent disconnects the IPC pipe.
   const exited = once(child,'exit');
@@ -71,6 +93,7 @@ test('production launcher starts an ACP workbench from environment and serves it
   const {providers} = await response.json();
   assert.equal(providers[0].id,'acp');
   assert.equal(providers[0].available,true);
+  assert.equal(providers[0].name,'fixture');
 });
 
 test('ACP handshake, file callbacks, progress and immutable narration work through normal approval API', async t => {

@@ -227,6 +227,74 @@ def register_motion_tool(formats, run_id):
     return save
 
 
+def configured_model(config):
+    model = config.get("model", {})
+    return os.environ.get("MXSTUDIO_HERMES_MODEL") or (
+        model.get("default") if isinstance(model, dict) else model
+    )
+
+
+def reasoning_config(config, model, effort=None):
+    from hermes_constants import parse_reasoning_effort
+    if effort is not None:
+        return parse_reasoning_effort(effort)
+    try:
+        from hermes_constants import resolve_reasoning_config
+    except ImportError:
+        return parse_reasoning_effort(config.get("agent", {}).get("reasoning_effort"))
+    return resolve_reasoning_config(config, model)
+
+
+def describe_model_settings(config, requested_model):
+    from hermes_constants import VALID_REASONING_EFFORTS
+    current = configured_model(config)
+    model = requested_model or current
+    if not model:
+        return {}
+    model_config = config.get("model")
+    provider = os.environ.get("MXSTUDIO_HERMES_PROVIDER") or (
+        model_config.get("provider", "") if isinstance(model_config, dict) else ""
+    )
+    models = [current] if current else []
+    labels = {}
+    if not os.environ.get("MXSTUDIO_HERMES_LOCAL_URL"):
+        try:
+            from hermes_cli.inventory import build_models_payload, load_picker_context
+            ctx = load_picker_context().with_overrides(current_provider=provider, current_model=current)
+            catalog = build_models_payload(ctx, probe_custom_providers=False, probe_current_custom_provider=True,
+                                           for_picker=True, non_blocking_catalogs=True)
+            active = next((row for row in catalog["providers"] if row.get("is_current")), {})
+            models.extend(active.get("models", []))
+        except ImportError:
+            pass  # Older Hermes source installs can still show their configured model.
+    models = list(dict.fromkeys(value for value in models if isinstance(value, str) and value))
+    try:
+        from agent.models_dev import get_model_info
+        for value in models:
+            info = get_model_info(provider, value, allow_network=False)
+            if not info and "/" in value:
+                publisher, model_id = value.split("/", 1)
+                info = get_model_info(publisher, model_id, allow_network=False)
+            if info:
+                labels[value] = info.name
+    except ImportError:
+        pass
+    try:
+        from hermes_cli.main_provider_setup import _main_model_reasoning_efforts
+        efforts = _main_model_reasoning_efforts(model, provider)
+    except ImportError:
+        efforts = VALID_REASONING_EFFORTS
+    result = {"model": {"value": model, "options": [{"value": value, "name": labels.get(value, value)} for value in models]}}
+    if efforts:
+        reason = reasoning_config(config, model)
+        effort = (reason.get("effort", "none") if reason else "default")
+        values = list(dict.fromkeys([effort, *efforts, "none"]))
+        result["effort"] = {"value": effort, "options": [
+            {"value": value, "name": {"default": "默认", "none": "关闭"}.get(value, value.title())} for value in values
+        ]}
+    return result
+
+
 def main():
     home = Path(os.environ.get("HERMES_HOME") or (
         Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.name == "nt" else Path.home() / ".hermes"))
@@ -242,6 +310,10 @@ def main():
     import hermes_bootstrap  # activates the SDK dependency generation on source installs
     from hermes_cli.config import load_config
     from hermes_cli.env_loader import load_hermes_dotenv
+    if sys.argv[1:2] == ["--model-settings"]:
+        load_hermes_dotenv(hermes_home=home, project_env=repository / ".env")
+        emit("model_settings", controls=describe_model_settings(load_config(), sys.argv[2] if len(sys.argv) > 2 else ""))
+        return
     from hermes_cli.runtime_provider import resolve_runtime_provider
     from run_agent import AIAgent
 
@@ -253,10 +325,8 @@ def main():
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
-    model_config = config.get("model", {})
-    model = os.environ.get("MXSTUDIO_HERMES_MODEL") or (
-        model_config.get("default") if isinstance(model_config, dict) else model_config
-    )
+    selected = request.get("model_settings") or {}
+    model = selected.get("model") or configured_model(config)
     local_url = os.environ.get("MXSTUDIO_HERMES_LOCAL_URL")
     if local_url and urlparse(local_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("MXSTUDIO_HERMES_LOCAL_URL 必须是本机模型服务地址。")
@@ -302,6 +372,9 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
+    reason = reasoning_config(config, model, selected.get("effort"))
+    if reason is not None:
+        arguments["reasoning_config"] = reason
     last_heartbeat = time.monotonic()
     receiving = False
 
@@ -388,7 +461,8 @@ def main():
             prompt = problem
         if chat and request.get("edit_requested"):
             emit("text", text=result["final_response"])
-        emit("result", text=result["final_response"], session_id=agent.session_id, model=model, **updated)
+        effort = reason.get("effort", "none") if reason else None
+        emit("result", text=result["final_response"], session_id=agent.session_id, model=model, effort=effort, **updated)
     finally:
         agent.close()
 

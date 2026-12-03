@@ -2,11 +2,37 @@ import { courseTranscriptPath, maxTaskRequestLength, stagesFor, taskRequestLimit
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles } from './demo-data.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
+import { bindModelSettings } from './agent-model-settings.mjs';
 import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'处理中', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
+const agentLogos = { hermes:'third-party/hermes-agent/logo.png', codex:'third-party/openai-codex/logo.png' };
+let activeAgent;
+function showAgentConnection(state = activeAgent?.available ? 'ready' : 'offline') {
+  const { id, name } = activeAgent || {};
+  const brand = id === 'hermes' || /\bhermes\b/i.test(name) ? 'hermes'
+    : id === 'codex' || /\bcodex\b/i.test(name) ? 'codex' : 'agent';
+  const label = { hermes:'Hermes', codex:'Codex', agent:name || 'Agent' }[brand];
+  const status = { ready:'可用', offline:'未连接', reconnecting:'正在重连' }[state];
+  const indicator = $('#connection');
+  indicator.dataset.agent = brand;
+  indicator.dataset.state = state;
+  indicator.title = `${label} · ${status}`;
+  const trigger = $('#agent-settings-trigger');
+  trigger.disabled = !activeAgent?.available;
+  trigger.setAttribute('aria-label', `${label} 模型设置`);
+  const mark = indicator.querySelector('.agent-mark'), agentName = indicator.querySelector('.agent-name');
+  const logo = indicator.querySelector('.agent-logo');
+  const asset = agentLogos[brand];
+  mark.hidden = agentName.hidden = Boolean(asset);
+  mark.textContent = 'A';
+  agentName.textContent = label;
+  logo.hidden = !asset;
+  if (asset && logo.getAttribute('src') !== asset) logo.src = asset;
+  indicator.querySelector('.agent-status').textContent = `${label} ${status}`;
+}
 const tokenFromLink = new URLSearchParams(location.hash.slice(1)).get('token');
 if (tokenFromLink) { localStorage.setItem('xixi_ui_token', tokenFromLink); sessionStorage.removeItem('xixi_ui_token'); history.replaceState(null, '', location.pathname + location.search); }
 const token = localStorage.getItem('xixi_ui_token') || sessionStorage.getItem('xixi_ui_token') || '';
@@ -57,6 +83,7 @@ async function request(route, data, raw = false) {
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
+const modelSettings = bindModelSettings(request);
 const bilibili = bindBilibiliLogin(request, async ({ taskId, runId }, skip) => {
   if (currentId !== taskId || demo) return;
   await request(`/api/tasks/${taskId}/start`, { run_id: runId, skip_bilibili_login: skip });
@@ -597,7 +624,7 @@ async function connectEvents(id, controller) {
       const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers: { 'X-Workbench-Token':token }, signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
       if (controller.signal.aborted) return;
-      $('#connection').textContent = '';
+      showAgentConnection();
       scheduleRefresh(id, 0);
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       while (!controller.signal.aborted) {
@@ -614,7 +641,7 @@ async function connectEvents(id, controller) {
       }
     } catch (error) { if (controller.signal.aborted) return; }
     if (controller.signal.aborted) return;
-    $('#connection').textContent = '正在重连';
+    showAgentConnection('reconnecting');
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
 }
@@ -723,9 +750,11 @@ if (demoEntry) enterDemo();
 try {
   const session = await request('/api/agent/session');
   bilibili.setConnected(session.bilibili_connected === true);
-  $('#connection').textContent = '';
+  activeAgent = session.providers[0];
+  showAgentConnection();
+  if (activeAgent?.available) void modelSettings.load();
   await taskList();
   const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
-  else if (!demo && !session.providers[0]?.available) notice(session.providers[0]?.error || '无法开始创作，请检查 Agent 是否已启动。');
-} catch (error) { notice(error.message); $('#connection').textContent = '未连接'; }
+  else if (!demo && !activeAgent?.available) notice(activeAgent?.error || '无法开始创作，请检查 Agent 是否已启动。');
+} catch (error) { notice(error.message); showAgentConnection('offline'); }

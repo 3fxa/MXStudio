@@ -55,7 +55,7 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','xiaohongshu.mjs',
   ].map(name=>'console/scripts/'+name),
@@ -64,9 +64,10 @@ const runtimeEntries = [
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
+    'agent-model-settings.mjs','app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
+    'third-party/hermes-agent/logo.png','third-party/hermes-agent/LICENSE','third-party/openai-codex/logo.png',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),
     ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
     ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),

@@ -8,7 +8,29 @@
 <body class="live">
   <header class="live-header">
     <a class="live-brand" href="/"><span class="live-brand-mark" aria-hidden="true">✳︎</span>MXStudio</a>
-    <div><span id="connection" class="muted">正在连接</span><button id="bilibili-logout" class="textbtn" type="button" hidden>断开 B 站</button><button id="demo-toggle" class="textbtn" type="button">查看演示</button></div>
+    <div>
+      <button id="bilibili-logout" class="textbtn" type="button" hidden>断开 B 站</button>
+      <button id="demo-toggle" class="textbtn" type="button">查看演示</button>
+      <div id="connection" class="agent-connection" data-state="checking" title="正在检测 Agent">
+        <button id="agent-settings-trigger" type="button" popovertarget="agent-settings" aria-label="Agent 模型设置" disabled>
+          <span class="agent-mark" aria-hidden="true">·</span>
+          <span class="agent-name" aria-hidden="true">Agent</span>
+          <img class="agent-logo" alt="" width="26" height="26" hidden>
+          <span id="agent-model-name" hidden></span>
+          <span id="agent-effort-label" hidden></span>
+          <span id="agent-fast-indicator" aria-label="Fast 模式已开启" hidden>⚡︎</span>
+        </button>
+        <span class="agent-status" role="status">正在检测 Agent</span>
+        <section id="agent-settings" popover aria-label="模型设置">
+          <div class="agent-settings-controls">
+            <div id="agent-model-field" class="agent-settings-field" hidden><label for="agent-model">模型</label><select id="agent-model"></select></div>
+            <div id="agent-effort-field" class="agent-settings-field" hidden><label for="agent-effort">Effort</label><select id="agent-effort"></select></div>
+            <button id="agent-fast" type="button" aria-pressed="false" title="Fast 模式会增加用量" hidden><span aria-hidden="true">⚡︎</span> Fast 1.5×</button>
+          </div>
+          <p id="agent-settings-status" role="status" hidden></p>
+        </section>
+      </div>
+    </div>
   </header>
   <main class="live-layout">
     <aside class="live-sidebar">

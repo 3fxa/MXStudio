@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createInterface } from 'node:readline';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { promisify } from 'node:util';
 import { courseUrl, readCourse } from './course-input.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
-import { safeFile } from './agent-store.mjs';
+import { requireThat, safeFile } from './agent-store.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
 import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
@@ -14,6 +15,8 @@ import { StageRunner, prepareStage } from './stage-runner.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
+
+const runFile = promisify(execFile);
 
 export class HermesRunner extends StageRunner {
   constructor({ store, repositoryRoot, executable, permissions, spawnProcess = spawn, bilibiliSession }) {
@@ -29,7 +32,32 @@ export class HermesRunner extends StageRunner {
     return { id: 'hermes', available: result.status === 0, version: result.status === 0 ? result.stdout.trim().slice(0, 200) : null,
       execution: {...this.settings, transport:this.pluginRuns?'plugin-runs':'sdk-worker'} };
   }
-  async runTopicTurn(job, prompt, budget) {
+  async modelSettings(saved, change) {
+    if (this.pluginRuns) {
+      requireThat(!change, 'Hermes Runs 的模型设置由网关管理', 409);
+      return {controls:{}, selected:{}};
+    }
+    const {command, args} = this.invocation;
+    const model = change?.model ?? saved.model ?? '';
+    let controls;
+    try {
+      const {stdout} = await runFile(command, [...args, '--model-settings', model], {timeout:12000, windowsHide:true,
+        cwd:this.repositoryRoot, env:workerEnv(this.repositoryRoot, 'workspace')});
+      const line = stdout.split('\n').find(value => value.startsWith('{"type": "model_settings"'));
+      controls = line ? JSON.parse(line).controls : {};
+    } catch { requireThat(false, '无法读取 Hermes 模型设置，请检查本机 Hermes 配置', 502); }
+    const selected = {};
+    for (const key of ['model', 'effort', 'fast']) {
+      const value = change?.[key] ?? saved[key];
+      if (value === undefined) continue;
+      const allowed = controls[key]?.options.some(option => option.value === value);
+      requireThat(!Object.hasOwn(change || {}, key) || allowed, '当前 Hermes 模型不支持此选项');
+      if (!allowed) continue;
+      selected[key] = controls[key].value = value;
+    }
+    return {controls, selected};
+  }
+  async runTopicTurn(job, prompt, budget, modelSettings) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-topic-review-'));
     try {
       if (job.stopped) return;
@@ -44,7 +72,7 @@ export class HermesRunner extends StageRunner {
       closed.catch(() => {});
       child.stderr.resume();
       child.stdin.on('error', () => {});
-      child.stdin.end(JSON.stringify({prompt, topic_turn:true, budget}));
+      child.stdin.end(JSON.stringify({prompt, topic_turn:true, budget, model_settings:modelSettings}));
       let result, errorCode;
       for await (const line of createInterface({input:child.stdout, crlfDelay:Infinity})) {
         if (line.length > 400000) continue;
@@ -59,7 +87,7 @@ export class HermesRunner extends StageRunner {
       fs.rmSync(directory, {recursive:true, force:true});
     }
   }
-  launch(task, { skipLogin = false } = {}) {
+  launch(task, { skipLogin = false, modelSettings = {} } = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, topicExamples} = prepared;
     const courseIntake = task.workflow === workflow && task.stage === 1;
@@ -177,11 +205,11 @@ export class HermesRunner extends StageRunner {
                 ? typeof result[key] === 'string' : Array.isArray(result[key]) && result[key].every(v => typeof v === 'string')) ||
               !['candidate','blocked'].includes(result.kind)) throw Error('Hermes 阶段结果不符合字段约定');
           fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({schema_version:1, provider:'hermes',
-            ...settings, session_id:response.session_id, model:response.model}));
+            ...settings, session_id:response.session_id, model:response.model, effort:response.effort}));
           if (Array.isArray(result.artifacts)) {
             result.artifacts = result.artifacts.map(normalizeArtifactPath);
           }
-          const topicTurn = text => this.runTopicTurn(job, text, budget);
+          const topicTurn = text => this.runTopicTurn(job, text, budget, modelSettings);
           if (task.stage !== 2) clearTimeout(totalTimer);
           await this.complete(task,job,result,progress,undefined,topicTurn);
         } catch (failure) {
@@ -211,7 +239,7 @@ export class HermesRunner extends StageRunner {
     const motionFormats = task.workflow === workflow && task.stage === 7 ? task.formats : [];
     if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';
     const submit = text => child.stdin.end(JSON.stringify({prompt:text, topic_examples:topicExamples,
-      required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget}));
+      required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget, model_settings:modelSettings}));
     if (courseIntake) {
       progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
       const previousRunId = task.candidates.findLast(candidate => candidate.stage === 1)?.run_id;

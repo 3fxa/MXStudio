@@ -5,6 +5,14 @@ import { createInterface } from 'node:readline';
 const mode = process.argv[2] || 'normal';
 const pending = new Map();
 let sequence = 0, sessions = 0, promptId, sessionId;
+let model, effort, fast;
+function modelOptions() {
+  const select = (id, category, currentValue, values) => ({id, category, name:id, type:'select', currentValue,
+    options:values.map(value => ({value, name:value}))});
+  return [select('model', 'model', model, ['fixture-fast', 'fixture-standard']),
+    select('reasoning_effort', 'thought_level', effort, model === 'fixture-fast' ? ['low', 'high'] : ['low']),
+    ...(model === 'fixture-fast' ? [select('fast-mode', 'speed', fast, ['off', 'on'])] : [])];
+}
 const send = value => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...value})+'\n');
 const request = (method, params) => new Promise((resolve, reject) => {
   const id = 'agent-'+(++sequence);
@@ -23,7 +31,15 @@ async function handle(message) {
     send({id:message.id, result:{protocolVersion:mode === 'version' ? 999 : 1, agentCapabilities:{}, agentInfo:{name:'fixture',version:'1'}}});
   } else if (message.method === 'session/new') {
     sessionId = 'fixture-session-' + (++sessions);
-    send({id:message.id, result:{sessionId, modes:{currentModeId:'default', availableModes:[{id:'default',name:'Default'}]}}});
+    [model, effort, fast] = ['fixture-fast', 'low', 'off'];
+    send({id:message.id, result:{sessionId, modes:{currentModeId:'default', availableModes:[{id:'default',name:'Default'}]},
+      ...(mode === 'settings' ? {configOptions:modelOptions()} : {})}});
+  } else if (message.method === 'session/set_config_option') {
+    const {configId, value} = message.params;
+    if (configId === 'model') [model, effort, fast] = [value, 'low', 'off'];
+    if (configId === 'reasoning_effort') effort = value;
+    if (configId === 'fast-mode') fast = value;
+    send({id:message.id, result:{configOptions:modelOptions()}});
   } else if (message.method === 'session/set_mode') send({id:message.id,result:{}});
   else if (message.method === 'session/cancel') {
     fs.writeFileSync('cancelled.txt', 'yes');

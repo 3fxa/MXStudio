@@ -51,6 +51,12 @@ test('previous stages can be browsed without approving or losing the current sta
   };
   const requests = [];
   let eventStream, refreshFailures = 0;
+  let provider = {id:'hermes',available:true,version:'fixture'};
+  const control = (value, choices) => ({value, options:choices.map(([value,name]) => ({value,name}))});
+  let modelSettings = {
+    model:control('deepseek/deepseek-v4-flash', [['deepseek/deepseek-v4-flash','DeepSeek V4 Flash']]),
+    effort:control('medium', [['medium','Medium'],['high','High']]),
+  };
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
@@ -65,7 +71,20 @@ test('previous stages can be browsed without approving or losing the current sta
       });
       return;
     }
-    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{available:true,version:'fixture'}]}));
+    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[provider]}));
+    if (url.pathname === '/api/agent/model-settings') {
+      const reply = () => res.end(JSON.stringify({settings:modelSettings}));
+      if (req.method === 'GET') return reply();
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        request.body = JSON.parse(body);
+        const [key, value] = Object.entries(request.body)[0];
+        modelSettings[key].value = value;
+        reply();
+      });
+      return;
+    }
     if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
     if (url.pathname === `/api/tasks/${taskId}/motion`) return res.end(JSON.stringify({url:'/motion/scene/index.html'}));
     if (url.pathname === `/api/tasks/${taskId}`) {
@@ -102,6 +121,23 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
   const currentStep = page.locator('#steps [aria-current="step"]');
   await currentStep.filter({ hasText: '研究与计划' }).waitFor();
+  const connection = page.locator('#connection');
+  const logo = connection.locator('.agent-logo');
+  assert.equal(await connection.getAttribute('title'), 'Hermes · 可用');
+  await connection.locator('#agent-model-name').filter({hasText:'DeepSeek V4 Flash'}).waitFor();
+  await connection.getByRole('button', {name:'Hermes 模型设置'}).click();
+  await page.getByLabel('Effort').waitFor();
+  assert.equal(await page.locator('#agent-fast').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await logo.getAttribute('src'), 'third-party/hermes-agent/logo.png');
+  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
+  assert.equal(await logo.isVisible(), true);
+  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
+  const logoStyle = () => logo.evaluate(image => {
+    const {boxShadow, opacity, filter} = getComputedStyle(image);
+    return {boxShadow, opacity, filter};
+  });
+  const readyLogo = await logoStyle();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
@@ -350,8 +386,13 @@ test('previous stages can be browsed without approving or losing the current sta
   task.events.push(event(6,'started'));
   const reconnected = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events'));
   eventStream.end();
+  await page.locator('#connection[data-state="reconnecting"]').waitFor();
+  const offlineLogo = await logoStyle();
+  assert.notDeepEqual(offlineLogo, readyLogo);
   const response = await reconnected;
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
+  await page.locator('#connection[data-state="ready"]').waitFor();
+  assert.deepEqual(await logoStyle(), readyLogo);
   await page.getByText('正在整理研究计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
@@ -390,4 +431,40 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByText('选题暂未通过检查。可以在下方补充要求后重新生成。').waitFor();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await page.locator('#stage-error').isVisible(), false);
+
+  provider = {id:'acp', name:'Codex', available:false};
+  await page.setViewportSize({width:320,height:800});
+  await page.reload();
+  await page.locator('#connection[data-agent="codex"][data-state="offline"]').waitFor();
+  assert.equal(await connection.getAttribute('title'), 'Codex · 未连接');
+  assert.equal(await logo.getAttribute('src'), 'third-party/openai-codex/logo.png');
+  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
+  assert.equal(await logo.isVisible(), true);
+  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
+  assert.deepEqual(await logoStyle(), offlineLogo);
+  assert.ok(await page.locator('.live-header').evaluate(header => header.scrollWidth <= innerWidth));
+  provider.available = true;
+  modelSettings = {
+    model:control('gpt-6.2-sol', [['gpt-6.2-sol','6.2 Sol'],['gpt-6.2-astra','6.2 Astra']]),
+    effort:control('high', [['medium','Medium'],['high','High']]),
+    fast:control('off', [['off','Off'],['on','On']]),
+  };
+  await page.reload();
+  await page.locator('#connection[data-agent="codex"][data-state="ready"]').waitFor();
+  assert.equal((await logoStyle()).filter, 'none');
+  await connection.locator('#agent-model-name').filter({hasText:'6.2 Sol'}).waitFor();
+  await connection.getByRole('button', {name:'Codex 模型设置'}).click();
+  const menu = page.locator('#agent-settings');
+  assert.ok(await menu.evaluate(element => element.getBoundingClientRect().right <= innerWidth));
+  await menu.getByLabel('模型', {exact:true}).selectOption('gpt-6.2-astra');
+  await connection.locator('#agent-model-name').filter({hasText:'6.2 Astra'}).waitFor();
+  await menu.getByLabel('Effort').selectOption('medium');
+  await connection.locator('#agent-effort-label').filter({hasText:'MED'}).waitFor();
+  await menu.getByRole('button', {name:/Fast/}).click();
+  await connection.locator('#agent-fast-indicator').waitFor();
+  assert.equal(await menu.getByRole('button', {name:/Fast/}).getAttribute('aria-pressed'), 'true');
+  await menu.getByRole('button', {name:/Fast/}).click();
+  await connection.locator('#agent-fast-indicator').waitFor({state:'hidden'});
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
 });
