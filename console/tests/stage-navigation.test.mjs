@@ -204,6 +204,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await content.locator('li').textContent(),'对比首次生成和接着生成。');
   assert.doesNotMatch(await content.textContent(),/返修意见|详见附件/);
   assert.equal((await page.locator('#candidate-summary').boundingBox()).y, (await newTask.boundingBox()).y);
+  assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
   const stageView = page.getByRole('region',{name:'当前步骤内容'});
   const footer = page.locator('#review-footer');
   const footerBounds = await footer.boundingBox();
@@ -272,6 +273,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByText('已收到示例修改意见。').waitFor();
   await next.click();
   await page.getByRole('heading', {name:'口播稿'}).waitFor();
+  assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
   assert.equal(await courseSource.isVisible(), false);
   assert.ok((await content.boundingBox()).y < (await feedback.boundingBox()).y);
   assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);

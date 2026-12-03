@@ -15,6 +15,7 @@
   --sidebar-width: 216px;
   --gutter: clamp(24px, 2.5vw, 40px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   block-size: 100dvh;
   overflow: clip;
@@ -399,6 +400,7 @@
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
+.stage-review:not(.course-review) #candidate-content { max-inline-size: none; }
 #candidate-summary[hidden] + .candidate-markdown { margin-block-start: 0; }
 .candidate-markdown > * { margin: 0 0 .8em; }
 .candidate-markdown > :last-child { margin-block-end: 0; }
