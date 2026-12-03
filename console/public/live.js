@@ -305,17 +305,32 @@ function showCandidate(candidate, canApprove) {
     return;
   }
   const isTopic = candidate.stage === 2;
+  const researchPlan = candidate.stage === 3 && candidate.artifacts.find(file => file.path === 'research-plan.md');
   const summary = $('#candidate-summary');
   summary.hidden = isTopic;
-  summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : candidate.summary;
+  summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : researchPlan ? '研究计划' : candidate.summary;
   const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
   $('#candidate-reading').hidden = Boolean(topicDetails);
+  const content = $('#candidate-content');
   if (topicDetails) {
-    $('#candidate-content').replaceChildren();
-    $('#candidate-content').hidden = true;
+    content.replaceChildren();
+    content.hidden = true;
+  } else if (researchPlan) {
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    status.textContent = '正在载入研究计划…';
+    content.replaceChildren(status);
+    content.hidden = false;
+    loadArtifact(researchPlan).then(async response => {
+      const markdown = (await response.text()).trim();
+      if (!markdown) throw Error('研究计划为空');
+      if (status.parentElement === content) renderMarkdown(content, markdown);
+    }).catch(() => {
+      if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
+    });
   } else {
-    renderMarkdown($('#candidate-content'), reading ? reading.outline || '暂无课程大纲' : candidate.content);
+    renderMarkdown(content, reading ? reading.outline || '暂无课程大纲' : candidate.content);
   }
   $('#draft-preview').hidden = !candidate.xhs_draft;
   if (candidate.xhs_draft) {

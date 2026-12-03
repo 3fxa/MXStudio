@@ -30,7 +30,7 @@ test('previous stages can be browsed without approving or losing the current sta
   const candidates = [
     candidate(1,'**标题**：缓存入门\n**课程结构**：\n- 缓存命中的判断\n\n**资料缺口**：无\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),
     candidate(2,topicMarkdown,['选题一','选题二']),
-    candidate(3,'当前研究计划'),
+    candidate(3,'回应返修意见，详见附件 research-plan.md'),
   ];
   candidates[2].artifacts = [{ path:'research-plan.md', sha256:'d'.repeat(64) }];
   const course = candidates[0];
@@ -41,6 +41,8 @@ test('previous stages can be browsed without approving or losing the current sta
   ];
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
   const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
+  const planRoute = `/api/tasks/${taskId}/artifacts/${candidates[2].candidate_id}/${candidates[2].artifacts[0].sha256}`;
+  const researchPlan = '## 讲述顺序\n\n用接龙解释缓存。\n\n- 对比首次生成和接着生成。';
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -75,6 +77,7 @@ test('previous stages can be browsed without approving or losing the current sta
       return res.end(JSON.stringify({task}));
     }
     if (url.pathname === transcriptRoute) return res.end(transcript);
+    if (url.pathname === planRoute) return res.end(researchPlan);
     if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
     if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
@@ -153,7 +156,10 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await approval.isVisible(), false);
   await page.getByRole('button',{name:'03 研究与计划'}).click();
   assert.match(await currentStep.textContent(), /研究与计划$/);
-  assert.equal(await content.locator('p').textContent(),'当前研究计划');
+  await content.getByRole('heading',{name:'讲述顺序'}).waitFor();
+  assert.equal(await content.locator('p').textContent(),'用接龙解释缓存。');
+  assert.equal(await content.locator('li').textContent(),'对比首次生成和接着生成。');
+  assert.doesNotMatch(await content.textContent(),/返修意见|详见附件/);
   assert.equal((await page.locator('#candidate-summary').boundingBox()).y, (await newTask.boundingBox()).y);
   assert.equal(await page.locator('#artifacts button').count(), 0);
   assert.equal(await approval.isVisible(), true);
@@ -336,6 +342,8 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#run-progress').isVisible(), true);
   await page.locator('#run-progress').waitFor({state:'hidden'});
   assert.equal(await page.locator('#notice').textContent(), '');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  await content.getByText('新的研究计划',{exact:true}).waitFor();
 
   // A reconnect must synchronize state even when the stream has no new event to replay.
   Object.assign(task, {status:'running',candidate:null});
