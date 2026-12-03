@@ -753,7 +753,6 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
     task.decisions.push({stage:task.stage, candidate_id:c.candidate_id, choice});
     if (task.stage < demoCandidates.length) {
       showStage(task.stage + 1);
-      if (c.stage <= 4) window.scrollTo({top:0});
     }
     else {
       task.status = 'complete';
