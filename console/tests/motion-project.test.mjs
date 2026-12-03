@@ -114,16 +114,23 @@ test('MP4 export preserves narration timing and pads audio through the final vid
   assert.equal(spoken.codec_name, 'aac');
   assert.equal(Number(video.nb_frames), 24);
   assert.ok(Math.abs(Number(video.duration) - Number(spoken.duration)) < 1 / 12);
-  const pcm = execFileSync('ffmpeg', ['-v','error','-i',out,'-map','0:a:0','-f','s16le','-ar','16000','pipe:1']);
-  function peakAt(seconds) {
+  const decodeAudio = file => execFileSync('ffmpeg', ['-v','error','-i',file,'-map','0:a:0','-f','s16le','-ar','16000','pipe:1']);
+  const pcm = decodeAudio(out);
+  function peakAt(samples, seconds) {
     const offset = Math.round(seconds * 16000) * 2;
     let peak = 0;
-    for (let j = offset; j < offset + 1600; j += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(j)));
+    for (let j = offset; j < offset + 1600; j += 2) peak = Math.max(peak, Math.abs(samples.readInt16LE(j)));
     return peak;
   }
-  assert.ok(peakAt(.2) < 50);
-  assert.ok(peakAt(.6) > 1000);
-  assert.ok(peakAt(1.5) < 50);
+  assert.ok(peakAt(pcm,.2) < 50);
+  assert.ok(peakAt(pcm,.6) > 1000);
+  assert.ok(peakAt(pcm,1.5) < 50);
+  const accelerated = path.join(folder, 'lesson-faster.mp4');
+  await renderer.video(project, {size:'360x480', fps:12, duration:2}, accelerated, audio, 2);
+  const faster = decodeAudio(accelerated);
+  assert.ok(peakAt(faster,.1) < 50);
+  assert.ok(peakAt(faster,.35) > 1000);
+  assert.ok(peakAt(faster,.75) < 50);
 });
 
 test('published sample plays and seeks its frozen WAV in the read-only preview', async t => {
@@ -155,7 +162,9 @@ test('published sample plays and seeks its frozen WAV in the read-only preview',
   const preview = path.join(previewRoot,'.showreel-progress','revisions',revisions.portrait_3_4,'project');
   const original = fs.readFileSync(wav);
   fs.unlinkSync(wav);
-  const app = await createSceneEditor(createEditorServer, preview, {allowExport:false, readOnly:true});
+  let rate = 1;
+  const app = await createSceneEditor(createEditorServer, preview, {allowExport:false, readOnly:true,
+    playbackSettings(next) { if (next !== undefined) rate = next; return {rate,editable:true}; }});
   t.after(() => app.close());
   const chromium = await loadChromium(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const browser = await launch(chromium);
@@ -167,11 +176,22 @@ test('published sample plays and seeks its frozen WAV in the read-only preview',
   await page.waitForFunction(() => window.__showreelEditor?.ready);
   const source = await page.evaluate(() => window.__showreelEditor.audio.currentSrc);
   assert.deepEqual(Buffer.from(await (await fetch(source)).arrayBuffer()), original);
+  const control = page.getByRole('combobox', {name:'播放和导出倍速'});
+  assert.deepEqual(await control.locator('option').allTextContents(), ['1×', '1.2×', '1.5×', '2×']);
+  const unauthorized = await fetch(new URL('/api/playback-rate?rate=2',app.url), {method:'POST'});
+  assert.equal(unauthorized.status, 403);
+  await control.selectOption('1.5');
+  await page.waitForFunction(() => window.__showreelEditor.audio.playbackRate === 1.5);
+  assert.equal(rate, 1.5);
+  await page.reload();
+  await page.waitForFunction(() => window.__showreelEditor?.ready);
+  assert.equal(await control.inputValue(), '1.5');
+  assert.equal(await page.evaluate(() => window.__showreelEditor.audio.playbackRate), 1.5);
   await page.getByRole('button', {name:'播放',exact:true}).click();
   await page.waitForFunction(() => !window.__showreelEditor.audio.paused && window.__showreelEditor.time > .05);
   await page.getByRole('button', {name:'暂停',exact:true}).click();
   assert.ok(await page.evaluate(() => window.__showreelEditor.audio.paused));
   await page.evaluate(() => window.__showreelEditor.seek(1.2));
   assert.ok(Math.abs(await page.evaluate(() => window.__showreelEditor.audio.currentTime) - 1.2) < .05);
-  assert.deepEqual(posts, []);
+  assert.deepEqual(posts.map(url=>new URL(url).pathname), ['/api/playback-rate']);
 });

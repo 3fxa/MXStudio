@@ -1,8 +1,9 @@
 // MX Studio scenes run in an opaque browser frame, never as Node modules.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { safeFile } from './agent-store.mjs';
+import { playbackRates, safeFile } from './agent-store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const runtime = path.join(root, 'console/scripts/motion-scene');
@@ -84,19 +85,36 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
     fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
 }
 
-export function adaptWorkbenchEditor(server, routes) {
+export function adaptWorkbenchEditor(server, routes, playbackSettings) {
   const original = server.listeners('request')[0];
   server.removeListener('request', original);
+  const playbackToken = playbackSettings && randomBytes(24).toString('hex');
   server.on('request', (req, res) => {
+    const pathname = req.url?.split('?')[0];
+    const port = server.address().port;
+    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+    if (pathname === '/api/playback-rate' && playbackSettings) {
+      const headers = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
+      if (req.method !== 'POST' || !hosts.includes(req.headers.host) ||
+          req.headers.origin !== `http://${req.headers.host}` ||
+          req.headers['x-mxstudio-playback-token'] !== playbackToken) {
+        res.writeHead(403, headers); res.end(JSON.stringify({error:'无法修改此预览的倍速'})); return;
+      }
+      try {
+        const url = new URL(req.url, 'http://localhost');
+        const settings = playbackSettings(Number(url.searchParams.get('rate')));
+        res.writeHead(200, headers); res.end(JSON.stringify(settings));
+      } catch (error) {
+        res.writeHead(error.status || 400, headers); res.end(JSON.stringify({error:error.message}));
+      }
+      return;
+    }
     if (!['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(403, {'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify({error:'制作预览为只读'})); return;
     }
-    const pathname = req.url?.split('?')[0];
     const client = pathname === '/__showreel-editor/editor.js';
     if (!routes.includes(pathname) && !client) return original.call(server, req, res);
-    const port = server.address().port;
-    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (!hosts.includes(req.headers.host) || (req.headers.origin && !hosts.some(host => req.headers.origin === `http://${host}`))) {
       res.writeHead(403); res.end(); return;
     }
@@ -106,11 +124,17 @@ export function adaptWorkbenchEditor(server, routes) {
     }
     const file = path.join(root, 'vendor/skills/motion-showreel/assets/editor/index.html');
     const styles = fs.readFileSync(path.join(root, 'console/public/motion/editor/workbench-preview.css'), 'utf8');
-    const html = fs.readFileSync(file, 'utf8')
+    let html = fs.readFileSync(file, 'utf8')
       .replace('</head>', '<style>' + styles + '</style></head>')
       .replace('<body>', '<body class="workbench-preview">')
       .replace(/\s*<a class="brand"[^>]*>[^<]*<\/a>/, '')
       .replace('<div class="timeline-toolbar">', '<div class="timeline-toolbar" hidden>');
+    if (playbackSettings) {
+      const {rate, editable} = playbackSettings();
+      const options = playbackRates.map(value => `<option value="${value}"${value === rate ? ' selected' : ''}>${value}×</option>`).join('');
+      const control = `<select id="playback-rate" aria-label="播放和导出倍速" title="播放和导出倍速" data-token="${playbackToken}" data-editable="${editable}" disabled>${options}</select>`;
+      html = html.replace(/(<a id="scene-link"[^>]*>[^<]*<\/a>)/, '<div class="transport-actions">' + control + '$1</div>');
+    }
     res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
     res.end(req.method === 'HEAD' ? undefined : html);
   });
@@ -120,7 +144,7 @@ export function adaptWorkbenchEditor(server, routes) {
 // for the sandboxed scene; its API and authentication remain with the vendor.
 export async function createSceneEditor(createEditorServer, directory, options) {
   const app = await createEditorServer(directory, options);
-  adaptWorkbenchEditor(app.server, ['/', '/editor']);
+  adaptWorkbenchEditor(app.server, ['/', '/editor'], options.playbackSettings);
   if (!fs.existsSync(path.join(directory, 'scene.json')) ||
       JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
   const upgrade = motionRuntimeUpgrade(directory);

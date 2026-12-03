@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { chromium } from 'playwright';
-import { safeFile } from './agent-store.mjs';
+import { playbackRates, safeFile } from './agent-store.mjs';
 import { motionRuntimeUpgrade } from './motion-project.mjs';
 
 const origin = 'http://mxstudio.invalid';
@@ -115,15 +115,19 @@ export class SceneRenderer {
     return this.withProject(folder, config, async frame => fs.promises.writeFile(output, await frame(time)));
   }
 
-  video(folder, config, output, audio) {
+  video(folder, config, output, audio, playbackRate = 1) {
+    if (!playbackRates.includes(playbackRate)) throw Error('视频导出倍速无效');
     return this.withProject(folder, config, async (frame, duration) => {
-      const frameCount = Math.ceil(duration * config.fps - 1e-7);
+      const frameCount = Math.ceil(duration * config.fps / playbackRate - 1e-7);
       async function* frames() {
-        for (let i = 0; i < frameCount; i++) yield await frame(i / config.fps);
+        for (let i = 0; i < frameCount; i++) yield await frame(i * playbackRate / config.fps);
       }
       const temp = path.join(path.dirname(output), randomUUID() + '.mp4');
       const args = ['-v','error','-nostdin','-f','image2pipe','-c:v','png','-framerate',String(config.fps),'-i','pipe:0'];
-      if (audio) args.push('-protocol_whitelist','file,pipe','-f','wav','-i',audio,'-map','0:v','-map','1:a','-af','apad','-c:a','aac','-b:a','256k');
+      if (audio) {
+        const filter = playbackRate === 1 ? 'apad' : 'atempo=' + playbackRate + ',apad';
+        args.push('-protocol_whitelist','file,pipe','-f','wav','-i',audio,'-map','0:v','-map','1:a','-af',filter,'-c:a','aac','-b:a','256k');
+      }
       args.push('-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-t',String(frameCount/config.fps),'-movflags','+faststart',temp);
       const ffmpeg = spawn('ffmpeg', args, {stdio:['pipe','ignore','pipe'], windowsHide:true});
       let detail = '';

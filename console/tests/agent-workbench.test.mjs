@@ -337,6 +337,15 @@ test('from course to a downloadable package, with frame and preview approvals', 
       fs.writeFileSync(path.join(workspace,'narration.md'),'工作目录里另有一份未确认草稿。');
       input.artifacts=['copy-xhs.md','copy-bili.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
+      assert.throws(() => store.playbackSettings(id, 1), /导出倍速已锁定/);
+      for (const output of media.outputs.filter(file=>file.path.endsWith('.mp4'))) {
+        const probe = spawnSync('ffprobe', ['-v','error','-show_entries','stream=codec_type,duration','-of','json',output.file]);
+        assert.equal(probe.status, 0, probe.stderr?.toString());
+        const {streams} = JSON.parse(probe.stdout);
+        assert.equal(Number(streams.find(stream=>stream.codec_type==='video').duration), .5);
+        if (output.path === 'video-portrait.mp4')
+          assert.ok(Math.abs(Number(streams.find(stream=>stream.codec_type==='audio').duration) - .5) < .1);
+      }
     }
     approved=store.result(id,run.run_id,input,media,{finalTopicTitles:input.choices}).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
@@ -348,7 +357,13 @@ test('from course to a downloadable package, with frame and preview approvals', 
       assert.notEqual(input.content, '这是已确认的口播。');
       assert.equal(approved.content, '这是已确认的口播。');
     }
+    if (stage === 8) {
+      assert.deepEqual(store.playbackSettings(id), {rate:1,editable:true});
+      assert.throws(() => store.playbackSettings(id, 1.3), /倍速/);
+      store.playbackSettings(id, 2);
+    }
     const next=store.answer(id,{candidate_id:approved.candidate_id,sha256:approved.sha256,choice:input.choices[0] || ''});
+    if (stage === 8) assert.equal(next.task.decisions.find(decision=>decision.stage===8).playback_rate, 2);
     assert.equal(next.task.status,stage===9?'complete':'idle');
     if (stage === 4) {
       const historical = store.get(id);

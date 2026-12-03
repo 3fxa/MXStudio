@@ -11,6 +11,7 @@ import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
 import { requestedTopicCount } from './topic-review.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
+export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
 }
@@ -257,6 +258,7 @@ export class TaskStore extends EventEmitter {
     requireThat(!fs.existsSync(targetDirectory), '任务编号已存在', 409);
     const task = taskState(taskId, parent, provenance);
     task.video_flow = parent.video_flow;
+    task.playback_rate = parent.playback_rate ?? 1;
     task.topic_count = requestedTopicCount(parent);
     task.stage = target;
     task.revision = parent.revision;
@@ -403,7 +405,9 @@ export class TaskStore extends EventEmitter {
     requireThat(typeof (input.note || '') === 'string' && (input.note || '').length <= 10000, '确认备注过长');
     for (const file of c.artifacts) requireThat(digest(fs.readFileSync(path.join(this.directory(id), 'candidates', c.candidate_id, file.sha256))) === file.sha256, '附件已变化，请重新生成', 409);
     return { duplicate: false, task: this.change(id, 'approved', current => {
-      current.decisions.push({ candidate_id: c.candidate_id, sha256: c.sha256, stage: current.stage, revision: c.revision, choice: input.choice || '', note: input.note || '', at: new Date().toISOString(), source: 'workbench' });
+      const decision = { candidate_id: c.candidate_id, sha256: c.sha256, stage: current.stage, revision: c.revision, choice: input.choice || '', note: input.note || '', at: new Date().toISOString(), source: 'workbench' };
+      if (current.workflow === workflow && current.stage === 8) decision.playback_rate = current.playback_rate ?? 1;
+      current.decisions.push(decision);
       current.candidate = null;
       if (current.stage === 9) current.status = 'complete';
       else {
@@ -412,6 +416,16 @@ export class TaskStore extends EventEmitter {
         current.status = 'idle';
       }
     }, { decision: { candidate_id: c.candidate_id, sha256: c.sha256, choice: input.choice || '', note: input.note || '', approved_stage: task.stage } }) };
+  }
+  playbackSettings(id, rate) {
+    const task = this.get(id);
+    const editable = task.workflow === workflow && task.stage >= 6 && task.stage <= 8;
+    if (rate === undefined) return { rate: task.playback_rate ?? 1, editable };
+    requireThat(editable, '整片确认后，导出倍速已锁定', 409);
+    requireThat(playbackRates.includes(rate), '请选择 1、1.2、1.5 或 2 倍速');
+    if (rate !== (task.playback_rate ?? 1))
+      this.change(id, 'playback_rate_changed', current => { current.playback_rate = rate; }, { playback_rate: rate });
+    return { rate, editable };
   }
   feedback(id, input) { return this.rewind(id, input, { withFeedback: true }); }
   rewind(id, input, { withFeedback = false } = {}) {

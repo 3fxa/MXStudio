@@ -198,6 +198,7 @@ async function taskList() {
 }
 let previewUrls = [];
 let viewedStage = null;
+let motionRateSaving = false;
 function previewSelectedStyle() {
   if (!task || (viewedStage ?? task.stage) !== 5) return;
   const candidate = task.candidates.find(item => item.candidate_id === displayedCandidate);
@@ -695,7 +696,12 @@ async function selectTask(id) {
   $('#task-list').value = id;
 }
 $('#choices').onchange = () => previewSelectedStyle();
-$('#motion-frame').onload = () => previewSelectedStyle();
+$('#motion-frame').onload = () => { motionRateSaving = false; previewSelectedStyle(); };
+window.addEventListener('message', event => {
+  if (event.source !== $('#motion-frame').contentWindow || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin) ||
+      event.data?.type !== 'mxstudio-playback-rate-saving') return;
+  motionRateSaving = event.data.saving === true;
+});
 $('#feedback').addEventListener('input', event => {
   if (!feedbackDraftKey) return;
   if (event.target.value) feedbackDrafts.set(feedbackDraftKey, event.target.value);
@@ -744,6 +750,7 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
     }
     return;
   }
+  if (c.stage === 8 && motionRateSaving) throw Error('正在保存倍速，请稍候再确认。');
   await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '' });
   notice(); await refresh(currentId); await taskList();
   if (task?.stage !== c.stage) resetStageScroll();

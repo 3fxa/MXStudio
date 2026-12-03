@@ -193,8 +193,9 @@ async function renderStages({
       } else {
         const out = path.join(runDir, "video-" + format + ".mp4");
         const audio = path.join(previous, "audio/final.wav");
-        report("正在导出已确认的 " + format + " 版本");
-        await renderer.video(previous, config, out, fs.existsSync(audio) ? safeFile(previous, 'audio/final.wav') : null);
+        const playbackRate = task.decisions.find(decision => decision.stage === 8)?.playback_rate ?? 1;
+        report("正在导出已确认的 " + format + " 版本 · " + playbackRate + "×");
+        await renderer.video(previous, config, out, fs.existsSync(audio) ? safeFile(previous, 'audio/final.wav') : null, playbackRate);
         outputs.push({ path: path.basename(out), file: out });
         if (!outputs.some((f) => f.path === "cover.png")) {
           report("正在生成封面");

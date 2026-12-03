@@ -206,7 +206,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     if (!motion.has(source)) motion.set(source, (async () => {
       const progress = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
-      const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
+      const playbackSettings = task.workflow === workflow ? rate => store.playbackSettings(task.task_id, rate) : undefined;
+      const server = await progress.createProgressServer(source, {}, (directory, options) =>
+        createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true, playbackSettings }));
       adaptWorkbenchEditor(server.server, ['/', '/progress']);
       if (task.video_flow === 'mx-studio-short-preview') {
         attachVideoProgress(server.server, () => store.get(task.task_id), (viewStage ?? task.stage) === 6);
