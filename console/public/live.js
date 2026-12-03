@@ -8,6 +8,7 @@ import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'处理中', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
+const courseLinkPattern = /https?:\/\/\S/i;
 const agentLogos = { hermes:'third-party/hermes-agent/logo.png', codex:'third-party/openai-codex/logo.png' };
 let activeAgent;
 function showAgentConnection(state = activeAgent?.available ? 'ready' : 'offline') {
@@ -165,9 +166,13 @@ function renderVideoSteps(stage) {
     return button;
   }));
 }
+function taskOptionLabel(task) {
+  const name = courseNameFor(task) || (courseLinkPattern.test(task.request) ? '课程链接' : task.request.slice(0, 26));
+  return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${name} · ${statuses[task.status]}`;
+}
 async function taskList() {
   const { tasks } = await request('/api/tasks');
-  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(`${t.provenance?.kind === 'fork' ? '分叉 · ' : ''}${t.request.slice(0,26)} · ${statuses[t.status]}`, t.task_id)));
+  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(taskOptionLabel(t), t.task_id)));
   $('#task-list').value = currentId || '';
 }
 let previewUrls = [];
@@ -256,6 +261,14 @@ function courseReading(markdown) {
   );
   const notes = excerpt.search(/^(?:#{1,6}[ \t]+|(?:\*\*)?)(?:课程来源(?:与制作要求)?|资料缺口|待确认规格|制作要求|来源|备注)(?:\*\*)?[ \t]*(?:[：:]|$)/m);
   return {title, outline:(notes < 0 ? excerpt : excerpt.slice(0, notes)).trim()};
+}
+
+function courseNameFor(task) {
+  const approvedCourse = task.decisions?.find(decision => decision.stage === 1)?.candidate_id;
+  const course = task.candidates?.find(candidate => candidate.candidate_id === approvedCourse)
+    ?? (task.candidate?.stage === 1 ? task.candidate : task.candidates?.findLast(candidate => candidate.stage === 1));
+  const name = course ? courseReading(course.content).title : '';
+  return courseLinkPattern.test(name) ? '' : name;
 }
 
 function showCourseTranscript(isCourse, loadTranscript) {
@@ -492,25 +505,20 @@ function renderRunProgress(stage, reviewing) {
 function renderStageReview(stage, reviewing) {
   const courseView = stage === 1;
   const showCourseSource = courseView && reviewing;
+  const source = $('#course-source');
   $('#create-form').hidden = !courseView || Boolean(task);
-  $('#course-source').hidden = !showCourseSource;
+  source.hidden = !showCourseSource;
   $('#start-course').disabled = pending || Boolean(task);
   if (showCourseSource) {
-    const url = task.request.match(/https?:\/\/[^\s<>()"'，。；、）】]+/i)?.[0];
-    const address = $('#course-address'), sourceText = $('#course-text-body');
-    address.hidden = !url;
-    $('#course-text').hidden = Boolean(url);
-    if (url) {
-      address.href = url;
-      address.textContent = url;
-    } else if (sourceText.textContent !== task.request) {
+    const hasLink = courseLinkPattern.test(task.request);
+    const name = courseNameFor(task);
+    source.hidden = hasLink && !name;
+    $('#course-text').hidden = hasLink;
+    const sourceText = $('#course-text-body');
+    if (sourceText.textContent !== (hasLink ? '' : task.request)) {
       $('#course-text').open = false;
-      sourceText.textContent = task.request;
+      sourceText.textContent = hasLink ? '' : task.request;
     }
-    const approvedCourse = task.decisions.find(decision => decision.stage === 1)?.candidate_id;
-    const course = task.candidates.find(candidate => candidate.candidate_id === approvedCourse)
-      ?? (task.candidate?.stage === 1 ? task.candidate : task.candidates.findLast(candidate => candidate.stage === 1));
-    const name = course ? courseReading(course.content).title : '';
     $('#course-name').textContent = name;
     $('#course-name').hidden = !name;
   }
@@ -603,7 +611,10 @@ async function refresh(id) {
   lastEvent = eventId;
   if (refreshError && $('#notice').textContent === refreshError) notice();
   refreshError = null;
-  task = result.task; render();
+  task = result.task;
+  const option = [...$('#task-list').options].find(option => option.value === id);
+  if (option) option.textContent = taskOptionLabel(task);
+  render();
 }
 function scheduleRefresh(id, delay = 80) {
   clearTimeout(refreshTimer);

@@ -150,11 +150,11 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.getByText('课程来源与制作要求', {exact:true}).count(), 0);
   assert.doesNotMatch(await content.textContent(), /课程原文|制作要求|资料缺口/);
   assert.equal(await page.locator('#artifacts button').count(), 0);
-  const sourceInput = page.getByRole('link', {name:task.request, exact:true});
   const courseSource = page.locator('#course-source');
   const newTask = page.getByRole('button', {name:'新任务'});
   assert.equal(await courseSource.isVisible(), true);
-  assert.equal(await sourceInput.getAttribute('href'), task.request);
+  assert.equal((await courseSource.innerText()).trim(), '缓存入门');
+  assert.equal(await page.locator('#task-list option:checked').textContent(), '缓存入门 · 等待你确认');
   const reader = page.getByRole('region', { name:'课程逐字稿' });
   await reader.getByRole('heading', {name:'课程逐字稿'}).waitFor();
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
@@ -227,7 +227,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
-  assert.equal(await page.locator('#course-address').getAttribute('href'), 'https://example.com/courses/kv-cache');
+  assert.equal((await courseSource.innerText()).trim(), '大模型推理入门 · KV Cache');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   const steps = page.getByRole('navigation', { name:'创作流程' });
   const workspace = page.locator('#stage-workspace');
@@ -361,7 +361,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await courseSource.isVisible(), false);
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await courseSource.isVisible(), true);
-  assert.equal(await sourceInput.getAttribute('href'), task.request);
+  assert.equal((await courseSource.innerText()).trim(), '缓存入门');
   assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
   assert.equal(await page.locator('#run-operation').textContent(), '正在整理研究计划');
   const nextEvent = event(4,'progress','正在读取资料 · 课程逐字稿');

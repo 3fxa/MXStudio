@@ -249,7 +249,6 @@
   background: var(--bg);
   overflow-wrap: anywhere;
 }
-#course-address { color: var(--muted); }
 #course-name { font-size: var(--font-reading); }
 #course-text { flex-basis: 100%; min-width: 0; }
 #course-text-body { margin-block: 8px 0; max-height: 12em; }
