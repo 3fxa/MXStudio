@@ -2,6 +2,14 @@
 
 本项目制作1–3分钟中文AI Infra单知识点视频。
 
+## 安装和打开工作台
+
+用户说「打开工作台」「打开 MXStudio 工作台」或要求安装 MXStudio 时，读取并执行 [mxstudio Skill](.agents/skills/mxstudio/SKILL.md) 的启动流程。
+
+- 已有本机安装时，使用安装目录里的启动器。只有源码时，从仓库根目录运行 `node .agents/skills/mxstudio/scripts/start.mjs`，首次使用先执行 `--setup --check`。完整命令和配置见 [安装说明](.agents/skills/mxstudio/INSTALL.md)。
+- 沿用用户已配置的执行器。默认使用 Hermes，改用 ACP 时按安装说明配置相应 Agent 的本机入口。环境检查失败时，按输出定位缺失的工具或配置。
+- 用 `--open --port 0` 启动，在可持续运行的终端会话保留首次启动的服务。把终端显示的完整本机链接发给用户。用户在工作台内新建或接续任务。
+
 ## 开始工作
 
 1. 从用户请求或实际Issue确定目标、输入、输出位置和完成标准；整体安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。

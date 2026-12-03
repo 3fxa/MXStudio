@@ -1,20 +1,40 @@
 # MXStudio · AI Infra 视频工作台
 
-从B站课程提炼知识点，制作面向有编程基础的初学者的1–3分钟中文动效视频，并将制作经验用于下一期。
+从课程原文、字幕或 B 站课程提炼知识点，制作面向有编程基础的初学者的 1–3 分钟中文动效视频。
 
-[GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio) · [工作台参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
+[GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio)
 
-## 使用本机创作工作台
+## 把仓库交给 AI
 
-从团队分发包解压后，在 `mxstudio` 文件夹中运行 `node scripts/install.mjs`。使用源码时，在仓库根目录运行：
+在能操作本机终端的 AI 助手中打开 MXStudio 仓库目录。也可以把仓库链接和下面这段话一起发给助手。
+
+> 请从这个仓库把 MXStudio 安装成当前 AI 助手可使用的 Skill，配置并打开工作台。请先读取仓库的 `.agents/skills/mxstudio/SKILL.md`，优先使用我已配置的执行器，启动后把完整本机链接发给我。
+
+AI 安装入口是 [mxstudio Skill](.agents/skills/mxstudio/SKILL.md#从仓库安装-skill)。它说明如何将完整运行时安装到当前助手的 Skill 目录、检查依赖并启动工作台。安装后按助手的加载方式刷新或开启新会话。
+
+以后在 AI 已读过项目指引或已加载 `mxstudio` Skill 的会话里，直接说 **「打开工作台」**。
+
+## 自己安装和启动
+
+准备 Node.js 22 或更高版本（含 npm）、带 H.264 编码器的 FFmpeg 和 ffprobe，以及已配置模型的 Hermes 或带 ACP 入口的 Agent。网页里的任务默认交给本机 Hermes。使用 Codex 执行网页任务时，需要配置 `codex-acp`。[安装与执行器配置](.agents/skills/mxstudio/INSTALL.md)
+
+拿到完整源码时，在仓库根目录运行第一条命令准备依赖并检查环境。检查通过后运行第二条。
 
 ```sh
-node .agents/skills/mxstudio/scripts/install.mjs
+node .agents/skills/mxstudio/scripts/start.mjs --setup --check
+node .agents/skills/mxstudio/scripts/start.mjs --open --port 0
 ```
 
-运行安装器打印的启动命令，在浏览器中进入工作台，模型由本机 Hermes 配置决定。环境要求、首次试用示例和任务存放位置见[安装说明](.agents/skills/mxstudio/INSTALL.md)。
+首次启动时保持终端中的服务运行。启动器会尝试打开浏览器，也可以复制终端显示的完整本机链接访问。同一任务目录已有工作台运行时，启动器会复用它。
 
-课程输入 → 选题 → 研究与计划 → 口播稿 → 选择风格 → 生成与确认关键帧 → 视频制作 → 预览与修改 → 材料包。
+拿到独立发行包时，解压后在 `mxstudio` 目录运行 `node scripts/install.mjs`，再运行安装器打印的启动命令。[发行包安装说明](.agents/skills/mxstudio/INSTALL.md#安装独立发行包)
+
+## 第一次使用工作台
+
+- 点「查看演示」了解流程，也可以粘贴样例，选择平台和画幅，点「开始创作」运行真实任务。[《网页缓存入门》课程样例](.agents/skills/mxstudio/references/example-course.md)
+- 用自己的课程时，可以粘贴原文、导入字幕或填写 B 站视频链接。字幕需要登录时，按页面提示用哔哩哔哩 App 扫码。从「我的任务」接续已有制作。
+
+依次确认课程内容、选题、研究与计划和口播稿，再审看动态短段和整片。确认整片后，工作台准备视频、封面和平台文案，供运营人员发布。[网页设计参考](https://xixi-ai-infra-workbench.jazzy-tulip-7112.chatgpt.site/)
 
 ## 团队日常入口
 
