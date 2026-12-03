@@ -63,7 +63,7 @@
 .live-header > div { display: flex; align-items: center; justify-content: flex-end; min-width: 0; gap: 16px; font-size: var(--font-small); }
 .live-header > div > .textbtn { white-space: nowrap; }
 .agent-connection { display: inline-flex; align-items: center; min-width: 0; color: var(--muted); }
-#agent-settings-trigger {
+:is(#agent-executor-trigger, #agent-settings-trigger) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -76,14 +76,14 @@
   color: var(--ink);
   font: inherit;
 }
-#agent-settings-trigger:hover:enabled, #agent-settings-trigger[aria-expanded="true"] { background: var(--bg); }
-#agent-settings-trigger:enabled, #agent-fast:enabled { cursor: pointer; }
-#agent-settings-trigger:disabled { cursor: default; }
+:is(#agent-executor-trigger, #agent-settings-trigger):is(:hover:enabled, [aria-expanded="true"]) { background: var(--bg); }
+:is(#agent-executor-trigger, #agent-settings-trigger, #agent-fast):enabled { cursor: pointer; }
+:is(#agent-executor-trigger, #agent-settings-trigger):disabled { cursor: default; }
 #agent-settings-trigger > :not(#agent-model-name) { flex-shrink: 0; }
 #agent-model-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 #agent-effort-label { color: var(--muted); font-size: 11px; }
 #agent-fast-indicator { color: var(--purple); font-size: 16px; line-height: 1; }
-#agent-settings {
+:is(#agent-settings, #agent-executors) {
   position: fixed;
   inset: 51px var(--gutter) auto auto;
   margin: 0;
@@ -97,6 +97,22 @@
   box-shadow: 0 8px 20px #24263016;
 }
 #agent-settings:has(#agent-fast[hidden]) { width: 316px; }
+#agent-executors { width: 180px; padding: 6px; }
+#agent-executors button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+#agent-executors button:hover { background: var(--bg); }
+#agent-executors button[aria-pressed="true"] { color: var(--purple); background: var(--pale); }
 .agent-settings-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .agent-settings-field { display: grid; gap: 3px; min-width: 0; color: var(--muted); }
 #agent-model-field { flex: 1 1 145px; }
@@ -168,9 +184,6 @@
 #new-task span { color: var(--purple); }
 .task-picker { display: grid; min-width: 0; gap: 6px; }
 .task-picker label { color: var(--muted); font-size: var(--font-small); }
-#task-directory { color: var(--muted); font-size: var(--font-small); }
-#task-directory summary { cursor: pointer; }
-#task-directory code { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .live-sidebar nav { display: grid; gap: 4px; }
 .live-step {
   display: flex;

@@ -29,7 +29,10 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
   catch { throw Object.assign(Error('无效 JSON'), { status: 400 }); }
 }
 
-export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root), uiToken = randomBytes(32).toString('hex') }) {
+export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
+  uiToken = randomBytes(32).toString('hex'), provider = process.env.MXSTUDIO_RUNNER || 'hermes',
+  acpConfig, executor, executors,
+}) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
   const inUse = () => Object.assign(Error('此数据目录已有工作台服务运行。'), { code:'WORKBENCH_IN_USE', status:409 });
@@ -49,9 +52,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   const chat = new ChatService(store);
   let runner, modelSettings;
   try {
-    const provider = process.env.MXSTUDIO_RUNNER || 'hermes';
     requireThat(runnerFactory || ['hermes', 'acp'].includes(provider), 'MXSTUDIO_RUNNER 应为 hermes 或 acp');
-    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({store, repositoryRoot, bilibiliSession});
+    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({
+      store, repositoryRoot, bilibiliSession, config:acpConfig,
+    });
     modelSettings = agentModelSettings(root, runner);
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
   const providerId = runner.id || 'hermes';
@@ -238,7 +242,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         json(res, 200, { pid:process.pid }); return true;
       }
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root }); return true;
+        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages,
+          bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root, executor, executors,
+        }); return true;
       }
       if (url.pathname === '/api/agent/model-settings') {
         requireThat(['GET','POST'].includes(req.method), '方法不支持', 405);

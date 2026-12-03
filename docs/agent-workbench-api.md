@@ -27,7 +27,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 | 方法与路径 | 功能 |
 | --- | --- |
-| GET /api/agent/session | 当前执行器 ID、可用性、版本和执行方式；ACP 可用性通过协议握手检查 |
+| GET /api/agent/session | 当前执行器、可选执行器列表、可用性及任务目录。请求头 `X-Workbench-Executor` 选择执行器；旧任务链接可传 `task` 查询参数识别任务归属。 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: hermes` |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |

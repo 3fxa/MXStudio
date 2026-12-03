@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -37,4 +38,32 @@ export function workbenchPaths(env = process.env, home = os.homedir()) {
   const defaultData = executor === 'hermes' ? base : path.join(base, 'executors', executor.slice(4));
   const data = path.resolve(env.XIXI_DATA_DIR || defaultData);
   return { data, executor, previews: path.join(data, 'demo-previews') };
+}
+
+export function workbenchProfiles(env = process.env, home = os.homedir()) {
+  const provider = env.MXSTUDIO_RUNNER || 'hermes';
+  let config = env;
+  if (!env.XIXI_DATA_DIR && !env.MXSTUDIO_ACP_COMMAND) {
+    const file = path.join(home, '.mxstudio', 'workbench', 'executors.json');
+    try {
+      const { acp } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (acp) {
+        if (typeof acp.command !== 'string' || !acp.command.trim() ||
+            (acp.name !== undefined && typeof acp.name !== 'string') ||
+            (acp.args !== undefined && !Array.isArray(acp.args))) throw Error('ACP 配置格式无效');
+        config = { ...env,
+          MXSTUDIO_ACP_COMMAND:acp.command, MXSTUDIO_ACP_ARGS:env.MXSTUDIO_ACP_ARGS || JSON.stringify(acp.args || []),
+          MXSTUDIO_ACP_NAME:env.MXSTUDIO_ACP_NAME || acp.name,
+        };
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw Error(`无法读取工作台执行器配置：${file}`, { cause:error });
+    }
+  }
+  const primary = workbenchPaths({ ...config, MXSTUDIO_RUNNER:provider }, home);
+  const providers = !env.XIXI_DATA_DIR && config.MXSTUDIO_ACP_COMMAND ? ['hermes','acp'] : [provider];
+  const profiles = providers.map(provider => ({
+    ...workbenchPaths({ ...config, MXSTUDIO_RUNNER:provider }, home), provider, config,
+  }));
+  return { primary:primary.executor, profiles };
 }

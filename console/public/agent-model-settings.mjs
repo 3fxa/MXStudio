@@ -20,9 +20,8 @@ export function bindModelSettings(request) {
     const modelChoice = settings?.model?.options.find(option => option.value === settings.model.value);
     const effortChoice = settings?.effort?.options.find(option => option.value === settings.effort.value);
     const fastEnabled = settings?.fast?.value === 'on';
-    modelName.textContent = modelChoice?.name || '';
+    modelName.textContent = modelChoice?.name || '模型';
     modelName.title = modelChoice?.value || '';
-    modelName.hidden = !modelChoice;
     effortLabel.textContent = effortChoice?.value === 'medium' ? 'MED' : effortChoice?.name || '';
     effortLabel.hidden = !effortChoice;
     fast.hidden = !settings?.fast;

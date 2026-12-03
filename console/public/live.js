@@ -24,6 +24,7 @@ function showAgentConnection(state = activeAgent?.available ? 'ready' : 'offline
   const trigger = $('#agent-settings-trigger');
   trigger.disabled = !activeAgent?.available;
   trigger.setAttribute('aria-label', `${label} 模型设置`);
+  $('#agent-executor-trigger').setAttribute('aria-label', `选择执行器，当前 ${label}`);
   const mark = indicator.querySelector('.agent-mark'), agentName = indicator.querySelector('.agent-name');
   const logo = indicator.querySelector('.agent-logo');
   const asset = agentLogos[brand];
@@ -41,7 +42,13 @@ window.addEventListener('hashchange', () => {
   if (new URLSearchParams(location.hash.slice(1)).has('token')) location.reload();
 });
 let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer, refreshError;
-const feedbackDrafts = new Map();
+const pageParams = new URLSearchParams(location.search);
+let activeExecutor = pageParams.get('executor') || (pageParams.has('task') ? '' : localStorage.getItem('xixi_executor')) || '';
+let switchedDraft;
+try { switchedDraft = JSON.parse(sessionStorage.getItem('xixi_executor_draft') || 'null'); } catch {}
+sessionStorage.removeItem('xixi_executor_draft');
+const feedbackDrafts = new Map(switchedDraft?.feedback || []);
+if (switchedDraft) $('#request').value = switchedDraft.request || '';
 let feedbackDraftKey = null;
 function loadFeedbackDraft(key) {
   feedbackDraftKey = key;
@@ -79,11 +86,37 @@ function renderMarkdown(target, markdown) {
   target.replaceChildren(content);
 }
 function notice(message = '') { $('#notice').textContent = message; }
+function workbenchHeaders() {
+  return { 'X-Workbench-Token':token, ...(activeExecutor ? {'X-Workbench-Executor':activeExecutor} : {}) };
+}
 async function request(route, data, raw = false) {
-  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { 'X-Workbench-Token': token, ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { ...workbenchHeaders(), ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
+function showExecutors(executors) {
+  const panel = $('#agent-executors');
+  const trigger = $('#agent-executor-trigger');
+  trigger.disabled = !executors.length;
+  panel.replaceChildren(...executors.map(({id, name}) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.setAttribute('aria-pressed', String(id === activeExecutor));
+    button.onclick = () => {
+      if (id === activeExecutor) { panel.hidePopover(); return; }
+      sessionStorage.setItem('xixi_executor_draft', JSON.stringify({ request:$('#request').value, feedback:[...feedbackDrafts] }));
+      const url = new URL(location.href);
+      url.searchParams.set('executor', id);
+      url.searchParams.delete('task');
+      location.assign(url);
+    };
+    return button;
+  }));
+  panel.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
+}
+function taskPreferenceKey() { return activeExecutor ? `xixi_live_task_${activeExecutor}` : 'xixi_live_task'; }
+function savedTask() { return localStorage.getItem(taskPreferenceKey()) ?? localStorage.getItem('xixi_live_task'); }
 const modelSettings = bindModelSettings(request);
 const bilibili = bindBilibiliLogin(request, async ({ taskId, runId }, skip) => {
   if (currentId !== taskId || demo) return;
@@ -628,7 +661,7 @@ function scheduleRefresh(id, delay = 80) {
 async function connectEvents(id, controller) {
   while (!controller.signal.aborted) {
     try {
-      const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers: { 'X-Workbench-Token':token }, signal:controller.signal });
+      const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers:workbenchHeaders(), signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
       if (controller.signal.aborted) return;
       showAgentConnection();
@@ -663,7 +696,7 @@ async function selectTask(id) {
   demo = false;
   stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; refreshError = null; displayedCandidate = null; motionTask = null;
   $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; notice();
-  localStorage.setItem('xixi_live_task', id || '');
+  localStorage.setItem(taskPreferenceKey(), id || '');
   const url = new URL(location.href);
   if (url.searchParams.has('task')) {
     if (id) url.searchParams.set('task', id);
@@ -686,7 +719,7 @@ $('#feedback').addEventListener('input', event => {
 });
 $('#demo-toggle').onclick = () => action(async () => {
   if (!demo) { enterDemo(); return; }
-  const saved = localStorage.getItem('xixi_live_task');
+  const saved = savedTask();
   await selectTask(saved && [...$('#task-list').options].some(option => option.value === saved) ? saved : null);
 });
 $('#new-task').onclick = () => action(() => selectTask(null));
@@ -756,15 +789,17 @@ render();
 const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('example');
 if (demoEntry) enterDemo();
 try {
-  const session = await request('/api/agent/session');
+  const requestedTask = pageParams.get('task');
+  const session = await request(requestedTask ? `/api/agent/session?task=${encodeURIComponent(requestedTask)}` : '/api/agent/session');
+  activeExecutor = session.executor || '';
+  if (activeExecutor) localStorage.setItem('xixi_executor', activeExecutor);
   bilibili.setConnected(session.bilibili_connected === true);
-  $('#task-directory-path').textContent = session.task_directory || '';
-  $('#task-directory').hidden = !session.task_directory;
   activeAgent = session.providers[0];
   showAgentConnection();
+  showExecutors(session.executors || []);
   if (activeAgent?.available) void modelSettings.load();
   await taskList();
-  const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');
+  const saved = requestedTask || savedTask();
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
   else if (!demo && !activeAgent?.available) notice(activeAgent?.error || '无法开始创作，请检查 Agent 是否已启动。');
   window.addEventListener('focus', () => { if (!demo && !pending) void taskList().catch(() => {}); });

@@ -168,6 +168,7 @@ export class TaskStore extends EventEmitter {
     return path.join(this.root, id);
   }
   workspace(id) { return path.join(this.directory(id), 'workspace'); }
+  has(id) { return fs.existsSync(path.join(this.directory(id), 'task.json')); }
   get(id) {
     const file = path.join(this.directory(id), 'task.json');
     requireThat(fs.existsSync(file), '任务不存在', 404);

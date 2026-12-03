@@ -29,7 +29,7 @@ node .\.agents\skills\mxstudio\scripts\start.mjs --open --port 0
 
 ## Agent 接入（本地分支）
 
-工作台默认由 Hermes 执行当前阶段。设置 `MXSTUDIO_RUNNER=acp`、`MXSTUDIO_ACP_COMMAND` 和 JSON 参数数组 `MXSTUDIO_ACP_ARGS` 可使用其他 ACP Agent，详见 [ACP 配置](../docs/agent-integration.md#用-acp-接入其他-agent)。结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
+工作台默认使用 Hermes。配置 ACP 后，点右上角的执行器 Logo 切换执行器，点旁边的模型名称选择该执行器的模型。切换时显示对应的任务列表。结果通过事件流回传，网页确认后继续；反馈可停止并返修，任务状态持久化。安装包与API详见 [Agent工作台接口](../docs/agent-workbench-api.md)。点击「查看演示」可在同一界面浏览示例。
 
 课程输入、选题、研究计划、口播稿和材料包共用审核布局。课程资料只在「课程输入」页顶部显示。当前结果在内容区内滚动，课程大纲和逐字稿可各自滚动。修改意见和确认操作固定在工作台底部。填写意见并发送后，Agent 会修改当前查看的结果。
 
@@ -55,7 +55,7 @@ B 站登录凭据加密保存在本机。升级后首次启动会自动转换旧
 
 实际任务确认风格和关键帧后，使用 `mx-studio` v2 场景模块、新版曦曦大头库和统一字幕层制作连续动画；新任务默认3:4，仍支持9:16、16:9和1:1。旧 SVG 分层制作入口已移除，已发布的历史工程快照保留回放与导出。格式见 [场景接口](scripts/motion-format.md)。确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
 
-源码版和安装版按执行器共用本机任务。页面「我的任务」下的「本机任务目录」显示实际路径。默认根目录为 macOS 的 `~/.mxstudio/workbench` 或 Windows 的 `%USERPROFILE%\.mxstudio\workbench`。Hermes 使用根目录下的 `tasks`，Codex ACP 使用 `executors/codex/tasks`，其他 ACP 执行器使用各自的子目录。显式设置 `XIXI_DATA_DIR` 可选用独立的数据目录。同一目录由一个服务管理，多次启动会复用该服务。
+源码版和安装版按执行器共用本机任务。默认根目录为 macOS 的 `~/.mxstudio/workbench` 或 Windows 的 `%USERPROFILE%\.mxstudio\workbench`。Hermes 使用根目录下的 `tasks`，Codex ACP 使用 `executors/codex/tasks`，其他 ACP 执行器使用各自的子目录。设置 `MXSTUDIO_ACP_COMMAND` 和 `MXSTUDIO_ACP_ARGS` 可在同一个工作台启用 Hermes 与 ACP，也可在默认根目录的 `executors.json` 保存本机配置，例如 `{"acp":{"name":"Codex","command":"codex-acp","args":[]}}`。可执行路径和 Windows 用法见 [ACP 配置](../docs/agent-integration.md#用-acp-接入其他-agent)。显式设置 `XIXI_DATA_DIR` 会启动一个独立目录和执行器。同一目录由一个服务管理，多次启动会复用该服务。
 
 旧源码版的任务可能还在 `console/.runtime/agent/tasks`。迁移时先停止相关工作台，按执行器复制完整任务目录到新的 `tasks`。遇到同一任务编号时保留两份源数据并核对版本后再处理。任务数据只在当前机器共享。团队交付仍将验收成片放 `episodes/`，并提供可访问的可编辑工程和 Issue 记录。
 

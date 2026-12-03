@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,6 +67,59 @@ test('a second launch reuses the authenticated workbench and its existing task l
   assert.equal(await second.done, 0);
   const { tasks } = await (await fetch(endpoint, { headers })).json();
   assert.deepEqual(tasks.map(task => task.task_id), [taskId]);
+});
+
+test('one workbench selects an executor, scopes its models and resolves existing task links', { timeout:20000 }, async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-executors-'));
+  const cwd = path.resolve(import.meta.dirname, '..');
+  const root = path.join(home,'.mxstudio','workbench');
+  fs.mkdirSync(root,{recursive:true});
+  fs.writeFileSync(path.join(root,'executors.json'), JSON.stringify({
+    acp:{ name:'Codex', command:process.execPath, args:[path.join(cwd,'tests/fixtures/acp-agent.mjs'),'settings'] },
+  }));
+  const setup = "import os from 'node:os'; import {syncBuiltinESMExports} from 'node:module'; " +
+    `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`;
+  const child = spawn(process.execPath, ['--import','data:text/javascript,'+encodeURIComponent(setup),'scripts/serve-workbench.mjs'], {
+    cwd, env:{...process.env, XIXI_DATA_DIR:'', MXSTUDIO_RUNNER:'hermes', MXSTUDIO_ACP_COMMAND:'',
+      MXSTUDIO_ACP_ARGS:'', MXSTUDIO_ACP_NAME:'', XIXI_PORT:'0', XIXI_LEGACY_PORT:'0'},
+    stdio:['ignore','pipe','pipe','ipc'],windowsHide:true,
+  });
+  const exit = once(child,'exit');
+  t.after(async () => {
+    if (child.connected) child.disconnect();
+    await exit;
+    fs.rmSync(home,{recursive:true,force:true});
+  });
+  let stdout = '', stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const link = await new Promise((resolve,reject) => {
+    exit.then(() => reject(Error(stderr || 'Workbench closed before listening')),reject);
+    child.stdout.on('data',chunk => {
+      stdout += chunk;
+      const address = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}/);
+      if (address) resolve(new URL(address[0]));
+    });
+  });
+  async function call(route, executor, body) {
+    const headers = { 'X-Workbench-Token':link.hash.slice('#token='.length) };
+    if (executor) headers['X-Workbench-Executor'] = executor;
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(new URL(route,link), { headers,method:body ? 'POST' : 'GET',body:JSON.stringify(body) });
+    const result = await response.json();
+    assert.ok(response.ok, JSON.stringify(result));
+    return result;
+  }
+  const session = await call('/api/agent/session','acp:codex');
+  assert.equal(session.executor,'acp:codex');
+  assert.deepEqual(session.executors.map(item => item.id),['hermes','acp:codex']);
+  assert.equal(session.providers[0].available,true);
+  const model = await call('/api/agent/model-settings','acp:codex');
+  assert.deepEqual(model.settings.model.options.map(item => item.value),['fixture-fast','fixture-standard']);
+  const {task} = await call('/api/tasks','acp:codex',{request:'Codex course',platforms:['xhs'],formats:['portrait']});
+  assert.equal(task.provider,'acp');
+  assert.equal((await call('/api/tasks','hermes')).tasks.length,0);
+  assert.equal((await call('/api/agent/session?task='+task.task_id)).executor,'acp:codex');
+  assert.equal((await call('/api/tasks/'+task.task_id)).task.task_id,task.task_id);
 });
 
 test('a Hermes executable override remains usable after changing to a task directory', t => {
