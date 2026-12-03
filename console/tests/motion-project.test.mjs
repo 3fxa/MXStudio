@@ -46,6 +46,9 @@ test('scene preview freezes assets, preserves the global clock and isolates the 
   const chromium = await loadChromium(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')), browser = await launch(chromium);
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:360,height:480}});
+  await page.goto(app.url);
+  assert.equal(await page.locator('.topbar .brand').count(), 0);
+  assert.equal(await page.getByRole('button', {name:'播放'}).count(), 1);
   await page.goto(new URL('/project/index.html', app.url).href);
   await page.waitForFunction(() => window.READY || window.MOTION_ERROR, {timeout:15000});
   assert.equal(await page.evaluate(() => window.MOTION_ERROR), undefined);

@@ -468,6 +468,7 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
     await page.goto(origin+'/preview-test');
     await page.locator('#preview').evaluate((element,url) => { element.src=url; },styleMotion.url);
     const progressFrame = page.frameLocator('#preview');
+    assert.equal(await progressFrame.locator('.topbar .brand').count(), 0);
     const displayedImage = progressFrame.locator('#artifact-content img');
     await displayedImage.waitFor({state:'attached'});
     const selectedHash = styleCandidate.artifacts[1].sha256;
