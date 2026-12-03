@@ -5,8 +5,22 @@ import { fileURLToPath } from 'node:url';
 import { safeFile } from './agent-store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const runtime = path.join(root, 'console/scripts/motion-scene');
+const captionFont = 'assets/mxstudio-captions.woff2';
+const runtimeFiles = new Map(
+  ['index.html', 'player.js', 'runtime.js', captionFont].map(name => [name, path.join(runtime, path.basename(name))]),
+);
 export const motionRatios = { portrait: 9 / 16, portrait_3_4: 3 / 4, landscape: 16 / 9, square: 1 };
 function check(ok, message) { if (!ok) throw Error(message); }
+
+export function motionRuntimeUpgrade(directory) {
+  // Older v2 snapshots keep their scene, cue times and audio. Serve the repaired
+  // player at read time so the same published revision can preview and export.
+  if (fs.existsSync(path.join(directory, captionFont))) return;
+  const file = path.join(directory, 'scene.json');
+  if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).engine === 'mx-studio')
+    return runtimeFiles;
+}
 
 export function readMotionPlan(workspace, format, relative, submitted) {
   const file = safeFile(workspace, relative);
@@ -62,9 +76,8 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
     fs.copyFileSync(safeFile(workspace, name), to);
   }
   fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
-  for (const name of ['index.html', 'player.js', 'runtime.js'])
-    fs.copyFileSync(path.join(root, 'console/scripts/motion-scene', name), path.join(folder, name));
-  fs.copyFileSync(path.join(root, 'console/public/motion/scene/xixi-sans.woff'), path.join(folder, 'assets/xixi-sans.woff'));
+  for (const [name, file] of runtimeFiles)
+    fs.copyFileSync(file, path.join(folder, name), fs.constants.COPYFILE_FICLONE);
   const library = path.join(root, 'production/xixi-motion/head-motion-library');
   fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});
   for (const name of ['library.js', 'motions.js', 'manifest.json', ...JSON.parse(fs.readFileSync(path.join(library, 'manifest.json'))).expressions.map(e => e.file)])
@@ -110,8 +123,9 @@ export async function createSceneEditor(createEditorServer, directory, options) 
   adaptWorkbenchEditor(app.server, ['/', '/editor']);
   if (!fs.existsSync(path.join(directory, 'scene.json')) ||
       JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
+  const upgrade = motionRuntimeUpgrade(directory);
   const server = app.server, original = server.listeners('request')[0];
-  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.wav':'audio/wav', '.html':'text/html'};
+  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.woff2':'font/woff2', '.wav':'audio/wav', '.html':'text/html'};
   server.removeListener('request', original);
   server.on('request', (req, res) => {
     if (!req.url?.startsWith('/project/') || !['GET', 'HEAD'].includes(req.method)) return original.call(server, req, res);
@@ -121,7 +135,7 @@ export async function createSceneEditor(createEditorServer, directory, options) 
       // A project may contain editor notes/session files; only scene assets get CORS.
       if (!/^(?:assets\/|index\.html$|player\.js$|runtime\.js$|scene\.json$|audio\/final\.wav$)/.test(name))
         return original.call(server, req, res);
-      const file = safeFile(directory, name);
+      const file = upgrade?.get(name) ?? safeFile(directory, name);
       // Use the editor's byte-range responses for seeking through the original narration.
       if (name === 'audio/final.wav' && req.headers.origin !== 'null') return original.call(server, req, res);
       res.writeHead(200, {'Content-Type': types[path.extname(file)] || 'application/octet-stream',

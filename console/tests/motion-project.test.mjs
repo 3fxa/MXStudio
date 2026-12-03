@@ -40,10 +40,15 @@ test('new production accepts only scene manifests and submitted dependency snaps
 
 test('scene preview freezes assets, preserves the global clock and isolates the editor', async t => {
   const {folder, plan} = fixture(t), project = path.join(folder, 'project');
+  const longCaption = '共享内存是线程块内的工作台，Global Memory 是容量更大的远处仓库。'.repeat(3);
+  plan.shots[1].captions = [[0,.75,'连续时间轴'], [.75,.95,longCaption]];
   // An authored timeline stays under assets; the Node editor must never import it.
   plan.assets = ['timeline.js'];
   fs.writeFileSync(path.join(folder, 'timeline.js'), "throw Error('must not execute in Node');");
   createMotionProject(project, folder, plan, {start:1, shots:[plan.shots[1]]});
+  // Previously published v2 projects receive the repaired player without altering scene files.
+  fs.unlinkSync(path.join(project, 'assets/mxstudio-captions.woff2'));
+  fs.writeFileSync(path.join(project, 'index.html'), '<p>旧预览</p>');
   fs.writeFileSync(path.join(folder, 'scene.js'), 'throw Error("mutable draft changed")');
   const app = await createSceneEditor(createEditorServer, project, {allowExport:false, readOnly:true});
   t.after(() => app.close());
@@ -81,8 +86,16 @@ test('scene preview freezes assets, preserves the global clock and isolates the 
   assert.equal(await scene.evaluate(async () => {try {await fetch('/api/project');return 'allowed';}catch{return 'blocked';}}), 'blocked');
   assert.equal((await fetch(new URL('/api/project', app.url), {headers:{Origin:'null'}})).status, 403);
   assert.equal(await scene.evaluate(async () => {try {await fetch('https://example.invalid/scene');return 'allowed';}catch{return 'blocked';}}), 'blocked');
-  // Subtitle pixels are drawn by the host overlay, above authored graphics.
-  assert.ok(await scene.evaluate(() => document.querySelector('#captions').getContext('2d').getImageData(0,430,360,50).data.some((v,i)=>i%4===3&&v>0)));
+  const caption = page.locator('#caption');
+  assert.equal(await caption.textContent(), '连续时间轴');
+  assert.equal(await caption.evaluate(el => [...document.fonts].some(font => font.family.includes('MXStudio Captions') &&
+    font.status === 'loaded') && getComputedStyle(el).fontFamily.includes('MXStudio Captions')), true);
+  await page.evaluate(() => window.render(0.8));
+  assert.equal(await caption.textContent(), longCaption);
+  const bounds = await caption.boundingBox();
+  assert.ok(bounds.y > 0 && bounds.height > 25 && bounds.y + bounds.height < 480);
+  await page.evaluate(() => window.render(0.98));
+  assert.equal(await caption.isVisible(), false);
 });
 
 test('MP4 export preserves narration timing and pads audio through the final video frame', async t => {

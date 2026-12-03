@@ -16,7 +16,11 @@
 
 ## Noto Sans CJK
 
-场景使用的 `public/motion/scene/xixi-sans.woff` 是 [Noto Sans CJK SC Regular](https://github.com/notofonts/noto-cjk) 字体的子集，用于离线中文预览。OFL许可随附于 [FONT-LICENSE.txt](public/motion/scene/FONT-LICENSE.txt)。字体子集仅包含示例场景需要的字形；正式稿件制作需按实际用字准备字体。
+静态演示使用的 `public/motion/scene/xixi-sans.woff` 是 [Noto Sans CJK SC Regular](https://github.com/notofonts/noto-cjk) 的示例字形子集。许可见 [FONT-LICENSE.txt](public/motion/scene/FONT-LICENSE.txt)。
+
+## 思源黑体
+
+连续场景的字幕使用 `mxstudio-captions.woff2`，由 Adobe 思源黑体简体中文可变字体 2.005 固定为 600 字重并转换为 WOFF2，保留原字体的字符覆盖。发布时按保留字体名要求重命名为 MXStudio Captions。许可见 [CAPTIONS-FONT-LICENSE.txt](scripts/motion-scene/CAPTIONS-FONT-LICENSE.txt)。
 
 ## npm依赖
 

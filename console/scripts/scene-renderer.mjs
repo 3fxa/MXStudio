@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { chromium } from 'playwright';
 import { safeFile } from './agent-store.mjs';
+import { motionRuntimeUpgrade } from './motion-project.mjs';
 
 const origin = 'http://mxstudio.invalid';
 const mime = {
@@ -34,6 +35,7 @@ export class SceneRenderer {
         !Number.isInteger(config.fps) || config.fps < 1 || config.fps > 120)
       throw Error('工程画幅或帧率无效');
     this.browser ||= await openRenderBrowser();
+    const upgrade = motionRuntimeUpgrade(folder);
     const context = await this.browser.newContext({viewport:{width,height}, deviceScaleFactor:1, serviceWorkers:'block'});
     try {
       // The render origin is virtual. Authored assets cannot reach other origins or local services.
@@ -42,7 +44,10 @@ export class SceneRenderer {
         const url = new URL(route.request().url());
         if (url.origin !== origin || route.request().method() !== 'GET') return route.abort();
         let file;
-        try { file = safeFile(folder, decodeURIComponent(url.pathname.slice(1))); }
+        try {
+          const name = decodeURIComponent(url.pathname.slice(1));
+          file = upgrade?.get(name) ?? safeFile(folder, name);
+        }
         catch { return route.fulfill({status:404, body:''}); }
         return route.fulfill({path:file, contentType:mime[path.extname(file)] || 'application/octet-stream',
           headers:{'Access-Control-Allow-Origin':'*'}});

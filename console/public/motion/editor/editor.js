@@ -318,6 +318,7 @@ async function init() {
   const deadline = performance.now() + 180000;
   while (true) {
     picture = $('scene').contentWindow;
+    if (picture?.MOTION_ERROR) throw new Error(picture.MOTION_ERROR);
     if (typeof picture?.render === 'function' && picture.READY !== false) break;
     if (performance.now() > deadline) throw new Error('场景载入超时：需要 window.render(t)、DUR 和加载完成的素材');
     await sleep(50);
