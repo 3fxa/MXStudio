@@ -1,6 +1,6 @@
 # MXStudio 确认稿与 Motion 接入
 
-适用于工作台第7步的配音任务。不改变现有阶段、审批或 Edge TTS 实现；未要求配音时继续无声制作。声音选择从任务请求和已确认要求读取：qinghe（清禾课程克隆女声）、vivian、serena、uncle-fu、dylan，也可使用已注册的自定义 ID。旁白与曦曦可分别指定声音。当前是执行器/脚本接入，没有新增网页选声面板。
+工作台第 7 步的配音由 Hermes 执行。整片只用一个音色，旁白与曦曦默认都使用清禾（`qinghe`）。用户明确指定其他声音时，同一个声音用于全部台词。未要求配音时继续无声制作。
 
 ## 1. 取得确认版本
 
@@ -9,7 +9,7 @@
 在任务 workspace 中，使用仓库或安装包内的绝对脚本路径（下例 SCRIPT_DIR 代表 production/voice-sync/scripts，不是额外依赖）：
 
 ```sh
-python <SCRIPT_DIR>/workbench.py prepare --context voice-input/<run_id>/context.json --narrator qinghe --character vivian --out voice-request-r1.json
+python <SCRIPT_DIR>/workbench.py prepare --context voice-input/<run_id>/context.json --out voice-request-r1.json
 python <SCRIPT_DIR>/voice_sync.py render --input voice-request-r1.json --out voice-r1
 ```
 
@@ -17,7 +17,7 @@ prepare 会验证文件哈希并保留完整口播及角色，默认不改写读
 
 模型与环境按 engines.md 提前准备；下载命令先复用本地缓存，不会在 render 时偷偷下载。工作台后台只能在任务 workspace 写入，因此安装环境、登记个人声音及下载权重应在运行工作台前完成。清禾的参考录音随包分发，运行时只读，无需在用户数据目录额外注册。
 
-Hermes SDK 在视频阶段可调用 `synthesize_narration`。按本轮需求选择两种角色的音色与语速，工具从确认稿合成新录音，返回本轮音轨、实测句段时间和字幕位置。Hermes 据此编排场景、按帧调整镜头长度后，调用 `bind_narration` 将声音和字幕绑定到自己的清单，并提交返回的清单与所需附件。
+Hermes SDK 在视频阶段优先调用 `synthesize_narration`，传入本轮语速即可使用默认清禾。用户明确指定其他声音时通过 `voice` 传入该音色 ID。脚本入口使用 `--voice`。工具返回本轮音轨、实测句段时间和字幕位置。Hermes 据此按帧调整镜头长度，调用 `bind_narration` 绑定音轨和字幕，再提交清单及附件。
 
 ## 2. 先声音，再安排画面
 

@@ -10,7 +10,7 @@ VOICE_SCRIPTS = Path(__file__).resolve().parents[2] / 'production/voice-sync/scr
 sys.path.insert(0, str(VOICE_SCRIPTS))
 from timing import digest
 from voice_sync import align_existing, dump, read, render
-from workbench import bind_motion, confirmed_input, inside
+from workbench import DEFAULT_WORKBENCH_VOICE, bind_motion, confirmed_input, inside
 
 
 def spoken_lines(source):
@@ -53,11 +53,11 @@ def register_voice_tools(run_id, formats, report):
     def synth(args, **kwargs):
         nonlocal bundle, previous
         try:
-            settings = {key: args[key] for key in ('narrator', 'xixi')}
+            voice = args.get('voice', DEFAULT_WORKBENCH_VOICE)
             rate = float(args['rate'])
-            if any(v not in voices for v in settings.values()) or not .5 <= rate <= 2:
+            if voice not in voices or not .5 <= rate <= 2:
                 raise ValueError('音色或语速无效')
-            if previous and previous[:2] == (settings, rate):
+            if previous and previous[:2] == (voice, rate):
                 return previous[2]
             ctx, source = confirmed_input(inside(root, context))
             lines = spoken_lines(source.read_text(encoding='utf-8-sig'))
@@ -66,7 +66,7 @@ def register_voice_tools(run_id, formats, report):
             prefix = Path(tempfile.mkdtemp(prefix=f'voice-{run_id}-', dir=root))
             req = dict(schema_version=1, confirmed=True, script_id='workbench-'+ctx['task_id'],
                        revision=str(ctx['revision']), source_sha256=ctx['source_sha256'],
-                       script_sha256=digest(lines), lines=lines, voices=settings, cues=[],
+                       script_sha256=digest(lines), lines=lines, voices=dict(narrator=voice, xixi=voice), cues=[],
                        workbench={k:ctx[k] for k in ('task_id','run_id','candidate_id','candidate_sha256','source_sha256')})
             dump(prefix/'request.json', req)
             common = dict(backend='auto', python=None, device='auto', align_python=None, align_device='auto',
@@ -80,9 +80,9 @@ def register_voice_tools(run_id, formats, report):
                                                     pause=.1, max_chars=180))
             bundle = str((prefix/'aligned').relative_to(root))
             report('status', message=f'Hermes 已生成配音 · {len(rows)} 段 · {result["duration"]:.1f} 秒')
-            summary = json.dumps(dict(bundle=bundle, duration=result['duration'], captions=bundle+'/captions.json',
-                                      audio=bundle+'/voice.wav'), ensure_ascii=False)
-            previous = (settings, rate, summary)
+            summary = json.dumps(dict(bundle=bundle, voice=voice, duration=result['duration'],
+                                      captions=bundle+'/captions.json', audio=bundle+'/voice.wav'), ensure_ascii=False)
+            previous = (voice, rate, summary)
             return summary
         except Exception as exc:
             return tool_error(str(exc))
@@ -97,10 +97,11 @@ def register_voice_tools(run_id, formats, report):
         except Exception as exc:
             return tool_error(str(exc))
 
-    for name, handler, description, props in [
-        ('synthesize_narration', synth, '从本轮已确认稿在本机生成全新 AI 双角色配音，返回真实句段时间和 WAV。仅在用户要求配音时调用一次。',
-         {'narrator':{'type':'string','enum':voices},'xixi':{'type':'string','enum':voices},'rate':{'type':'number'}}),
+    for name, handler, description, props, required in [
+        ('synthesize_narration', synth, '从本轮确认稿生成单音色 AI 配音，默认清禾，旁白和曦曦共用这个音色。仅在用户要求配音时调用一次。',
+         {'voice':{'type':'string','enum':voices,'default':DEFAULT_WORKBENCH_VOICE},
+          'rate':{'type':'number','minimum':.5,'maximum':2}}, ['rate']),
         ('bind_narration', bind, '将本轮音轨与实测字幕绑定到你编排的镜头草稿。各镜时长按帧对齐，总长向上取整到一帧。',
-         {'plan':{'type':'string'},'format':{'type':'string','enum':formats}})]:
+         {'plan':{'type':'string'},'format':{'type':'string','enum':formats}}, ['plan','format'])]:
         registry.register(name=name,toolset='mxstudio_motion',handler=handler,schema=dict(name=name,description=description,
-                          parameters=dict(type='object',properties=props,required=list(props))))
+                          parameters=dict(type='object',properties=props,required=required)))

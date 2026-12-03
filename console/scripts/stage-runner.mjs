@@ -153,7 +153,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
   ${topicInstructions}
   ${courseSubtitles.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(courseSubtitles) : ''}
   ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
-  ${production && task.stage === 7 ? `若本次要求配音，读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md。该目录是第4步确认稿的哈希校验副本；不从当前草稿或样片取词。通过 workbench.py prepare 创建本轮请求，按用户选声生成、对齐，再用 bind-motion 接到本轮各画幅 JSON。用户指定声音优先；清禾 qinghe 是可选的课程克隆女声，四种模型内置声音仍可选择。没有配音要求不自动合成；缺少模型、权限或可靠时间戳就明确阻塞，不用估计秒数冒充已对齐。` : ''}
+  ${production && task.stage === 7 ? `若本次要求配音，由 Hermes 读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md，从第4步确认稿生成声音。整片只使用一个音色，旁白和曦曦默认都使用清禾（qinghe）；用户明确指定另一个声音时，整片统一使用该声音。优先调用 synthesize_narration 和 bind_narration，按实测配音时长安排镜头并绑定字幕。没有配音要求时继续无声制作。缺少模型、权限或可靠时间戳时说明缺项。` : ''}
   ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
   ${!production && task.stage >= 5 && task.stage <= 7 ? '接续本任务已有的 ./motion 工程，沿用其时间轴，以确定性的 render(t) 更新预览画面。' : ''}
