@@ -43,17 +43,27 @@ test('previous stages can be browsed without approving or losing the current sta
     decisions:[{stage:1,candidate_id:'candidate-1'},{stage:2,candidate_id:'candidate-2',choice:'选题二'}],
     candidates, candidate:candidates[2], events:[],
   };
+  const publishing = {
+    title:'缓存为什么有用？',
+    content:'按需读取缓存。\n\n' + '保留这段详细正文。'.repeat(220),
+    cover:{path:'cover.png', sha256:'b'.repeat(64)},
+    video:{path:'video-portrait.mp4', sha256:'c'.repeat(64)},
+  };
   const requests = [];
-  let eventStream, fork, refreshFailures = 0;
+  let eventStream, fork, refreshFailures = 0, failReveal = false;
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
     requests.push(request);
-    if (['feedback','approve','retry','fork'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
+    if (['feedback','approve','retry','fork','reveal-artifact'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         request.body = JSON.parse(body);
+        if (url.pathname.endsWith('/reveal-artifact')) {
+          res.writeHead(failReveal ? 503 : 200, {'Content-Type':'application/json'});
+          return res.end(JSON.stringify(failReveal ? {error:'文件夹未打开'} : {opened:true}));
+        }
         if (url.pathname.endsWith('/retry')) {
           Object.assign(task,{stage:2,status:'running',candidate:null,decisions:task.decisions.slice(0,1)});
         }
@@ -79,6 +89,7 @@ test('previous stages can be browsed without approving or losing the current sta
     }
     if (fork && url.pathname === `/api/tasks/${fork.task_id}`) return res.end(JSON.stringify({task:fork}));
     if (url.pathname === transcriptRoute) return res.end(transcript);
+    if (url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-9`) return res.end(JSON.stringify(publishing));
     if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
     if (url.pathname === `/api/tasks/${taskId}/events` || (fork && url.pathname === `/api/tasks/${fork.task_id}/events`)) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
@@ -99,7 +110,7 @@ test('previous stages can be browsed without approving or losing the current sta
   t.after(() => { server.closeAllConnections(); server.close(); });
   const browser = await launch(await loadChromium(consoleRoot));
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({permissions:['clipboard-read', 'clipboard-write']});
   await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
   const currentStep = page.locator('#steps [aria-current="step"]');
   await currentStep.filter({ hasText: '研究与计划' }).waitFor();
@@ -355,4 +366,44 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.reload();
   await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
   assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
+
+  materials.artifacts = [publishing.cover, publishing.video, {path:'MXStudio.zip', sha256:'e'.repeat(64)}];
+  Object.assign(task, {platforms:['xhs'], status:'waiting', candidates:[...task.candidates, materials]});
+  await page.reload();
+  await currentStep.filter({hasText:'发布材料'}).waitFor();
+  const publishingPanel = page.getByRole('region', {name:'小红书发布材料'});
+  const title = publishingPanel.getByRole('button', {name:'复制标题'});
+  await title.click();
+  await publishingPanel.getByRole('status').getByText('已复制标题').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publishing.title);
+  const body = publishingPanel.getByRole('button', {name:'复制正文'});
+  await body.press('Enter');
+  await publishingPanel.getByRole('status').getByText('已复制正文').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publishing.content);
+  assert.equal(await publishingPanel.locator('.publication-copy').count(), 1);
+  assert.equal(await publishingPanel.getByRole('button').count(), 4);
+  assert.equal(await page.locator('#artifacts button').count(), 0);
+  assert.equal(await content.isVisible(), false);
+
+  const cover = publishingPanel.getByRole('button', {name:'打开封面所在文件夹'});
+  const video = publishingPanel.getByRole('button', {name:'打开视频所在文件夹'});
+  await cover.click();
+  await publishingPanel.getByRole('status').getByText('已打开封面所在文件夹').waitFor();
+  await video.click();
+  await publishingPanel.getByRole('status').getByText('已打开视频所在文件夹').waitFor();
+  assert.deepEqual(requests.filter(item => item.path.endsWith('/reveal-artifact')).map(item => item.body), [
+    {candidate_id:materials.candidate_id, sha256:publishing.cover.sha256},
+    {candidate_id:materials.candidate_id, sha256:publishing.video.sha256},
+  ]);
+  failReveal = true;
+  await video.click();
+  await publishingPanel.getByRole('status').getByText('暂时无法打开视频所在文件夹，请重试。').waitFor();
+  assert.equal(await video.isEnabled(), true);
+
+  task.decisions.push({stage:9, candidate_id:materials.candidate_id});
+  Object.assign(task, {platforms:['xhs', 'bili'], status:'complete', candidate:null});
+  await page.reload();
+  await title.waitFor();
+  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['下载完整材料包 ZIP']);
+  assert.equal(await page.locator('#approve-form').isVisible(),false);
 });

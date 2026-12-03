@@ -201,7 +201,7 @@ export class HermesRunner extends StageRunner {
     const requiredArtifacts = [];
     if (task.workflow === workflow && task.stage === 9) {
       requiredArtifacts.push(...task.platforms.map(platform => 'copy-'+platform+'.md'));
-      prompt += '\n本轮材料包需列入这些附件：'+JSON.stringify(requiredArtifacts)+'。口播由工作台从确认快照写入材料包。';
+      prompt += '\n本轮只提交这些文案附件：'+JSON.stringify(requiredArtifacts)+'。工作台会随成片和封面交付。';
     }
     const motionFormats = task.workflow === workflow && task.stage === 7 ? task.formats : [];
     if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';

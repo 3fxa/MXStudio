@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { approvedDraft } from './xiaohongshu.mjs';
 
 import { courseTranscriptPath, maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
@@ -54,7 +53,9 @@ function readDraft(files) {
 }
 
 function readReceipt(task, files) {
-  const pkg = approvedDraft(task);
+  const decision = task.decisions.find(d => d.stage === 8);
+  const pkg = decision && task.candidates.find(candidate => candidate.candidate_id === decision.candidate_id &&
+    candidate.sha256 === decision.sha256 && candidate.xhs_draft);
   const file = files.find(item => item.path === 'xhs-draft-receipt.json');
   requireThat(pkg && file && file.bytes.length <= 16000, '缺少草稿箱回执或已确认的发布包');
   const r = JSON.parse(file.bytes.toString('utf8'));
@@ -309,8 +310,9 @@ export class TaskStore extends EventEmitter {
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);
     let totalBytes = 0;
     const packaging = task.workflow === workflow && task.stage === 9;
+    const platformCopies = packaging ? new Set(task.platforms.map(platform => 'copy-' + platform + '.md')) : null;
     const descriptors = artifacts
-      .filter(relative => !packaging || relative !== 'narration.md')
+      .filter(relative => !platformCopies || platformCopies.has(relative))
       .flatMap(relative => [{ path:relative, file:safeFile(artifactRoot || this.workspace(id),relative) },
         ...(media?.outputs.filter(file => file.source === relative) || [])]);
     if (media) descriptors.push(...media.outputs.filter(file => !file.source));
@@ -350,12 +352,8 @@ export class TaskStore extends EventEmitter {
         content = textField(narration[0].bytes.toString('utf8'), 100000);
       }
       if (packaging) {
-        const script = readApprovedNarration(task, this.directory(id));
-        requireThat(script, '材料包缺少已确认版本的 narration.md');
-        requireThat(totalBytes + script.bytes.length <= 256 * 1024 * 1024, '附件总量不能超过256MB');
-        files.push({ ...script.artifact, bytes:script.bytes });
-        const bundle = createMaterials(task, files);
-        files.unshift({...bundle, sha256:digest(bundle.bytes)});
+        const {members, ...bundle} = createMaterials(task, files);
+        files.splice(0, files.length, {...bundle, sha256:digest(bundle.bytes)}, ...members);
       }
     }
     if (task.workflow !== workflow && fs.existsSync(path.join(workspace,motionPath))) motion = JSON.parse(fs.readFileSync(safeFile(workspace,motionPath),'utf8')).preview;

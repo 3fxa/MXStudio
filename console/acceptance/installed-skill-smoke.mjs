@@ -133,7 +133,7 @@ async function verifyWorkflow({ origin, token }) {
     return bytes;
   };
   const materials = unzipSync(await download('MXStudio.zip'));
-  const names = ['cover.png', 'copy-xhs.md', 'narration.md', 'video-portrait.mp4'];
+  const names = ['cover.png', 'copy-xhs.md', 'video-portrait.mp4'];
   assert.deepEqual(Object.keys(materials).sort(), [...names].sort());
   for (const name of names) {
     assert.deepEqual(Buffer.from(materials[name]), await download(name));

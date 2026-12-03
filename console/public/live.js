@@ -92,6 +92,9 @@ function showStage(stage) {
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+function showsPublishingMaterials() {
+  return !demo && task?.workflow === workflow && task.platforms?.includes('xhs');
+}
 function steps() {
   const names = stagesFor(task);
   const video = videoStages();
@@ -105,7 +108,8 @@ function steps() {
     button.disabled = target == null;
     if (group.includes(active)) button.setAttribute('aria-current', 'step');
     const number = document.createElement('span'); number.textContent = done ? '✓' : String(index + 1).padStart(2,'0');
-    button.append(number, document.createTextNode(group.length > 1 ? '视频制作' : names[group[0] - 1]));
+    const name = group[0] === 9 && showsPublishingMaterials() ? '发布材料' : names[group[0] - 1];
+    button.append(number, document.createTextNode(group.length > 1 ? '视频制作' : name));
     button.addEventListener('click', () => showStage(target));
     return button;
   }));
@@ -236,11 +240,112 @@ function showCourseTranscript(loadTranscript) {
   });
 }
 
+function publicationRow(label, value, actionLabel) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'publication-row';
+  row.setAttribute('aria-label', `${actionLabel}${label}`);
+  const title = document.createElement('strong');
+  title.textContent = label;
+  const text = document.createElement('span');
+  text.className = 'publication-value';
+  text.textContent = value;
+  const labelAction = document.createElement('span');
+  labelAction.className = 'publication-action';
+  labelAction.textContent = actionLabel;
+  row.append(title, text, labelAction);
+  return {row, text, labelAction};
+}
+
+function copyPublicationRow(label, value, status, scroll = false) {
+  const {row, text, labelAction} = publicationRow(label, value, '复制');
+  text.id = `publication-value-${label}`;
+  text.classList.toggle('publication-text', scroll);
+  row.setAttribute('aria-describedby', text.id);
+  let resetLabel;
+  row.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      if (!row.isConnected) return;
+      labelAction.textContent = '已复制';
+      status.textContent = `已复制${label}`;
+      clearTimeout(resetLabel);
+      resetLabel = setTimeout(() => { labelAction.textContent = '复制'; }, 1800);
+    } catch {
+      if (!row.isConnected) return;
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      status.textContent = `已选中${label}，请按复制快捷键。`;
+    }
+  };
+  return row;
+}
+
+function renderPublishingMaterials(candidate) {
+  const panel = $('#publishing-materials');
+  const {task_id:id} = task;
+  const {candidate_id:candidateId} = candidate;
+  const status = document.createElement('p');
+  status.className = 'publication-status';
+  status.setAttribute('role', 'status');
+  status.textContent = '正在载入发布材料…';
+  panel.replaceChildren(status);
+
+  request(`/api/tasks/${id}/publishing-materials/${candidateId}`).then(materials => {
+    if (status.parentElement !== panel) return;
+    const {title, content, raw_copy:rawCopy, cover, video} = materials;
+    const copyCard = document.createElement('div');
+    copyCard.className = 'publication-copy';
+    if (title) copyCard.append(copyPublicationRow('标题', title, status));
+    if (content) copyCard.append(copyPublicationRow('正文', content, status, true));
+    if ((!title || !content) && rawCopy) copyCard.append(copyPublicationRow('文案原文', rawCopy, status, true));
+
+    const media = document.createElement('div');
+    media.className = 'publication-media';
+    for (const [label, file] of [['封面', cover], ['视频', video]]) {
+      const item = document.createElement('div');
+      item.className = 'publication-file';
+      if (!file) {
+        item.textContent = `暂无${label}文件`;
+        media.append(item);
+        continue;
+      }
+      const {row, text, labelAction} = publicationRow(label, file.path, '打开文件夹');
+      row.setAttribute('aria-label', `打开${label}所在文件夹`);
+      text.id = `publication-file-${label}`;
+      row.setAttribute('aria-describedby', text.id);
+      row.onclick = async () => {
+        row.disabled = true;
+        try {
+          const {opened} = await request(`/api/tasks/${id}/reveal-artifact`, {candidate_id:candidateId, sha256:file.sha256});
+          if (!opened) throw Error('文件夹未打开');
+          status.textContent = `已打开${label}所在文件夹`;
+        } catch {
+          status.textContent = `暂时无法打开${label}所在文件夹，请重试。`;
+        } finally {
+          row.disabled = false;
+        }
+      };
+      labelAction.setAttribute('aria-hidden', 'true');
+      item.append(row);
+      media.append(item);
+    }
+    status.textContent = copyCard.childElementCount ? '' : '暂无可复制的文案。';
+    panel.replaceChildren(copyCard, media, status);
+  }).catch(() => {
+    if (status.parentElement === panel) status.textContent = '暂时无法读取发布材料，请刷新页面重试。';
+  });
+}
+
 function showCandidate(candidate, canApprove) {
   previewUrls.forEach(url => URL.revokeObjectURL(url));
   previewUrls = [];
   $('#keyframes').replaceChildren();
   $('#artifacts').replaceChildren();
+  $('#publishing-materials').replaceChildren();
   displayedCandidate = candidate?.candidate_id || null;
   displayedCanApprove = canApprove;
   $('#candidate-panel').hidden = !candidate;
@@ -262,28 +367,26 @@ function showCandidate(candidate, canApprove) {
   };
   showCourseTranscript(transcript ? () => loadArtifact(transcript) : null);
   if (!candidate) return;
-  $('#candidate-summary').hidden = Boolean(transcript);
+  const manualPublication = candidate.stage === 9 && showsPublishingMaterials();
+  $('#publishing-materials').hidden = !manualPublication;
+  if (manualPublication) renderPublishingMaterials(candidate);
+  $('#candidate-summary').hidden = Boolean(transcript) || manualPublication;
   $('#candidate-summary').textContent = candidate.summary;
   const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  if (transcript || topicDetails) {
+  if (transcript || topicDetails || manualPublication) {
     $('#candidate-content').replaceChildren();
     $('#candidate-content').hidden = true;
   } else {
     renderMarkdown($('#candidate-content'), candidate.content);
-  }
-  $('#draft-preview').hidden = !candidate.xhs_draft;
-  if (candidate.xhs_draft) {
-    const draft = candidate.xhs_draft;
-    $('#draft-preview-text').textContent = `${draft.title}\n\n${draft.content}\n\n视频 · ${draft.video}`;
   }
   const selectedChoice = demo ? demoChoices.get(candidate.stage) : task.decisions.find(d => d.candidate_id === candidate.candidate_id)?.choice;
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
   $('#decision-note').hidden = !canApprove;
   $('#approve-form .live-actions').hidden = !canApprove;
   $('#approve-form button').textContent = transcript ? '确认逐字稿，开始选题' : task.workflow === workflow && candidate.stage >= 5 ? ({
-    5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
-  })[candidate.stage] : candidate.xhs_draft ? '确认并让 Agent 保存草稿' : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
+    5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:showsPublishingMaterials() ? '确认预览，生成发布材料' : '确认预览，生成材料包', 9:'确认收件，完成任务'
+  })[candidate.stage] : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
   $('#decision-note').value = '';
   $('#choices').classList.toggle('topic-choices', Boolean(topicDetails));
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
@@ -326,7 +429,7 @@ function showCandidate(candidate, canApprove) {
       label.replaceChildren(top, source, title, detail);
     }
   }
-  const pictures = transcript ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path) || (demo && file.time !== undefined));
+  const pictures = transcript || manualPublication ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path) || (demo && file.time !== undefined));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');
     caption.textContent = candidate.stage === 5 ? candidate.choices[index] || file.path : file.path;
@@ -356,8 +459,8 @@ function showCandidate(candidate, canApprove) {
       }).catch(() => { if (figure.isConnected) caption.textContent += ' · 图片加载失败'; });
   }
   const packageStage = task.workflow === workflow ? 9 : 8;
-  const downloads = candidate.stage === packageStage
-    ? candidate.artifacts.filter(file => /\.(zip|mp4)$/i.test(file.path))
+  const downloads = candidate.stage === packageStage && (!manualPublication || task.platforms.length > 1)
+    ? candidate.artifacts.filter(file => /\.zip$/i.test(file.path) || (!manualPublication && /\.mp4$/i.test(file.path)))
     : [];
   $('#artifacts').replaceChildren(...downloads.map(file => {
     const button = document.createElement('button'); button.className = 'button';
@@ -388,7 +491,8 @@ function renderRunProgress() {
   panel.hidden = demo || task.status !== 'running';
   if (panel.hidden) return;
   const events = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress').slice(-5);
-  $('#run-stage').textContent = `正在执行 · ${stagesFor(task)[task.stage - 1]}`;
+  const name = task.stage === 9 && showsPublishingMaterials() ? '发布材料' : stagesFor(task)[task.stage - 1];
+  $('#run-stage').textContent = `正在执行 · ${name}`;
   const topic = task.decisions.find(decision => decision.stage === 2)?.choice;
   $('#run-topic').hidden = !topic;
   $('#run-topic').textContent = topic ? `选题 · ${topic}` : '';
@@ -433,7 +537,7 @@ function render() {
   if (task.error) notice(task.error);
   const historical = viewedStage && task.decisions.find(d=>d.stage===viewedStage);
   const visible = historical ? task.candidates.find(c=>c.candidate_id===historical.candidate_id) : task.candidate || (task.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
-  const canApprove = !historical && task.status === 'waiting';
+  const canApprove = !historical && task.status === 'waiting' && !visible?.xhs_draft;
   $('#candidate-empty').hidden = !!visible || inVideo || task.status === 'running';
   $('#candidate-empty').textContent = task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
