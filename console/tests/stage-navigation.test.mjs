@@ -27,8 +27,9 @@ test('previous stages can be browsed without approving or losing the current sta
     '',
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
+  const longSection = heading => Array.from({length:40}, (_, index) => `### ${heading} ${index + 1}`).join('\n\n');
   const candidates = [
-    candidate(1,'**标题**：缓存入门\n**课程结构**：\n- 缓存命中的判断\n\n**资料缺口**：无\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),
+    candidate(1,'**标题**：缓存入门\n**课程结构**：\n- 缓存命中的判断\n\n'+longSection('课程内容')+'\n\n**资料缺口**：无\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),
     candidate(2,topicMarkdown,['选题一','选题二']),
     candidate(3,'回应返修意见，详见附件 research-plan.md'),
   ];
@@ -40,9 +41,10 @@ test('previous stages can be browsed without approving or losing the current sta
     { path:'course.zh.srt', sha256:'c'.repeat(64) },
   ];
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
-  const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
+  const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">\n\n' + longSection('转录段落');
   const planRoute = `/api/tasks/${taskId}/artifacts/${candidates[2].candidate_id}/${candidates[2].artifacts[0].sha256}`;
-  const researchPlan = '## 讲述顺序\n\n用接龙解释缓存。\n\n- 对比首次生成和接着生成。';
+  const researchPlan = '## 讲述顺序\n\n用接龙解释缓存。\n\n- 对比首次生成和接着生成。\n\n'
+    + longSection('研究笔记');
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -163,6 +165,11 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
   assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
   assert.ok((await reader.boundingBox()).x > (await content.boundingBox()).x);
+  const transcriptBody = page.locator('#course-transcript-body');
+  assert.ok(await content.evaluate(element => { element.scrollTop = 240; return element.scrollTop > 0; }));
+  assert.equal(await transcriptBody.evaluate(element => element.scrollTop), 0);
+  assert.ok(await transcriptBody.evaluate(element => { element.scrollTop = 160; return element.scrollTop > 0; }));
+  assert.equal(await content.evaluate(element => element.scrollTop), 240);
   await page.setViewportSize({width:420,height:850});
   assert.ok((await reader.boundingBox()).y > (await content.boundingBox()).y);
   await page.setViewportSize({width:1280,height:720});
@@ -197,6 +204,16 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await content.locator('li').textContent(),'对比首次生成和接着生成。');
   assert.doesNotMatch(await content.textContent(),/返修意见|详见附件/);
   assert.equal((await page.locator('#candidate-summary').boundingBox()).y, (await newTask.boundingBox()).y);
+  const stageView = page.getByRole('region',{name:'当前步骤内容'});
+  const footer = page.locator('#review-footer');
+  const footerBounds = await footer.boundingBox();
+  const {x, y, width, height} = await stageView.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction(() => document.querySelector('#stage-view').scrollTop > 0);
+  assert.deepEqual(await footer.boundingBox(), footerBounds);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), page.viewportSize().height);
   assert.equal(await page.locator('#artifacts button').count(), 0);
   assert.equal(await approval.isVisible(), true);
   assert.equal(await courseSource.isVisible(), false);
@@ -261,10 +278,10 @@ test('previous stages can be browsed without approving or losing the current sta
   await next.click();
   assert.equal(await page.locator('#motion-frame').isVisible(), true);
   assert.equal(await page.locator('#video-steps button').count(), 4);
-  assert.equal(await page.locator('#video-side #feedback-form').isVisible(), true);
-  assert.equal(await page.locator('#video-side #approve-button').isVisible(), true);
+  assert.equal(await footer.locator('#feedback-form').isVisible(), true);
+  assert.equal(await footer.locator('#approve-button').isVisible(), true);
   assert.equal(await courseSource.isVisible(), false);
-  assert.equal(await page.locator('#review-footer').isVisible(), false);
+  assert.ok((await footer.boundingBox()).y + (await footer.boundingBox()).height <= (await page.viewportSize()).height);
   await page.getByRole('button', {name:'预览扁平插画风格'}).click();
   assert.match(await page.locator('#motion-frame').getAttribute('src'), /style=paper/);
   await page.getByRole('button', {name:'确认风格，生成关键帧'}).click();

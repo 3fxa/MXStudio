@@ -119,11 +119,15 @@ function showStage(stage) {
     task.status = 'waiting';
     notice();
     render();
+    resetStageScroll();
     return;
   }
   viewedStage = stage === task.stage ? null : stage;
   render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  resetStageScroll();
+}
+function resetStageScroll() {
+  for (const selector of ['#stage-view', '#candidate-content', '#course-transcript-body', '#video-side']) $(selector).scrollTop = 0;
 }
 function steps() {
   const names = stagesFor(task);
@@ -149,9 +153,7 @@ function renderVideoSteps(stage) {
   const labels = task && task.workflow !== workflow ? ['选择风格', '制作视频', '预览与修改'] : ['选择风格', '确认关键帧', '制作视频', '预览与修改'];
   $('#video-workspace').hidden = !video.includes(stage);
   const candidateParent = video.includes(stage) ? $('#video-side') : $('#candidate-home');
-  const feedbackParent = video.includes(stage) ? $('#video-side') : $('#feedback-home');
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
-  if ($('#feedback-form').parentElement !== feedbackParent) feedbackParent.append($('#feedback-form'));
   if (!video.includes(stage)) return;
   $('#video-steps').replaceChildren(...video.map((step, index) => {
     const button = document.createElement('button');
@@ -280,7 +282,6 @@ function showCourseTranscript(isCourse, loadTranscript) {
 
   const article = document.createElement('article');
   article.className = 'candidate-markdown transcript-text';
-  article.tabIndex = 0;
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   status.textContent = loadTranscript ? '正在载入逐字稿…' : '暂无逐字稿';
@@ -522,11 +523,7 @@ function renderStageReview(stage, reviewing) {
     $('#course-name').textContent = name;
     $('#course-name').hidden = !name;
   }
-  const footer = $('#review-footer');
-  footer.hidden = !reviewing;
-  const approval = $('#approve-controls');
-  const approvalParent = reviewing ? footer : $('#approve-form');
-  if (approval.parentElement !== approvalParent) approvalParent.append(approval);
+  $('#review-footer').hidden = !task;
 }
 
 function render() {
@@ -551,7 +548,7 @@ function render() {
   if (reviewing) {
     const noticeAnchor = progressPanel.hidden ? $('#course-source') : progressPanel;
     if (noticeAnchor.nextElementSibling !== message) noticeAnchor.after(message);
-  } else if (message.parentElement !== taskPanel.parentElement) taskPanel.before(message);
+  } else if ($('#stage-view').firstElementChild !== message) $('#stage-view').prepend(message);
   const stageError = $('#stage-error');
   const error = stage === task?.stage && task.error_code !== 'bilibili_login_required' ? task.error : '';
   stageError.hidden = !error;
@@ -559,7 +556,6 @@ function render() {
     ? '选题暂未通过检查。可以在下方补充要求后重新生成。'
     : error || '';
   $('#stage-workspace').hidden = !task;
-  $('#feedback-form').hidden = !task;
   renderStageReview(stage, reviewing);
   steps();
   if (!task) {
@@ -674,8 +670,9 @@ async function selectTask(id) {
     else url.searchParams.delete('task');
     history.replaceState(null, '', url);
   }
-  if (!id) { task = null; render(); return; }
+  if (!id) { task = null; render(); resetStageScroll(); return; }
   await refresh(id);
+  resetStageScroll();
   stream = new AbortController(); void connectEvents(id, stream);
   $('#task-list').value = id;
 }
@@ -733,7 +730,7 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
   }
   await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '' });
   notice(); await refresh(currentId); await taskList();
-  if (c.stage <= 4 && task?.stage !== c.stage) window.scrollTo({top:0});
+  if (task?.stage !== c.stage) resetStageScroll();
 }); };
 $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   if (demo) {
