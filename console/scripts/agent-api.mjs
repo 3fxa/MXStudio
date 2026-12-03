@@ -1,4 +1,4 @@
-import { removeEditorBrand, createSceneEditor } from './motion-project.mjs';
+import { adaptWorkbenchEditor, createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -206,7 +206,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       const progress = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
       const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
-      removeEditorBrand(server.server, ['/', '/progress']);
+      adaptWorkbenchEditor(server.server, ['/', '/progress']);
       const earlyStage = task.video_flow === 'mx-studio-short-preview' && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {

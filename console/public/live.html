@@ -81,9 +81,12 @@
           </section>
           <div id="stage-error" role="status" hidden></div>
           <div id="stage-workspace">
-            <div id="video-workspace" hidden><nav id="video-steps" aria-label="视频制作进度"></nav>
-            <section id="motion-panel" class="live-card"><div class="live-actions"><h2>视频预览</h2><label>画幅 <select id="motion-format"></select></label></div><iframe id="motion-frame" title="视频制作预览" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe><p id="motion-error" class="muted"></p></section>
-            <div id="video-side" role="region" aria-label="视频审核内容" tabindex="0"></div>
+            <div id="video-workspace" hidden>
+              <section id="motion-panel" class="live-card" aria-label="视频预览">
+                <iframe id="motion-frame" title="视频制作预览" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe>
+                <p id="motion-error" role="status" class="muted"></p>
+              </section>
+              <div id="video-side" role="region" aria-label="视频审核内容" tabindex="0" hidden></div>
             </div>
             <div id="candidate-home">
               <div id="candidate-empty" class="stage-empty" hidden role="status"></div>

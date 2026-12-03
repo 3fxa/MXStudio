@@ -288,6 +288,9 @@ async function exportVideo() {
 }
 
 async function init() {
+  if (new URLSearchParams(location.search).get('workbench') === '1') {
+    document.querySelector('.timeline-toolbar').hidden = true;
+  }
   updateButtons();
   const data = await api('/api/project');
   if (data.progressURL) progressView = setupProgress({ url: data.progressURL, hasProject: !!data.project, revision: data.progressRevision, pause, replay: () => { pause(); return seek(0).then(play); }, isBusy: () => busy || (!!project && !window.__showreelEditor.ready), isSaved: () => saved });

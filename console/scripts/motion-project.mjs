@@ -71,7 +71,7 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
     fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
 }
 
-export function removeEditorBrand(server, routes) {
+export function adaptWorkbenchEditor(server, routes) {
   const original = server.listeners('request')[0];
   server.removeListener('request', original);
   server.on('request', (req, res) => {
@@ -83,7 +83,9 @@ export function removeEditorBrand(server, routes) {
     }
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
     const file = path.join(root, 'vendor/skills/motion-showreel/assets/editor/index.html');
-    const html = fs.readFileSync(file, 'utf8').replace(/\s*<a class="brand"[^>]*>[^<]*<\/a>/, '');
+    const html = fs.readFileSync(file, 'utf8')
+      .replace(/\s*<a class="brand"[^>]*>[^<]*<\/a>/, '')
+      .replace('<div class="timeline-toolbar">', '<div class="timeline-toolbar" hidden>');
     res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
     res.end(req.method === 'HEAD' ? undefined : html);
   });
@@ -93,7 +95,7 @@ export function removeEditorBrand(server, routes) {
 // for the sandboxed scene; its API and authentication remain with the vendor.
 export async function createSceneEditor(createEditorServer, directory, options) {
   const app = await createEditorServer(directory, options);
-  removeEditorBrand(app.server, ['/', '/editor']);
+  adaptWorkbenchEditor(app.server, ['/', '/editor']);
   if (!fs.existsSync(path.join(directory, 'scene.json')) ||
       JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
   const server = app.server, original = server.listeners('request')[0];

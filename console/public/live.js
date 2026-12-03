@@ -181,26 +181,11 @@ function steps() {
     return button;
   }));
 }
-function renderVideoSteps(stage) {
-  const video = videoStages();
-  const names = stagesFor(task);
-  const labels = task && task.workflow !== workflow ? ['选择风格', '制作视频', '预览与修改'] : [...(video.includes(5) ? ['选择风格'] : []), task?.video_flow === 'mx-studio-short-preview' ? '确认动态短段' : '确认关键帧', '制作视频', '预览与修改'];
-  $('#video-workspace').hidden = !video.includes(stage);
-  const candidateParent = video.includes(stage) ? $('#video-side') : $('#candidate-home');
+function renderVideoWorkspace(inVideo, candidate) {
+  $('#video-workspace').hidden = !inVideo;
+  $('#video-side').hidden = !inVideo || !candidate?.choices.length;
+  const candidateParent = inVideo ? $('#video-side') : $('#candidate-home');
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
-  if (!video.includes(stage)) return;
-  $('#video-steps').replaceChildren(...video.map((step, index) => {
-    const button = document.createElement('button');
-    const done = !!task && task.decisions.some(decision => decision.stage === step);
-    button.type = 'button';
-    button.className = `video-step ${done ? 'done' : ''} ${stage === step ? 'active' : ''}`;
-    button.disabled = !canViewStage(step);
-    button.setAttribute('aria-current', stage === step ? 'step' : 'false');
-    button.setAttribute('aria-label', names[step - 1] + (done ? '，已确认' : step === task?.stage ? '，当前阶段' : '，待开始'));
-    button.textContent = labels[index];
-    button.addEventListener('click', () => showStage(step));
-    return button;
-  }));
 }
 function taskOptionLabel(task) {
   const name = courseNameFor(task) || (courseLinkPattern.test(task.request) ? '课程链接' : task.request.slice(0, 26));
@@ -229,7 +214,7 @@ function previewSelectedStyle() {
     const style = demoStyles[index]?.id;
     if (style) {
       demoChoices.set(5, selected.value);
-      showDemoMotion(5, $('#motion-format').value, style);
+      showDemoMotion(5, task.formats[0], style);
     }
     return;
   }
@@ -263,7 +248,7 @@ function showDemoMotion(stage, format, style = demoStyles.find(item => item.titl
   const key = `demo/${editorStage}/${format}/${style}`;
   if (motionTask === key) return;
   motionTask = key;
-  const query = new URLSearchParams({style, topic:'0', stage:String(editorStage), revision:'1', task:'demo', aspect:format});
+  const query = new URLSearchParams({style, topic:'0', stage:String(editorStage), revision:'1', task:'demo', aspect:format, workbench:'1'});
   $('#motion-frame').src = `motion/editor/index.html?${query}`;
   $('#motion-error').textContent = '';
 }
@@ -592,8 +577,8 @@ function render() {
   $('#stage-workspace').hidden = !task;
   renderStageReview(stage, reviewing);
   steps();
+  renderVideoWorkspace(inVideo, visible);
   if (!task) {
-    renderVideoSteps(stage);
     showCandidate(null, false);
     $('#draft-receipt').hidden = true;
     showFeedbackDraft(null);
@@ -602,18 +587,15 @@ function render() {
   const receipt = visible?.draft_receipt;
   $('#draft-receipt').hidden = !receipt;
   if (receipt) $('#draft-detail').textContent = `${receipt.account} · 《${receipt.title}》 · ${new Date(receipt.saved_at).toLocaleString('zh-CN')}。请在同一 Chrome 浏览器的草稿箱中打开并手动发布。`;
-  renderVideoSteps(stage);
   const canApprove = !historical && task.status === 'waiting';
   $('#candidate-empty').hidden = Boolean(visible) || inVideo || courseView || !progressPanel.hidden || Boolean(error);
   $('#candidate-empty').textContent = '这个步骤还没有结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
   showFeedbackDraft(task.task_id, feedbackStage(stage));
   if (inVideo) {
-    const formatSelect = $('#motion-format'), selectedFormat = formatSelect.value;
-    formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏 9:16',portrait_3_4:'竖屏 3:4',landscape:'横屏',square:'方形'})[f],f)));
-    if (task.formats.includes(selectedFormat)) formatSelect.value = selectedFormat;
+    const format = task.formats[0];
     if (demo) {
-      showDemoMotion(stage, formatSelect.value);
+      showDemoMotion(stage, format);
       return;
     }
     const early = task.workflow === workflow && [5, 6].includes(stage);
@@ -621,12 +603,12 @@ function render() {
     const sampleRun = stage === 6 && task.video_flow === 'mx-studio-short-preview'
       ? (task.stage === 6 ? task.run_id : visible?.preview_run) : null;
     const run = sampleRun || (early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : approvedProduction?.preview_run);
-    const key = [task.task_id,run,formatSelect.value].join('/');
+    const key = [task.task_id,run,format].join('/');
     if (motionTask !== key) {
       motionTask = key;
       $('#motion-frame').removeAttribute('src');
       $('#motion-error').textContent = '';
-      request(`/api/tasks/${task.task_id}/motion`, {format:formatSelect.value, ...(early ? {view_stage:stage} : {})}).then(result=>{
+      request(`/api/tasks/${task.task_id}/motion`, {format, ...(early ? {view_stage:stage} : {})}).then(result=>{
         if (motionTask === key) $('#motion-frame').src = result.url;
       }).catch(error=>{if (motionTask === key) { $('#motion-error').textContent=error.message; motionTask=null; }});
     }
@@ -712,7 +694,6 @@ async function selectTask(id) {
   stream = new AbortController(); void connectEvents(id, stream);
   $('#task-list').value = id;
 }
-$('#motion-format').onchange = () => render();
 $('#choices').onchange = () => previewSelectedStyle();
 $('#motion-frame').onload = () => previewSelectedStyle();
 $('#feedback').addEventListener('input', event => {

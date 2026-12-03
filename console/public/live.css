@@ -404,7 +404,7 @@
 }
 .stage-review:not(.course-review) #stage-workspace :is(#candidate-panel, .stage-empty) { padding-block-start: 0; }
 
-#candidate-summary, #course-transcript-title, #motion-panel h2 {
+#candidate-summary, #course-transcript-title {
   margin: 0;
   font-size: var(--font-section-title);
   font-weight: 600;
@@ -514,31 +514,8 @@
 }
 
 #video-workspace { display: grid; grid-template-columns: minmax(0, 1fr); }
-#video-steps {
-  grid-column: 1 / -1;
-  display: flex;
-  min-width: 0;
-  overflow-x: auto;
-  padding-inline: 8px;
-  border-block-end: 1px solid var(--line);
-}
-.video-step {
-  flex: 1 0 auto;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-ui);
-}
-.video-step.done { color: var(--green); }
-.video-step.active { color: var(--purple); border-block-end-color: currentColor; font-weight: 600; }
-.video-step:disabled { color: var(--muted); opacity: .7; }
-.video-step:focus-visible { outline-offset: -3px; }
-#motion-panel .live-actions { margin: 0; }
-#motion-panel label { flex: none; white-space: nowrap; }
-#motion-format { width: auto; }
+#stage-workspace #motion-panel { padding-block: 0; }
+.live #motion-frame { margin-block-start: 0; }
 #motion-error:empty { display: none; }
 #video-side #candidate-panel { padding: clamp(16px, 2.2cqi, 24px); }
 .keyframe-grid {
@@ -557,7 +534,8 @@
   #stage-view:has(#video-workspace:not([hidden])) { display: flex; flex-direction: column; }
   #stage-view:has(#video-workspace:not([hidden])) > :not(#stage-workspace) { flex: none; }
   #stage-workspace:has(#video-workspace:not([hidden])) { flex: 1; min-block-size: 20rem; grid-template-rows: minmax(0, 1fr); }
-  #video-workspace { min-block-size: 0; grid-template: auto minmax(0, 1fr) / minmax(0, 1.7fr) minmax(300px, 1fr); }
+  #video-workspace { min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
+  #video-workspace:has(#video-side:not([hidden])) { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); }
   #motion-panel { display: flex; flex-direction: column; min-block-size: 0; overflow: auto; }
   #motion-frame { flex: 1; min-block-size: 220px; }
   #video-side {
@@ -566,6 +544,14 @@
     overscroll-behavior: contain;
     border-block-start: 0;
     border-inline-start: 1px solid var(--line);
+  }
+}
+
+.live-main:has(#video-workspace:not([hidden])) { padding-block-start: 12px; }
+@container workspace (min-width: 56rem) {
+  #task-panel:has(#video-workspace:not([hidden])) #review-footer {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
   }
 }
 
