@@ -450,8 +450,7 @@
 }
 .candidate-markdown pre code { padding: 0; }
 .candidate-markdown blockquote { padding-inline-start: 1em; border-inline-start: 2px solid var(--line); }
-.candidate-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-.candidate-markdown :is(th,td) { border: 1px solid var(--line); padding: .35em .7em; text-align: start; }
+.candidate-markdown :is(th,td) { border: 1px solid var(--line); padding: .35em .7em; text-align: start; vertical-align: top; }
 .candidate-markdown hr { border: 0; border-block-start: 1px solid var(--line); }
 .course-review #stage-view { display: flex; flex-direction: column; }
 .course-review #stage-view > * { flex: none; }

@@ -43,8 +43,23 @@ test('previous stages can be browsed without approving or losing the current sta
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
   const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">\n\n' + longSection('转录段落');
   const planRoute = `/api/tasks/${taskId}/artifacts/${candidates[2].candidate_id}/${candidates[2].artifacts[0].sha256}`;
-  const researchPlan = '## 讲述顺序\n\n用接龙解释缓存。\n\n- 对比首次生成和接着生成。\n\n'
-    + longSection('研究笔记');
+  const tableDescription = '技术小白和泛技术开发者可以通过 GPU 缓存示例理解数据如何分块，以及为什么减少从显存搬运数据能加快计算。'.repeat(5);
+  const tableIdentifier = 'long_gpu_cache_identifier_'.repeat(12);
+  const researchPlan = [
+    '## 讲述顺序',
+    '',
+    '用接龙解释缓存。',
+    '',
+    '- 对比首次生成和接着生成。',
+    '',
+    '| 项目 | 内容 |',
+    '| --- | --- |',
+    `| **目标观众** | ${tableDescription} |`,
+    `| 术语 | \`${tableIdentifier}\` |`,
+    '| 核心问题 | 为什么要分块？<br>为什么分块会更快？ |',
+    '',
+    longSection('研究笔记'),
+  ].join('\n');
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
@@ -209,6 +224,25 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.doesNotMatch(await content.textContent(),/返修意见|详见附件/);
   assert.equal((await page.locator('#candidate-summary').boundingBox()).y, (await newTask.boundingBox()).y);
   assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
+  const planTable = content.getByRole('table');
+  assert.equal(await planTable.locator('tbody tr').count(), 3);
+  assert.equal(await planTable.getByRole('cell', {name:tableDescription, exact:true}).count(), 1);
+  assert.equal(await planTable.locator('code').textContent(), tableIdentifier);
+  assert.equal(await planTable.locator('td br').count(), 1);
+  for (const width of [1280, 420]) {
+    await page.setViewportSize({width,height:720});
+    assert.ok(await planTable.evaluate(table => {
+      const tableBounds = table.getBoundingClientRect();
+      const contentBounds = table.parentElement.getBoundingClientRect();
+      return tableBounds.right <= contentBounds.right + 1 && table.scrollWidth <= table.clientWidth + 1;
+    }), `The table should fit the reading area at ${width}px`);
+    assert.ok(await planTable.getByRole('cell', {name:tableDescription, exact:true}).evaluate(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell.firstChild);
+      return range.getClientRects().length > 1 && cell.scrollWidth <= cell.clientWidth + 1;
+    }), `The description should wrap within its cell at ${width}px`);
+  }
+  await page.setViewportSize({width:1280,height:720});
   const stageView = page.getByRole('region',{name:'当前步骤内容'});
   const footer = page.locator('#review-footer');
   const footerBounds = await footer.boundingBox();

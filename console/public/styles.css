@@ -1252,6 +1252,8 @@ table {
   border-collapse: collapse;
   text-align: left;
   font-size: 11px;
+}
+.table-wrap table {
   white-space: nowrap;
 }
 th {
@@ -1267,6 +1269,8 @@ td {
 }
 td:first-child {
   font-weight: 500;
+}
+.table-wrap td:first-child {
   min-width: 300px;
 }
 .empty-state {
