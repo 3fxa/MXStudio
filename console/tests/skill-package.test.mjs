@@ -94,7 +94,8 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     fs.accessSync(path.join(output,'hermes-plugin/mxstudio',name));
     fs.accessSync(path.join(runtime,'integrations/hermes/mxstudio',name));
   }
-  for (const script of ['hermes-plugin-runner', 'acp-runner', 'stage-runner']) fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
+  for (const script of ['hermes-plugin-runner', 'acp-runner', 'stage-runner', 'publishing-materials']) fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
+  assert.equal(fs.existsSync(path.join(runtime,'console/scripts/xiaohongshu.mjs')), false);
   verifyRouting(runtime);
   assert.ok(fs.existsSync(path.join(runtime, 'vendor/skills/motion-showreel/references/progress.md')));
   for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/inputs']) {
