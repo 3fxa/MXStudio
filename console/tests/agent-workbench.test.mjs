@@ -13,7 +13,6 @@ import { loadChromium, launch } from '../../vendor/skills/motion-showreel/script
 import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
-import { stageDraftVideo } from '../scripts/xiaohongshu.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { HermesRunner, makePrompt } from '../scripts/hermes-runner.mjs';
@@ -722,7 +721,7 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
   assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/未经网页确认不导出/);
 });
 
-test('XHS draft handoff binds the human-reviewed video, draft text and browser receipt', async t => {
+test('legacy XHS draft receipts remain readable and cannot start browser automation', t => {
   const store = new TaskStore(temporary(t));
   assert.throws(() => store.create({ request:'草稿', platforms:['bili'], save_xhs_draft:true }), /选择小红书/);
   assert.throws(()=>store.create({request:'新建草稿',save_xhs_draft:true}),/材料包/);
@@ -744,11 +743,7 @@ test('XHS draft handoff binds the human-reviewed video, draft text and browser r
   store.answer(id, { candidate_id:pack.candidate_id, sha256:pack.sha256 });
   fs.writeFileSync(path.join(workspace, 'video.mp4'), 'changed');
   const run = store.start(id);
-  const runDirectory = path.join(store.directory(id), 'runs', run.run_id);
-  fs.mkdirSync(runDirectory, { recursive:true });
-  stageDraftVideo(run, store, digest);
-  assert.deepEqual(fs.readFileSync(path.join(runDirectory,'approved-video.mp4')), video);
-  assert.match(makePrompt(run, repositoryRoot, workspace), /Browser Use（cua_repl）/);
+  assert.throws(() => prepareStage(run, store, repositoryRoot), /手动发布/);
   assert.throws(() => store.result(id, run.run_id, candidate()), /回执/);
   const receipt = { schema_version:1, title:manifest.title, account:'测试账号', saved_at:'2026-11-18T10:05:38+08:00',
     package_sha256:pack.sha256, video_sha256:pack.xhs_draft.video_sha256, evidence:'draft.jpg' };

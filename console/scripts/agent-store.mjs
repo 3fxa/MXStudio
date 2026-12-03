@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { approvedDraft } from './xiaohongshu.mjs';
 
 import { courseTranscriptPath, maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
@@ -55,7 +54,9 @@ function readDraft(files) {
 }
 
 function readReceipt(task, files) {
-  const pkg = approvedDraft(task);
+  const decision = task.decisions.find(d => d.stage === 8);
+  const pkg = decision && task.candidates.find(candidate => candidate.candidate_id === decision.candidate_id &&
+    candidate.sha256 === decision.sha256 && candidate.xhs_draft);
   const file = files.find(item => item.path === 'xhs-draft-receipt.json');
   requireThat(pkg && file && file.bytes.length <= 16000, '缺少草稿箱回执或已确认的发布包');
   const r = JSON.parse(file.bytes.toString('utf8'));

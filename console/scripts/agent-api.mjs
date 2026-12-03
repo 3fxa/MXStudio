@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { TaskStore, digest, requireThat, safeFile, textField } from './agent-store.mjs';
+import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
 import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { HermesRunner } from './hermes-runner.mjs';
@@ -32,7 +33,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
   uiToken = randomBytes(32).toString('hex'), provider = process.env.MXSTUDIO_RUNNER || 'hermes',
-  acpConfig, executor, executors,
+  acpConfig, executor, executors, revealFile = revealPublishingFile,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -340,6 +341,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           ? videoPreviewProgress(task, media, task.stage === 6) : media;
         json(res, 200, { progress }); return true;
       }
+      const materials = /^publishing-materials\/([a-f0-9-]{36})$/.exec(action);
+      if (materials && req.method === 'GET') {
+        json(res, 200, publishingMaterials(task, store.directory(id), materials[1])); return true;
+      }
       const artifact = /^artifacts\/([a-f0-9-]{36})\/([a-f0-9]{64})$/.exec(action);
       if (artifact && req.method === 'GET') {
         const candidate = task.candidates.find(c => c.candidate_id === artifact[1]);
@@ -383,6 +388,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           json(res, 200, { task: cancelled });
         } else if (action === 'motion') {
           const editor = await openMotion(task,data.format,data.view_stage); json(res, 200, { url: editor.url });
+        } else if (action === 'reveal-artifact') {
+          const file = await namedPublishingFile(store.get(id), store.directory(id), data.candidate_id, data.sha256);
+          await revealFile(file);
+          json(res, 200, {opened:true});
         } else throw Object.assign(Error('接口不存在'), { status: 404 });
       } finally { locks.delete(id); }
     } catch (error) {

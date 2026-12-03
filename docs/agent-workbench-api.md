@@ -50,12 +50,16 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看历史风格候选或动态短段 |
 | GET /api/tasks/{task_id}/motion-state | 读取原生制作进度、镜头、版本 |
 | GET /api/tasks/{task_id}/artifacts/{candidate_id}/{sha256} | 下载候选附件快照，不能执行HTML/JS |
+| GET /api/tasks/{task_id}/publishing-materials/{candidate_id} | 读取第 9 步小红书候选的 `title`、`content`、`raw_copy` 与附件 `cover`、`video`。附件有 `path` 和 `sha256`，缺失时为 `null` |
+| POST /api/tasks/{task_id}/reveal-artifact | 传 `candidate_id` 和 `sha256`。在工作台所在电脑的文件管理器中定位候选的封面或视频，成功返回 `opened: true` |
 | POST /api/tasks/{task_id}/runs/{run_id}/events | Agent专用进展接口 |
 | POST /api/tasks/{task_id}/runs/{run_id}/result | Agent专用候选/阻塞结果接口 |
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，与各平台的 `copy-<platform>.md` 一起打包。下载走原有的候选附件接口，最终确认后仍可下载。
+界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
+
+小红书材料页读取当前或已交付的第 9 步候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希，调用方无需传入文件系统路径。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
 
 本机服务保留聊天与草稿 API。调用时每个任务使用独立的 Hermes 会话与工作台消息记录，草稿与审核候选分开保存；当前工作台通过各阶段的「提出修改」提交返修意见，网页不提供聊天和草稿编辑区域。
 

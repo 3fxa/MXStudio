@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process';
 import { snapshotVoiceInput } from './voice-context.mjs';
 import { courseTranscriptPath, workflow, stagesFor } from '../public/production-workflow.mjs';
 import { safeFile, digest } from './agent-store.mjs';
-import { browserDraftInstructions, stageDraftVideo } from './xiaohongshu.mjs';
 import { stopProcess } from './hermes-launch.mjs';
 import { requestedTopicCount, reviewTopics, topicDetailInstruction } from './topic-review.mjs';
 import { parseModelObject } from './model-response.mjs';
@@ -112,7 +111,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
     '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台将场景发布到预览框，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
     '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
-    '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。工作台从确认的各画幅预览导出 MP4 和封面，并将成片、封面和平台文案打成 ZIP。'
+    '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。小红书文案用「## 标题」和「## 正文」标出主选标题和分段正文，可用「## 话题标签」另列话题。工作台负责交付确认版成片和封面。'
   ];
   if (shortPreview) {
     instructions[5] = '直接按 mx-studio Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。工作台负责校验并提供可播放预览，等待用户确认后再扩展全文。';
@@ -154,7 +153,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
   ${courseSubtitles.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(courseSubtitles) : ''}
   ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
   ${production && task.stage === 7 ? `若本次要求配音，由 Hermes 读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md，从第4步确认稿生成声音。整片只使用一个音色，旁白和曦曦默认都使用清禾（qinghe）；用户明确指定另一个声音时，整片统一使用该声音。优先调用 synthesize_narration 和 bind_narration，按实测配音时长安排镜头并绑定字幕。没有配音要求时继续无声制作。缺少模型、权限或可靠时间戳时说明缺项。` : ''}
-  ${production ? '任务仅制作到材料包。禁止登录平台、上传、暂存草稿或发布。' : browserDraftInstructions(task, workspace)}
+  任务仅制作到发布材料。发布由用户手动操作。禁止登录发布平台、上传、暂存草稿或发布。
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
   ${!production && task.stage >= 5 && task.stage <= 7 ? '接续本任务已有的 ./motion 工程，沿用其时间轴，以确定性的 render(t) 更新预览画面。' : ''}
   工作台转发工具活动。需要精确进度时可以把 JSONL 写入 ./agent-progress.jsonl，每行 {"client_event_id":"唯一ID","message":"实际进展"}；不写凭据或环境变量。
@@ -162,11 +161,11 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
 }
 
 export function prepareStage(task, store, repositoryRoot) {
+  if (task.save_xhs_draft && task.stage >= 8) throw Error('此任务使用旧版小红书草稿流程。请下载制作成果后手动发布。');
   const id = task.task_id, runId = task.run_id;
   const budget=stageBudget(task.stage);
   const workspace = store.workspace(id), runDir = path.join(store.directory(id), 'runs', runId);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  stageDraftVideo(task, store, digest);
   if (usesVideoSkill(task)) {
     const context = snapshotVoiceInput(task, store.directory(id), workspace);
     if (!context) throw Error('缺少第4步已确认的口播稿，请先确认口播稿再制作视频。');
@@ -322,7 +321,8 @@ export class StageRunner {
     fs.writeFileSync(path.join(runDir,'result.json'), JSON.stringify(result), {mode:0o600});
     const frames = task.stage === 6 && task.video_flow !== 'mx-studio-short-preview' && Array.isArray(result.artifacts) ? result.artifacts.filter(name=>typeof name==='string' && /\.svg$/i.test(name)) : [];
     if (task.workflow === workflow && (task.stage >= 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') || frames.length) && result.kind === 'candidate') {
-      progress(task.stage === 9 ? '正在准备导出材料包' : '正在启动本机渲染', 'render-start');
+      const renderMessage = task.stage === 9 ? '正在准备发布材料' : '正在启动本机渲染';
+      progress(renderMessage, 'render-start');
       if (frames.length) fs.writeFileSync(path.join(runDir,'stills.json'),JSON.stringify(frames));
       const script = fileURLToPath(new URL('./motion-render.mjs',import.meta.url));
       const worker = spawn(process.execPath,[script,this.store.directory(id),runId,...(artifactRoot?['--submitted']:[])],{detached:process.platform!=='win32',windowsHide:true,stdio:['ignore','pipe','pipe']});
