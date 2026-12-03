@@ -335,7 +335,7 @@ test('from course to a downloadable package, with frame and preview approvals', 
     }
     if (stage===9) {
       fs.writeFileSync(path.join(workspace,'narration.md'),'工作目录里另有一份未确认草稿。');
-      input.artifacts=['copy-xhs.md','copy-bili.md'];
+      input.artifacts=['copy-xhs.md','copy-bili.md','narration.md','unused.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
       assert.throws(() => store.playbackSettings(id, 1), /导出倍速已锁定/);
       for (const output of media.outputs.filter(file=>file.path.endsWith('.mp4'))) {
@@ -373,10 +373,9 @@ test('from course to a downloadable package, with frame and preview approvals', 
   }
   assert.equal(approved.artifacts[0].path,'MXStudio.zip');
   const zip=fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256));
-  for(const name of ['video-portrait.mp4','video-landscape.mp4','cover.png','copy-xhs.md','copy-bili.md','narration.md']) assert.ok(zip.includes(Buffer.from(name)));
-  assert.equal(Buffer.from(unzipSync(zip)['narration.md']).toString('utf8'), '这是已确认的口播。');
-  const script = approved.artifacts.find(item => item.path === 'narration.md');
-  assert.equal(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,script.sha256), 'utf8'), '这是已确认的口播。');
+  const packageFiles = ['video-portrait.mp4','video-landscape.mp4','cover.png','copy-xhs.md','copy-bili.md'];
+  assert.deepEqual(Object.keys(unzipSync(zip)), packageFiles);
+  assert.deepEqual(approved.artifacts.map(file=>file.path), ['MXStudio.zip', ...packageFiles]);
   assert.throws(()=>store.start(id),/不能启动/);
   const completed = store.get(id);
   const fromCompleted = target_stage => store.fork(id, { run_id:completed.run_id, revision:completed.revision,
@@ -413,7 +412,7 @@ test('from course to a downloadable package, with frame and preview approvals', 
     artifacts:fork.platforms.map(platform => 'copy-'+platform+'.md') }, forkMedia).candidate;
   const ownZip = fs.readFileSync(path.join(forkDirectory,'candidates',forkPackage.candidate_id,forkPackage.artifacts[0].sha256));
   assert.equal(Buffer.from(unzipSync(ownZip)['copy-xhs.md']).toString('utf8'), '分叉发布文案');
-  assert.equal(Buffer.from(unzipSync(ownZip)['narration.md']).toString('utf8'), '这是已确认的口播。');
+  assert.deepEqual(Object.keys(unzipSync(ownZip)), packageFiles);
   assert.deepEqual(store.get(id), completed);
   assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
   store.rewind(id,{run_id:completed.run_id,revision:completed.revision,target_stage:6});

@@ -112,7 +112,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
     '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台将场景发布到预览框，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
     '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
-    '准备每个目标平台的标题与正文，保存 copy-<platform>.md 于 workspace 根目录并列入 artifacts。工作台会读取已确认的口播快照，从确认的各画幅预览导出 MP4、封面和 ZIP；不自行重复导出、存草稿或发布。'
+    '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。工作台从确认的各画幅预览导出 MP4 和封面，并将成片、封面和平台文案打成 ZIP。'
   ];
   if (shortPreview) {
     instructions[5] = '直接按 mx-studio Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。工作台负责校验并提供可播放预览，等待用户确认后再扩展全文。';

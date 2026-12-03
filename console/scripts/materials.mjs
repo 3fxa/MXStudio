@@ -56,15 +56,13 @@ export function validateStage(task, choices, files, preview) {
 // Package exactly the validated snapshot bytes, never the mutable workspace or a model-supplied archive.
 export function createMaterials(task, files) {
   const required = [
-    "narration.md",
-    ...task.platforms.map((p) => "copy-" + p + ".md"),
     ...task.formats.map((f) => "video-" + f + ".mp4"),
   ];
   const cover = files.find(
     (f) => /^cover\.(png|jpe?g)$/i.test(f.path) && imageType(f),
   );
   if (!cover) throw Error("材料包缺少有效封面");
-  required.push(cover.path);
+  required.push(cover.path, ...task.platforms.map((p) => "copy-" + p + ".md"));
   const members = required.map((name) => {
     const matches = files.filter((f) => f.path === name);
     if (
@@ -118,7 +116,7 @@ export function createMaterials(task, files) {
         throw Error("成片不可播放或画幅不符：" + format);
     }
     const entries = Object.fromEntries(members.map(({ path, bytes }) => [path, bytes]));
-    return { path: "MXStudio.zip", bytes: zipSync(entries, { level: 0 }) };
+    return { path: "MXStudio.zip", bytes: zipSync(entries, { level: 0 }), members };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

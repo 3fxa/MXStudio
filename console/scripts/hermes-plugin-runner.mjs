@@ -65,7 +65,7 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
     '。模型只读取下面reference/索引中的确认工程，不读取workspace外的preview目录，不把浏览器HTML当作文本工具的输入。';
   if (task.stage===8) prompt+='\n第8步不提供终端权限，也不要求额外读取制作Skill。只用文件工具读取确认版工程，核对画幅、镜头数、总时长、字幕范围、voice_sync及音轨清单；这些证据足够时立即提交600字以内的复核说明，artifacts可为空。说明人工观看试听的范围，不能把尚未人工试听当作程序阻塞。不得重复探查依赖或制作截图。';
-  if (task.stage===9) prompt+='\n第9步只制作平台标题与正文，不提供终端权限，不重新核对工程、字体、配音或视频，也不再读取制作Skill。所选题目、原片时间、课程链接、确认口播和审片结论已给出。只需读取确认口播，按目标平台写 copy-<platform>.md，然后立即 mxstudio_submit 提交这些文案文件。已经存在的文案应先完整读取取得sha256；其他视频、封面、口播与ZIP由工作台自动生成。';
+  if (task.stage===9) prompt+='\n第9步只制作平台标题与正文，不提供终端权限，不重新核对工程、字体、配音或视频，也不再读取制作Skill。所选题目、原片时间、课程链接、确认口播和审片结论已给出。只需读取确认口播，按目标平台写 copy-<platform>.md，然后立即 mxstudio_submit 提交这些文案文件。已经存在的文案应先完整读取取得sha256。工作台负责将成片、封面和平台文案打成 ZIP。';
   return prompt + '\n确认附件的读取索引：'+JSON.stringify(index)+
     '\n可读取的项目参考文件：'+JSON.stringify(names.map(name=>'reference/repository/'+name))+
     '\n已有配音工具的实际入口（供命令工具运行）：'+path.join(repositoryRoot,'production/voice-sync/scripts/workbench.py')+
