@@ -126,9 +126,10 @@ test('ACP handshake, file callbacks, progress and immutable narration work throu
   await call(`/api/tasks/${task.task_id}/approve`,{candidate_id:candidate.candidate_id,sha256:candidate.sha256});
   await api.runner.jobs.get(task.task_id)?.done;
   const next = api.store.get(task.task_id);
-  assert.equal(next.stage,5);
+  assert.equal(next.stage,6);
   assert.equal(next.status,'waiting',next.error);
-  assert.equal(next.candidate.choices.length,3);
+  assert.equal(next.candidate.choices.length,0);
+  assert.ok(next.candidate.preview_run);
   assert.equal(next.decisions[0].candidate_id,candidate.candidate_id);
 });
 

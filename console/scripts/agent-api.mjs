@@ -1,4 +1,4 @@
-import { createSceneEditor, removeEditorBrand } from './motion-project.mjs';
+import { removeEditorBrand, createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -129,9 +129,15 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   function motionSource(task, format = task.formats[0], viewStage) {
     if (task.workflow !== workflow) return path.join(store.workspace(task.task_id),'motion');
     requireThat(task.formats.includes(format),'未选择此画幅');
-    requireThat(task.stage >= 5, '选择风格后可打开视频制作工作区');
+    requireThat(task.stage >= 5, '进入视频制作后可打开工作区');
     requireThat(viewStage === undefined || [5,6].includes(viewStage), '视频制作查看阶段无效');
     if (viewStage !== undefined) requireThat(viewStage <= task.stage, '该制作阶段尚未开始');
+    if ((viewStage === 6 || (viewStage === undefined && task.stage === 6)) && task.video_flow === 'mx-studio-short-preview') {
+      const candidate = task.candidates.find(c => c.candidate_id === task.decisions.find(d => d.stage === 6)?.candidate_id);
+      const run = task.stage === 6 ? task.run_id : candidate?.preview_run;
+      requireThat(run, '短段制作开始后可打开预览');
+      return path.join(store.directory(task.task_id), 'preview', run, format);
+    }
     const earlyStage = viewStage ?? (task.stage < 7 ? task.stage : null);
     if (earlyStage) return path.join(store.directory(task.task_id),'preview','preproduction',format,String(earlyStage));
     const run = task.stage === 7 ? task.run_id : task.candidates.find(c => c.candidate_id === task.decisions.find(d=>d.stage===7)?.candidate_id)?.preview_run;
@@ -201,7 +207,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
       const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
       removeEditorBrand(server.server, ['/', '/progress']);
-      const earlyStage = viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
+      const earlyStage = task.video_flow === 'mx-studio-short-preview' && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {
           const original = server.server.listeners('request')[0];

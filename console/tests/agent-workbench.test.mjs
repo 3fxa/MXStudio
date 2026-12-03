@@ -17,6 +17,7 @@ import { stageDraftVideo } from '../scripts/xiaohongshu.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { HermesRunner, makePrompt } from '../scripts/hermes-runner.mjs';
+import { prepareStage } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const candidate = (content = '真实测试夹具，不代表模型产出') => ({ kind:'candidate', summary:'待审阅', content, choices:[], artifacts:[] });
@@ -28,6 +29,71 @@ function temporary(t) {
 test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
   assert.equal(courseUrl('直接提供原文'),null);
+});
+
+test('waiting legacy style candidates continue to keyframes after restart', t => {
+  const root = temporary(t);
+  const store = new TaskStore(root);
+  const task = store.create({request:'测试旧任务'});
+  task.stage = 5;
+  task.status = 'waiting';
+  task.candidate = {candidate_id:'old-style', stage:5};
+  task.candidates.push(task.candidate);
+  store.write(task);
+  const updated = new TaskStore(root).get(task.task_id);
+  assert.equal(updated.stage, 6);
+  assert.equal(updated.status, 'idle');
+  assert.equal(updated.candidate, null);
+  assert.equal(updated.candidates[0].candidate_id, 'old-style');
+  assert.equal(updated.events.at(-1).type, 'style_stage_removed');
+});
+
+test('confirmed playable sample is frozen and passed to full production', async t => {
+  const store = new TaskStore(temporary(t));
+  const task = store.create({request:'讲解缓存', formats:['portrait_3_4']});
+  for (const stage of [1, 2, 3]) {
+    const item = {candidate_id:randomUUID(), stage, sha256:'a'.repeat(64), artifacts:[]};
+    task.candidates.push(item);
+    task.decisions.push({stage, candidate_id:item.candidate_id, sha256:item.sha256});
+  }
+  task.stage = 4;
+  store.write(task);
+  const workspace = store.workspace(task.task_id);
+  fs.writeFileSync(path.join(workspace, 'narration.md'), '缓存能减少重复计算。');
+  const scriptRun = store.start(task.task_id);
+  const script = store.result(task.task_id, scriptRun.run_id, {...candidate(), artifacts:['narration.md']}).candidate;
+  store.answer(task.task_id, {candidate_id:script.candidate_id, sha256:script.sha256});
+  const run = store.start(task.task_id);
+  assert.equal(run.stage, 6);
+  assert.match(makePrompt(run, repositoryRoot, workspace), /代表性动态短段/);
+  const runDir = path.join(store.directory(task.task_id), 'runs', run.run_id);
+  const motionDir = path.join(workspace, 'motion', run.run_id);
+  fs.mkdirSync(motionDir, {recursive:true});
+  fs.mkdirSync(runDir, {recursive:true});
+  const scene = 'motion/' + run.run_id + '/scene.js';
+  const plan = 'motion/' + run.run_id + '/portrait_3_4.json';
+  const source = 'export function createScene({ctx,width,height}) { return {render(t) {ctx.clearRect(0,0,width,height);ctx.fillRect(t*10,0,width/3,height/3);}}; }';
+  fs.writeFileSync(path.join(workspace, scene), source);
+  fs.writeFileSync(path.join(workspace, plan), JSON.stringify({schema_version:2, engine:'mx-studio',
+    scene, assets:[], width:96, height:128, fps:4,
+    shots:[{name:'缓存', seconds:1, captions:[[0,1,'缓存能减少重复计算。']]}]}));
+  const submission = {...candidate(), artifacts:[scene, plan]};
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(submission));
+  const media = await renderMedia({task:run, workspace, directory:store.directory(task.task_id), report(){}});
+  const status = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'preview', run.run_id, 'portrait_3_4', '.showreel-progress/status.json'), 'utf8'));
+  assert.equal(status.stages.find(item => item.id === 'scenes').status, 'waiting');
+  const sample = store.result(task.task_id, run.run_id, submission, media).candidate;
+  assert.equal(sample.preview_run, run.run_id);
+  assert.ok(sample.motion_revision);
+  store.answer(task.task_id, {candidate_id:sample.candidate_id, sha256:sample.sha256});
+  fs.writeFileSync(path.join(workspace, scene), 'changed after approval');
+  const production = store.start(task.task_id);
+  prepareStage(production, store, repositoryRoot);
+  assert.equal(fs.readFileSync(path.join(workspace, 'approved-sample', sample.candidate_id, scene), 'utf8'), source);
+  const fork = store.fork(task.task_id, {run_id:production.run_id, revision:production.revision,
+    target_stage:7, client_request_id:randomUUID()}).task;
+  assert.equal(fork.decisions.find(item => item.stage === 6).candidate_id, sample.candidate_id);
+  assert.ok(fs.existsSync(path.join(store.directory(fork.task_id), 'preview', run.run_id, 'portrait_3_4', '.showreel-progress/status.json')));
 });
 
 test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
@@ -185,9 +251,11 @@ test('demo research feedback starts one real task with the reviewed example and 
   assert.equal(launches.length,2);
 });
 
-test('from course to a downloadable package, with independent style, frame and preview approvals', async t => {
+test('from course to a downloadable package, with frame and preview approvals', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'离线集成测试',formats:['portrait','landscape'],platforms:['xhs','bili']});
+  delete task.video_flow;
+  store.write(task);
   const id = task.task_id, workspace = store.workspace(id);
   const refs = ['a','b','c'].map(tag => tag + '_t4.00.png');
   for (const ref of refs) fs.copyFileSync(path.join(repositoryRoot,'console/public/motion/style-examples',ref),path.join(workspace,ref));
@@ -203,7 +271,7 @@ test('from course to a downloadable package, with independent style, frame and p
     fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({schema_version:2,engine:'mx-studio',scene:'scene.js',assets:[],width,height,fps:4,shots:[{name:'缓存',seconds:1,captions:[]}]}));
   }
   let approved;
-  for (let stage=1;stage<=9;stage++) {
+  for (const stage of [1, 2, 3, 4, 6, 7, 8, 9]) {
     const run=store.start(id), input=candidate('阶段 '+stage);
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
@@ -213,13 +281,10 @@ test('from course to a downloadable package, with independent style, frame and p
       assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /10 个不同/);
       assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一段对应/);
     }
-    if (stage===5) input.choices=['甲','乙','丙'];
     let media;
-    if (stage===5 || stage===6) {
-      assert.throws(()=>store.result(id,run.run_id,input),/参考图|关键帧/);
-      if (stage===5) input.artifacts=refs;
-      else {
-        assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:refs}),/本片关键帧/);
+    if (stage===6) {
+      assert.throws(()=>store.result(id,run.run_id,input),/关键帧/);
+      {
         input.artifacts=['first.svg','last.png'];
         fs.writeFileSync(path.join(workspace,'first.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="20" cy="40" r="12" fill="blue"/></svg>');
         fs.writeFileSync(path.join(workspace,'last.png'),Buffer.concat([fs.readFileSync(path.join(workspace,refs[1])),Buffer.from('last frame')]));
@@ -279,6 +344,11 @@ test('from course to a downloadable package, with independent style, frame and p
     }
     const next=store.answer(id,{candidate_id:approved.candidate_id,sha256:approved.sha256,choice:input.choices[0] || ''});
     assert.equal(next.task.status,stage===9?'complete':'idle');
+    if (stage === 4) {
+      const historical = store.get(id);
+      delete historical.video_flow;
+      store.write(historical);
+    }
   }
   assert.equal(approved.artifacts[0].path,'MXStudio.zip');
   const zip=fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256));
@@ -311,7 +381,7 @@ test('from course to a downloadable package, with independent style, frame and p
   assert.ok(reviewState.shots.every(item => fs.existsSync(path.join(reviewRoot,item.preview.directory,'index.html'))));
   assert.equal(fs.existsSync(path.join(reviewRoot,later.directory)),false);
   const fork = fromCompleted(9);
-  assert.deepEqual(fork.decisions, completed.decisions.slice(0, 8));
+  assert.deepEqual(fork.decisions, completed.decisions.filter(decision => decision.stage < 9));
   assert.ok(fork.candidates.every(item => item.stage < 9));
   const forkDirectory = store.directory(fork.task_id), forkWorkspace = store.workspace(fork.task_id);
   for (const platform of fork.platforms) fs.writeFileSync(path.join(forkWorkspace, 'copy-'+platform+'.md'), '分叉发布文案');
@@ -328,7 +398,7 @@ test('from course to a downloadable package, with independent style, frame and p
   store.rewind(id,{run_id:completed.run_id,revision:completed.revision,target_stage:6});
   const rerun = store.start(id);
   assert.equal(rerun.stage,6);
-  assert.deepEqual(rerun.decisions,completed.decisions.slice(0,5));
+  assert.deepEqual(rerun.decisions,completed.decisions.filter(decision => decision.stage < 6));
   assert.deepEqual(rerun.candidates,completed.candidates);
   assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
 });
@@ -425,6 +495,7 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   // It must not present the example video as an output of this task.
   let videoTask = api.store.get(id);
   videoTask.stage = 5;
+  delete videoTask.video_flow;
   videoTask.formats = ['portrait', 'landscape'];
   api.store.write(videoTask);
   const styleMotion = await call(base+'/motion',{format:'portrait'});

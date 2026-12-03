@@ -105,6 +105,13 @@ async function handle(message) {
       result.choices = ['工程蓝图','扁平插画','编辑拼贴'];
       result.artifacts = ['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name => 'style-references/'+directory+'/'+name);
     }
+    if (stage === 6 && prompt.includes('代表性动态短段')) {
+      fs.mkdirSync('motion/fixture', {recursive:true});
+      fs.writeFileSync('motion/fixture/scene.js', 'export function createScene({ctx,width,height}) { return {render(t) {ctx.clearRect(0,0,width,height);ctx.fillRect(t*5,0,20,20);}}; }');
+      fs.writeFileSync('motion/fixture/portrait_3_4.json', JSON.stringify({schema_version:2,engine:'mx-studio',width:96,height:128,fps:4,
+        scene:'motion/fixture/scene.js',assets:[],shots:[{name:'缓存',seconds:1,captions:[[0,1,'缓存减少重复计算。']]}]}));
+      result.artifacts = ['motion/fixture/portrait_3_4.json','motion/fixture/scene.js'];
+    }
     const outputPath = prompt.match(/结果 JSON 写入 (.+?)，然后/)[1];
     if (mode !== 'text-only') fs.writeFileSync(outputPath, mode === 'invalid' ? 'not json' : JSON.stringify(result));
     if (mode === 'hang') return;

@@ -28,7 +28,7 @@ export function validateStage(task, choices, files, preview) {
       uniquePictures.size !== choices.length)
   )
     throw Error("每个候选风格需要一张不同的参考图");
-  if (task.stage === 6) {
+  if (task.stage === 6 && task.video_flow !== 'mx-studio-short-preview') {
     const decision = task.decisions.find((d) => d.stage === 5);
     const style = task.candidates.find(
       (c) => c.candidate_id === decision?.candidate_id,
@@ -37,10 +37,10 @@ export function validateStage(task, choices, files, preview) {
       uniquePictures.size < 2 ||
       style?.artifacts.some((f) => uniquePictures.has(f.sha256))
     )
-      throw Error("请按选定风格生成至少两张不同的本片关键帧");
+      throw Error("请生成至少两张不同的本片关键帧");
   }
-  if (task.stage === 7 || task.stage === 8) {
-    const stage = task.stage === 7 ? "scenes" : "review";
+  if ((task.stage === 6 && task.video_flow === 'mx-studio-short-preview') || task.stage === 7 || task.stage === 8) {
+    const stage = task.stage === 8 ? "review" : "scenes";
     const previouslyUsed = task.candidates.some(
       (c) => c.stage === task.stage && c.motion_revision === preview?.id,
     );

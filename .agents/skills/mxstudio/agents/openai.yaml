@@ -1,4 +1,4 @@
 interface:
   display_name: "MXStudio"
-  short_description: "用 Hermes 从课程生成科普视频，逐步审阅风格、关键帧和成片，导出材料包"
+  short_description: "用 Hermes 从课程生成科普视频，逐步审阅关键帧和成片，导出材料包"
   default_prompt: "用 $mxstudio 打开 MXStudio 工作台。"

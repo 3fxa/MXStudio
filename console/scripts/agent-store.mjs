@@ -70,7 +70,7 @@ function readReceipt(task, files) {
 }
 
 function taskState(taskId, { request, platforms, formats, provider = 'hermes' }, provenance) {
-  const task = { schema_version:1, workflow, save_xhs_draft:false, task_id:taskId, request,
+  const task = { schema_version:1, workflow, video_flow:'mx-studio-short-preview', save_xhs_draft:false, task_id:taskId, request,
     platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
     run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
   if (provenance) task.provenance = provenance;
@@ -120,9 +120,9 @@ function copyForkInputs(source, destination, task) {
         fs.copyFileSync(safeFile(source, relative), target);
       }
     }
-    if (candidate.stage !== 7 && candidate.stage !== 8) continue;
+    if (candidate.stage !== 7 && candidate.stage !== 8 && !(candidate.stage === 6 && candidate.preview_run)) continue;
     requireThat(/^[a-f0-9-]{36}$/.test(candidate.preview_run || ''), '原任务缺少已确认的预览工程', 409);
-    const stage = candidate.stage === 7 ? 'scenes' : 'review';
+    const stage = candidate.stage === 6 || candidate.stage === 7 ? 'scenes' : 'review';
     for (const format of task.formats) {
       const revision = candidate.motion_revisions?.[format];
       requireThat(/^\d+-[a-f0-9]{8}$/.test(revision || ''), '原任务缺少已确认的预览版本', 409);
@@ -161,6 +161,27 @@ export class TaskStore extends EventEmitter {
         current.status = 'interrupted';
         current.error = '服务已重启。请检查已有文件后重试当前阶段。';
       });
+      if (task.workflow === workflow && task.stage === 5 && task.status !== 'running' &&
+          !task.decisions.some(decision => decision.stage === 5)) {
+        this.change(task.task_id, 'style_stage_removed', current => {
+          current.stage = 6;
+          current.video_flow = 'mx-studio-short-preview';
+          current.status = 'idle';
+          current.candidate = null;
+          current.error = null;
+          delete current.error_code;
+        });
+      }
+      if (task.workflow === workflow && task.stage === 6 && !task.video_flow &&
+          !task.decisions.some(decision => decision.stage === 6)) {
+        this.change(task.task_id, 'short_preview_enabled', current => {
+          current.video_flow = 'mx-studio-short-preview';
+          current.status = 'idle';
+          current.candidate = null;
+          current.error = null;
+          delete current.error_code;
+        });
+      }
     }
   }
   directory(id) {
@@ -235,11 +256,13 @@ export class TaskStore extends EventEmitter {
     requireThat(Number.isInteger(target) && target >= 1 && target <= parent.stage, '分叉阶段无效');
     requireThat(!fs.existsSync(targetDirectory), '任务编号已存在', 409);
     const task = taskState(taskId, parent, provenance);
+    task.video_flow = parent.video_flow;
     task.topic_count = requestedTopicCount(parent);
     task.stage = target;
     task.revision = parent.revision;
     for (let stage = 1; stage < target; stage++) {
       const decision = parent.decisions.find(item => item.stage === stage);
+      if (stage === 5 && !decision) continue;
       const candidate = parent.candidates.find(item => item.stage === stage &&
         item.candidate_id === decision?.candidate_id && item.sha256 === decision?.sha256);
       requireThat(candidate, '原任务缺少第 ' + stage + ' 步的已确认成果', 409);
@@ -329,8 +352,8 @@ export class TaskStore extends EventEmitter {
         const hasSubtitles = hasSubtitleCues(task.request) || courseSubtitleFiles(runDirectory).length > 0;
         if (hasSubtitles || transcript) requireThat(transcript?.bytes.toString('utf8').trim(), '课程逐字稿尚未提交或内容为空，请重试课程输入。');
       }
-      if (task.stage >= 7) requireThat(media, '需要本机制作器完成渲染校验');
-      if (task.stage === 7 || task.stage === 8) {
+      if (task.stage >= 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) requireThat(media, '需要本机制作器完成渲染校验');
+      if (task.stage === 7 || task.stage === 8 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) {
         for (const format of task.formats) {
           const root = path.join(this.directory(id),'preview',media.previewRun,format);
           const status = JSON.parse(fs.readFileSync(safeFile(root,'.showreel-progress/status.json'),'utf8'));
@@ -383,7 +406,11 @@ export class TaskStore extends EventEmitter {
       current.decisions.push({ candidate_id: c.candidate_id, sha256: c.sha256, stage: current.stage, revision: c.revision, choice: input.choice || '', note: input.note || '', at: new Date().toISOString(), source: 'workbench' });
       current.candidate = null;
       if (current.stage === 9) current.status = 'complete';
-      else { current.stage++; current.status = 'idle'; }
+      else {
+        if (current.workflow === workflow && current.stage === 4) current.video_flow = 'mx-studio-short-preview';
+        current.stage = current.workflow === workflow && current.stage === 4 ? 6 : current.stage + 1;
+        current.status = 'idle';
+      }
     }, { decision: { candidate_id: c.candidate_id, sha256: c.sha256, choice: input.choice || '', note: input.note || '', approved_stage: task.stage } }) };
   }
   feedback(id, input) { return this.rewind(id, input, { withFeedback: true }); }

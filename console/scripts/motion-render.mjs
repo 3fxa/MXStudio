@@ -60,7 +60,7 @@ export async function renderMedia({
   const outputs = [];
   const revisions = {};
   const runDir = path.join(directory, "runs", task.run_id);
-  if (task.stage === 6) {
+  if (task.stage === 6 && task.video_flow !== 'mx-studio-short-preview') {
     const paths = JSON.parse(
       fs.readFileSync(path.join(runDir, "stills.json"), "utf8"),
     );
@@ -99,7 +99,7 @@ export async function renderMedia({
     return { outputs, revisions };
   }
   for (const format of task.formats) {
-    const previewRun = task.stage === 7 ? task.run_id : approved?.preview_run;
+    const previewRun = task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') ? task.run_id : approved?.preview_run;
     check(/^[a-f0-9-]{36}$/.test(previewRun || ""), "缺少已确认工程");
     const root = path.join(directory, "preview", previewRun, format);
     fs.mkdirSync(root, { recursive: true });
@@ -128,7 +128,7 @@ export async function renderMedia({
       ).preview;
       return preview.id;
     };
-    if (task.stage === 7) {
+    if (task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) {
       const resultFile = path.join(runDir, "result.json");
       const submitted = fs.existsSync(resultFile) ? JSON.parse(fs.readFileSync(resultFile, "utf8")).artifacts : [];
       const plans = [...new Set(submitted?.filter(file =>
@@ -173,7 +173,7 @@ export async function renderMedia({
           format + " · 镜头 " + (i + 1) + "/" + plan.shots.length + " 可预览",
         );
       }
-      report(format + " · 正在组装整片预览");
+      report(format + (task.stage === 6 ? " · 正在组装短段预览" : " · 正在组装整片预览"));
       const full = path.join(source, "film");
       createMotionProject(full, workspace, plan);
       if (audio) {
@@ -182,7 +182,8 @@ export async function renderMedia({
       }
       revisions[format] = await publish(
         full,
-        ["--stage", "scenes", "--name", "整片"],
+        ["--stage", "scenes", "--name", task.stage === 6 ? "代表短段" : "整片",
+          ...(task.stage === 6 ? ["--status", "waiting", "--message", "短段已生成，等待确认"] : [])],
         config,
       );
     } else {
@@ -250,7 +251,7 @@ export async function renderMedia({
   return {
     outputs,
     revisions,
-    previewRun: task.stage === 7 ? task.run_id : approved?.preview_run,
+    previewRun: task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') ? task.run_id : approved?.preview_run,
   };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

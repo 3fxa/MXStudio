@@ -64,7 +64,7 @@ function feedbackStage(stage = viewedStage ?? task.stage) {
 let demo = false;
 const demoChoices = new Map();
 const demoTask = {
-  task_id: 'demo', workflow, stage: 1, status: 'waiting',
+  task_id: 'demo', workflow, video_flow:'mx-studio-short-preview', stage: 1, status: 'waiting',
   request: 'https://example.com/courses/kv-cache',
   formats: ['portrait', 'landscape', 'square'], platforms:['xhs'],
   candidates: demoCandidates, candidate: demoCandidates[0], decisions: [], events: [],
@@ -137,7 +137,8 @@ async function action(fn) {
   }
 }
 function videoStages() {
-  return task && task.workflow !== workflow ? [5, 6, 7] : [5, 6, 7, 8];
+  if (task && task.workflow !== workflow) return [5, 6, 7];
+  return task && !demo && (task.stage === 5 || task.decisions.some(decision => decision.stage === 5)) ? [5, 6, 7, 8] : [6, 7, 8];
 }
 function canViewStage(stage) {
   return demo || !!task && (stage === task.stage || task.decisions.some(decision => decision.stage === stage));
@@ -183,7 +184,7 @@ function steps() {
 function renderVideoSteps(stage) {
   const video = videoStages();
   const names = stagesFor(task);
-  const labels = task && task.workflow !== workflow ? ['选择风格', '制作视频', '预览与修改'] : ['选择风格', '确认关键帧', '制作视频', '预览与修改'];
+  const labels = task && task.workflow !== workflow ? ['选择风格', '制作视频', '预览与修改'] : [...(video.includes(5) ? ['选择风格'] : []), task?.video_flow === 'mx-studio-short-preview' ? '确认动态短段' : '确认关键帧', '制作视频', '预览与修改'];
   $('#video-workspace').hidden = !video.includes(stage);
   const candidateParent = video.includes(stage) ? $('#video-side') : $('#candidate-home');
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
@@ -258,7 +259,7 @@ function restoreDemoFeedbackOptions() {
 }
 
 function showDemoMotion(stage, format, style = demoStyles.find(item => item.title === demoChoices.get(5))?.id || 'technical') {
-  const editorStage = stage <= 6 ? 5 : stage === 7 ? 6 : 7;
+  const editorStage = stage === 5 ? 5 : stage <= 7 ? 6 : 7;
   const key = `demo/${editorStage}/${format}/${style}`;
   if (motionTask === key) return;
   motionTask = key;
@@ -415,7 +416,7 @@ function showCandidate(candidate, canApprove) {
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
   $('#approve-controls').hidden = !canApprove;
   $('#approve-button').textContent = candidate.stage <= 4 ? '下一步' : task.workflow === workflow ? ({
-    5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
+    5:'确认风格，生成关键帧', 6:task.video_flow === 'mx-studio-short-preview' ? '确认短段，制作视频' : '确认关键帧，制作视频', 7:'进入整片预览', 8:'确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.xhs_draft ? '确认并让 Agent 保存草稿' : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
   $('#choices').classList.toggle('topic-choices', Boolean(topicDetails));
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
@@ -617,7 +618,9 @@ function render() {
     }
     const early = task.workflow === workflow && [5, 6].includes(stage);
     const approvedProduction = task.candidates.find(candidate => candidate.candidate_id === task.decisions.find(decision => decision.stage === 7)?.candidate_id);
-    const run = early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : approvedProduction?.preview_run;
+    const sampleRun = stage === 6 && task.video_flow === 'mx-studio-short-preview'
+      ? (task.stage === 6 ? task.run_id : visible?.preview_run) : null;
+    const run = sampleRun || (early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : approvedProduction?.preview_run);
     const key = [task.task_id,run,formatSelect.value].join('/');
     if (motionTask !== key) {
       motionTask = key;
@@ -752,7 +755,7 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
     task.decisions = task.decisions.filter(decision => decision.stage !== task.stage);
     task.decisions.push({stage:task.stage, candidate_id:c.candidate_id, choice});
     if (task.stage < demoCandidates.length) {
-      showStage(task.stage + 1);
+      showStage(task.stage === 4 ? 6 : task.stage + 1);
     }
     else {
       task.status = 'complete';

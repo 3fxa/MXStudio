@@ -33,7 +33,6 @@ export const demoTopics = [
 ];
 
 const narration = '你有没有发现，大模型生成下一个词时，好像从来不会忘记前面说过什么？\n\n它会把历史位置已经算过的 Key 和 Value 留在缓存里。生成下一步时，模型读取这些结果，再把新位置的结果追加进去。\n\n少算一次，就要多占一份显存。对话越长，这份缓存也就越大。';
-const demoFrames = ['一个重复的问题', 'Query、Key 与 Value', '把历史留下来', '新 token 读取缓存', '时间与空间的取舍', '一句话回顾'];
 
 function exampleCandidate(stage, summary, content = '', fields = {}) {
   return { candidate_id: `example-${stage}`, stage, summary, content, choices: [], artifacts: [], ...fields };
@@ -54,9 +53,7 @@ export const demoCandidates = [
     choices: demoStyles.map(style => style.title),
     artifacts: demoStyles.map(({image}) => ({path:`风格-${image}.png`, url:`motion/style-examples/${image}_t4.00.png`})),
   }),
-  exampleCandidate(6, '分镜关键帧', '六个镜头依次展示生成问题、注意力机制、缓存存储、读取追加、显存取舍和总结。', {
-    artifacts: demoFrames.map((name, index) => ({path:`${String(index + 1).padStart(2, '0')} ${name}.svg`, time:index * 12 + 5})),
-  }),
+  exampleCandidate(6, '动态短段', '演示缓存中的数据如何读取和追加。'),
   exampleCandidate(7, '视频制作结果', '竖屏工程已生成。镜头从逐词生成切入，随后演示历史缓存被读取和更新。'),
   exampleCandidate(8, '整片预览', '已检查字幕和画面。结尾保留「减少重复计算，同时占用显存」的总结。'),
   exampleCandidate(9, '小红书发布材料', '### 标题\n大模型怎么记住你刚才说的话？\n\n### 正文\n从一个简单的接龙例子，看懂 KV Cache 怎样用显存换取更少的重复计算。', {
