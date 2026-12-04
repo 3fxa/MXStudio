@@ -44,10 +44,11 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
   let result;
   try { result = await readBilibiliSubtitles(url, signal, { credential }); }
   catch { signal.throwIfAborted(); }
+  const titleMetadata = result?.title ? 'B 站元数据中的课程名称为 ' + JSON.stringify(result.title) + '。' : '';
   if (result?.state === "found") {
     const file = path.join(destination, "course.zh.srt");
     fs.writeFileSync(file, result.srt);
-    return { hasSubtitles: true, context: `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
+    return { hasSubtitles: true, subtitleLabel: result.ai ? "B 站 AI 字幕" : "B 站字幕", context: titleMetadata + `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
   }
   const code = await new Promise((resolve) => {
     const proc = spawn(
@@ -80,7 +81,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     const subtitles = courseSubtitleFiles(runDirectory);
     if (subtitles.length)
       return { hasSubtitles: true, context: (
-        "已取得公开字幕。来源 " +
+        titleMetadata + "已取得公开字幕。来源 " +
         url +
         "。读取本轮目录中的字幕文件作为课程资料：" +
         JSON.stringify(subtitles.map((name) => path.join(destination, name)))
@@ -91,7 +92,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     if (!skipLogin) return { loginRequired: true };
   }
   return { hasSubtitles: hasSubtitleCues(request), context: (
-    "未取得该链接的中文字幕：" +
+    titleMetadata + "未取得该链接的中文字幕：" +
     url +
     "。使用用户已提供的原文或附件；如果只有链接，返回 blocked，请用户补充字幕或课程原文。"
   ) };

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makePrompt } from '../scripts/hermes-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -18,6 +18,8 @@ function verifyRouting(repositoryRoot) {
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
       assert.match(prompt, /恰好 10 个.*choice_details/);
+      assert.match(prompt, /choice_details 与标题逐一对应。每题说明约 30～50 字/);
+      assert.match(prompt, /优先用一句话.*必要时用第二句.*省略.*「知识点：」「说明：」/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
@@ -36,6 +38,18 @@ function verifyRouting(repositoryRoot) {
     if (stage === 8) {
       assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
       assert.ok(!prompt.includes(path.join(repositoryRoot,'.agents/skills/script-to-video/SKILL.md')));
+    }
+  }
+  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/mx-studio/SKILL.md'), 'utf8');
+  for (const stage of [6, 7]) {
+    for (const feedback of [[], [{target_stage:stage, message:'调整字幕位置'}]]) {
+      const task = {workflow:'codex-materials-v1', video_flow:'mx-studio-short-preview', stage,
+        run_id:'current-run', decisions:[], candidates:[], feedback, request:'阶段路由夹具'};
+      const prompt = makePrompt(task, repositoryRoot, '/workspace');
+      assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
+      assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+      assert.ok(!prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
+      assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }
   }
 }
@@ -95,9 +109,22 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     fs.accessSync(path.join(runtime,'integrations/hermes/mxstudio',name));
   }
   for (const script of ['hermes-plugin-runner', 'acp-runner', 'stage-runner', 'publishing-materials']) fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
-  assert.equal(fs.existsSync(path.join(runtime,'console/scripts/xiaohongshu.mjs')), false);
+  for (const file of ['hermes-agent/logo.png', 'hermes-agent/LICENSE', 'openai-codex/logo.png']) {
+    fs.accessSync(path.join(runtime, 'console/public/third-party', file));
+  }
   verifyRouting(runtime);
-  assert.ok(fs.existsSync(path.join(runtime, 'vendor/skills/motion-showreel/references/progress.md')));
+  const previewRoot = path.join(runtime, 'vendor/skills/motion-showreel');
+  const editor = pathToFileURL(path.join(previewRoot, 'scripts/editor.mjs')).href;
+  const progress = pathToFileURL(path.join(previewRoot, 'scripts/lib/editor-progress.mjs')).href;
+  const loadPreview = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { createEditorServer } from ${JSON.stringify(editor)}; import { createProgressServer } from ${JSON.stringify(progress)};`],
+    { encoding: 'utf8', windowsHide: true });
+  assert.equal(loadPreview.status, 0, loadPreview.stderr);
+  fs.accessSync(path.join(previewRoot, 'assets/editor/index.html'));
+  fs.accessSync(path.join(runtime, 'vendor/licenses/garden-skills-LICENSE'));
+  for (const relative of ['SKILL.md', 'references', 'scripts/scaffold.sh', 'scripts/render.mjs', 'scripts/narration.mjs', 'scripts/progress.mjs']) {
+    assert.equal(fs.existsSync(path.join(previewRoot, relative)), false, relative);
+  }
   for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/inputs']) {
     assert.equal(fs.existsSync(path.join(runtime, relative)), false, relative);
   }
@@ -108,15 +135,20 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     'topic-to-script/SKILL.md',
     'topic-to-script/references/technical-review.md',
     'mx-studio/SKILL.md',
-    'mx-studio/examples/transformer-v3/index.html',
+    'mx-studio/references/production.md',
+    'mx-studio/references/shots.md',
+    'mx-studio/references/integration.md',
+    'mx-studio/examples/transformer-v3/storyboard.md',
     'xixi-motion/SKILL.md',
-    'xixi-motion/assets/xixi-classroom.png',
     'voice-sync/SKILL.md',
-    'voice-sync/timing.js',
   ]) {
     assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
   }
-  for (const file of ['motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js']) assert.ok(fs.existsSync(path.join(runtime,'console/scripts',file)));
+  for (const relative of ['xixi-motion/assets', 'xixi-motion/actor.js',
+    'mx-studio/examples/transformer-v3/index.html', 'voice-sync/timing.js']) {
+    assert.ok(!fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+  }
+  for (const file of ['motion-project.mjs','scene-renderer.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js']) assert.ok(fs.existsSync(path.join(runtime,'console/scripts',file)));
   assert.equal(fs.existsSync(path.join(runtime,'console/scripts/motion-player.html')),false);
   const headMotion = path.join(runtime, 'production/xixi-motion/head-motion-library');
   for (const relative of ['README.md', 'index.html', 'library.js', 'motions.js', 'render.html', 'scripts/export.cjs']) {

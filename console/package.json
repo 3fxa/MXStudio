@@ -8,8 +8,7 @@
     "check": "node scripts/check.mjs"
   },
   "devDependencies": {
-    "playwright": "^1.55.0",
-    "tone": "15.1.22"
+    "playwright": "^1.55.0"
   },
   "version": "0.1.0",
   "engines": {

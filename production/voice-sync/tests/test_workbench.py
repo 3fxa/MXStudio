@@ -20,13 +20,13 @@ class WorkbenchTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         source = self.root / 'narration.md'
-        source.write_text('先看输入。\n\n再看结果。\n', encoding='utf-8')
+        source.write_text('旁白：先看输入。\n\n曦曦：再看结果。\n', encoding='utf-8')
         self.context = {'schema_version': 1, 'confirmed': True, 'task_id': 'fixture',
             'run_id': 'r1', 'revision': 2, 'candidate_id': 'c1', 'candidate_sha256': 'a' * 64,
             'script_file': 'narration.md', 'source_sha256': file_hash(source)}
         cli.dump(self.root / 'context.json', self.context)
         args = SimpleNamespace(context=self.root / 'context.json', out=self.root / 'request.json',
-                               narrator='qinghe', character='vivian')
+                               narrator=workbench.DEFAULT_WORKBENCH_VOICE, character=None)
         workbench.prepare_workbench(args)
         self.request = cli.read(args.out)
         segments, rows = {}, []
@@ -52,12 +52,20 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(plan['shots'][0]['captions'][0][2], '先看输入。')
         self.assertAlmostEqual(plan['shots'][1]['captions'][0][0], 0)
         self.assertAlmostEqual(plan['shots'][1]['captions'][0][1], 1.5)
-        self.assertEqual(self.request['voices']['narrator'], 'qinghe')
+        self.assertEqual(self.request['voices'], {'narrator': 'qinghe', 'xixi': 'qinghe'})
+        self.assertEqual([line['speaker'] for line in self.request['lines']], ['narrator', 'xixi'])
 
     def test_changed_snapshot_is_rejected(self):
         (self.root / 'narration.md').write_text('改过的稿件', encoding='utf-8')
         with self.assertRaisesRegex(VoiceError, 'hash differs'):
             workbench.bind_motion(self.args)
+
+    def test_prepare_rejects_a_second_voice(self):
+        args = SimpleNamespace(context=self.root / 'context.json', out=self.root / 'split.json',
+                               narrator='qinghe', character='vivian')
+        with self.assertRaisesRegex(VoiceError, '只使用一个音色'):
+            workbench.prepare_workbench(args)
+        self.assertFalse(args.out.exists())
 
     def test_other_approved_candidate_is_rejected(self):
         self.context['candidate_id'] = 'c2'

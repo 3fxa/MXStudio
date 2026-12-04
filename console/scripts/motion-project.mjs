@@ -1,12 +1,27 @@
 // MX Studio scenes run in an opaque browser frame, never as Node modules.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { safeFile } from './agent-store.mjs';
+import { playbackRates, safeFile } from './agent-store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const runtime = path.join(root, 'console/scripts/motion-scene');
+const captionFont = 'assets/mxstudio-captions.woff2';
+const runtimeFiles = new Map(
+  ['index.html', 'player.js', 'runtime.js', captionFont].map(name => [name, path.join(runtime, path.basename(name))]),
+);
 export const motionRatios = { portrait: 9 / 16, portrait_3_4: 3 / 4, landscape: 16 / 9, square: 1 };
 function check(ok, message) { if (!ok) throw Error(message); }
+
+export function motionRuntimeUpgrade(directory) {
+  // Older v2 snapshots keep their scene, cue times and audio. Serve the repaired
+  // player at read time so the same published revision can preview and export.
+  if (fs.existsSync(path.join(directory, captionFont))) return;
+  const file = path.join(directory, 'scene.json');
+  if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).engine === 'mx-studio')
+    return runtimeFiles;
+}
 
 export function readMotionPlan(workspace, format, relative, submitted) {
   const file = safeFile(workspace, relative);
@@ -62,23 +77,79 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
     fs.copyFileSync(safeFile(workspace, name), to);
   }
   fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
-  for (const name of ['index.html', 'player.js', 'runtime.js'])
-    fs.copyFileSync(path.join(root, 'console/scripts/motion-scene', name), path.join(folder, name));
-  fs.copyFileSync(path.join(root, 'console/public/motion/scene/xixi-sans.woff'), path.join(folder, 'assets/xixi-sans.woff'));
+  for (const [name, file] of runtimeFiles)
+    fs.copyFileSync(file, path.join(folder, name), fs.constants.COPYFILE_FICLONE);
   const library = path.join(root, 'production/xixi-motion/head-motion-library');
   fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});
   for (const name of ['library.js', 'motions.js', 'manifest.json', ...JSON.parse(fs.readFileSync(path.join(library, 'manifest.json'))).expressions.map(e => e.file)])
     fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
 }
 
+export function adaptWorkbenchEditor(server, routes, playbackSettings) {
+  const original = server.listeners('request')[0];
+  server.removeListener('request', original);
+  const playbackToken = playbackSettings && randomBytes(24).toString('hex');
+  server.on('request', (req, res) => {
+    const pathname = req.url?.split('?')[0];
+    const port = server.address().port;
+    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+    if (pathname === '/api/playback-rate' && playbackSettings) {
+      const headers = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
+      if (req.method !== 'POST' || !hosts.includes(req.headers.host) ||
+          req.headers.origin !== `http://${req.headers.host}` ||
+          req.headers['x-mxstudio-playback-token'] !== playbackToken) {
+        res.writeHead(403, headers); res.end(JSON.stringify({error:'无法修改此预览的倍速'})); return;
+      }
+      try {
+        const url = new URL(req.url, 'http://localhost');
+        const settings = playbackSettings(Number(url.searchParams.get('rate')));
+        res.writeHead(200, headers); res.end(JSON.stringify(settings));
+      } catch (error) {
+        res.writeHead(error.status || 400, headers); res.end(JSON.stringify({error:error.message}));
+      }
+      return;
+    }
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(403, {'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify({error:'制作预览为只读'})); return;
+    }
+    const client = pathname === '/__showreel-editor/editor.js';
+    if (!routes.includes(pathname) && !client) return original.call(server, req, res);
+    if (!hosts.includes(req.headers.host) || (req.headers.origin && !hosts.some(host => req.headers.origin === `http://${host}`))) {
+      res.writeHead(403); res.end(); return;
+    }
+    if (client) {
+      res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'no-store'});
+      res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(path.join(root, 'console/public/motion/editor/editor.js'))); return;
+    }
+    const file = path.join(root, 'vendor/skills/motion-showreel/assets/editor/index.html');
+    const styles = fs.readFileSync(path.join(root, 'console/public/motion/editor/workbench-preview.css'), 'utf8');
+    let html = fs.readFileSync(file, 'utf8')
+      .replace('</head>', '<style>' + styles + '</style></head>')
+      .replace('<body>', '<body class="workbench-preview">')
+      .replace(/\s*<a class="brand"[^>]*>[^<]*<\/a>/, '')
+      .replace('<div class="timeline-toolbar">', '<div class="timeline-toolbar" hidden>');
+    if (playbackSettings) {
+      const {rate, editable} = playbackSettings();
+      const options = playbackRates.map(value => `<option value="${value}"${value === rate ? ' selected' : ''}>${value}×</option>`).join('');
+      const control = `<select id="playback-rate" aria-label="播放和导出倍速" title="播放和导出倍速" data-token="${playbackToken}" data-editable="${editable}" disabled>${options}</select>`;
+      html = html.replace(/(<a id="scene-link"[^>]*>[^<]*<\/a>)/, '<div class="transport-actions">' + control + '$1</div>');
+    }
+    res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
+    res.end(req.method === 'HEAD' ? undefined : html);
+  });
+}
+
 // The vendor editor rejects Origin:null. Permit only read-only project resources
 // for the sandboxed scene; its API and authentication remain with the vendor.
 export async function createSceneEditor(createEditorServer, directory, options) {
   const app = await createEditorServer(directory, options);
+  adaptWorkbenchEditor(app.server, ['/', '/editor'], options.playbackSettings);
   if (!fs.existsSync(path.join(directory, 'scene.json')) ||
       JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
+  const upgrade = motionRuntimeUpgrade(directory);
   const server = app.server, original = server.listeners('request')[0];
-  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.wav':'audio/wav', '.html':'text/html'};
+  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.woff2':'font/woff2', '.wav':'audio/wav', '.html':'text/html'};
   server.removeListener('request', original);
   server.on('request', (req, res) => {
     if (!req.url?.startsWith('/project/') || !['GET', 'HEAD'].includes(req.method)) return original.call(server, req, res);
@@ -88,7 +159,9 @@ export async function createSceneEditor(createEditorServer, directory, options) 
       // A project may contain editor notes/session files; only scene assets get CORS.
       if (!/^(?:assets\/|index\.html$|player\.js$|runtime\.js$|scene\.json$|audio\/final\.wav$)/.test(name))
         return original.call(server, req, res);
-      const file = safeFile(directory, name);
+      const file = upgrade?.get(name) ?? safeFile(directory, name);
+      // Use the editor's byte-range responses for seeking through the original narration.
+      if (name === 'audio/final.wav' && req.headers.origin !== 'null') return original.call(server, req, res);
       res.writeHead(200, {'Content-Type': types[path.extname(file)] || 'application/octet-stream',
         'Access-Control-Allow-Origin':'*', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
       if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);

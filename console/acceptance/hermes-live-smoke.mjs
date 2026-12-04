@@ -80,19 +80,18 @@ try {
       assert.equal(candidate.choices.length, 10);
       assert.ok(task.events.some(event => event.run_id === task.run_id && /正在盲审/.test(event.message || '')));
     }
-    if (stage === 6) assert.ok(candidate.artifacts.filter(file => file.path.endsWith('.png')).length >= 2);
-    if ([7, 8].includes(stage)) {
+    if ([6, 7, 8].includes(stage)) {
       const {url} = await api(route + '/motion', {format:'portrait_3_4'});
       const response = await fetch(new URL('/api/progress', url), {signal:AbortSignal.timeout(15000)});
       assert.ok(response.ok);
       const {preview} = await response.json();
       assert.equal(preview.id, candidate.motion_revisions.portrait_3_4);
-      assert.equal(preview.stage, stage === 7 ? 'scenes' : 'review');
+      assert.equal(preview.stage, stage === 8 ? 'review' : 'scenes');
     }
     ({task} = await api(route + '/approve', {candidate_id:candidate.candidate_id, sha256:candidate.sha256,
       choice:candidate.choices[0] || '', note:'隔离课程样例的端到端测试确认'}));
   }
-  assert.equal(task.decisions.length, 9);
+  assert.deepEqual(task.decisions.map(item => item.stage), [1, 2, 3, 4, 6, 7, 8, 9]);
   const final = task.candidates.find(c => c.candidate_id === task.decisions.at(-1).candidate_id);
   const archive = final.artifacts.find(file => file.path === 'MXStudio.zip');
   assert.ok(archive);
@@ -115,7 +114,7 @@ try {
   assert.equal(stream.codec_name, 'h264');
   assert.deepEqual([stream.width, stream.height], [720, 960]);
   assert.equal(Number(info.format.duration), 8);
-  console.log('九步完成', info.format.duration + 's', stream.codec_name, stream.width + '×' + stream.height, 'ZIP', archive.sha256);
+  console.log('课程至材料包流程完成', info.format.duration + 's', stream.codec_name, stream.width + '×' + stream.height, 'ZIP', archive.sha256);
 } finally {
   child.kill('SIGTERM');
   await done;

@@ -2,11 +2,39 @@ import { courseTranscriptPath, maxTaskRequestLength, stagesFor, taskRequestLimit
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles } from './demo-data.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
+import { bindModelSettings } from './agent-model-settings.mjs';
 import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'处理中', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
+const courseLinkPattern = /https?:\/\/\S/i;
+const agentLogos = { hermes:'third-party/hermes-agent/logo.png', codex:'third-party/openai-codex/logo.png' };
+let activeAgent;
+function showAgentConnection(state = activeAgent?.available ? 'ready' : 'offline') {
+  const { id, name } = activeAgent || {};
+  const brand = id === 'hermes' || /\bhermes\b/i.test(name) ? 'hermes'
+    : id === 'codex' || /\bcodex\b/i.test(name) ? 'codex' : 'agent';
+  const label = { hermes:'Hermes', codex:'Codex', agent:name || 'Agent' }[brand];
+  const status = { ready:'可用', offline:'未连接', reconnecting:'正在重连' }[state];
+  const indicator = $('#connection');
+  indicator.dataset.agent = brand;
+  indicator.dataset.state = state;
+  indicator.title = `${label} · ${status}`;
+  const trigger = $('#agent-settings-trigger');
+  trigger.disabled = !activeAgent?.available;
+  trigger.setAttribute('aria-label', `${label} 模型设置`);
+  $('#agent-executor-trigger').setAttribute('aria-label', `选择执行器，当前 ${label}`);
+  const mark = indicator.querySelector('.agent-mark'), agentName = indicator.querySelector('.agent-name');
+  const logo = indicator.querySelector('.agent-logo');
+  const asset = agentLogos[brand];
+  mark.hidden = agentName.hidden = Boolean(asset);
+  mark.textContent = 'A';
+  agentName.textContent = label;
+  logo.hidden = !asset;
+  if (asset && logo.getAttribute('src') !== asset) logo.src = asset;
+  indicator.querySelector('.agent-status').textContent = `${label} ${status}`;
+}
 const tokenFromLink = new URLSearchParams(location.hash.slice(1)).get('token');
 if (tokenFromLink) { localStorage.setItem('xixi_ui_token', tokenFromLink); sessionStorage.removeItem('xixi_ui_token'); history.replaceState(null, '', location.pathname + location.search); }
 const token = localStorage.getItem('xixi_ui_token') || sessionStorage.getItem('xixi_ui_token') || '';
@@ -14,24 +42,31 @@ window.addEventListener('hashchange', () => {
   if (new URLSearchParams(location.hash.slice(1)).has('token')) location.reload();
 });
 let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer, refreshError;
-const feedbackViews = new Map(), feedbackTargets = new Map(), feedbackDrafts = new Map();
-const feedbackFields = ['#feedback', '#shot', '#time', '#motion-revision'];
+const pageParams = new URLSearchParams(location.search);
+let activeExecutor = pageParams.get('executor') || (pageParams.has('task') ? '' : localStorage.getItem('xixi_executor')) || '';
+let switchedDraft;
+try { switchedDraft = JSON.parse(sessionStorage.getItem('xixi_executor_draft') || 'null'); } catch {}
+sessionStorage.removeItem('xixi_executor_draft');
+const feedbackDrafts = new Map(switchedDraft?.feedback || []);
+if (switchedDraft) $('#request').value = switchedDraft.request || '';
 let feedbackDraftKey = null;
 function loadFeedbackDraft(key) {
   feedbackDraftKey = key;
-  const draft = feedbackDrafts.get(key);
-  feedbackFields.forEach((field, i) => { $(field).value = draft?.[i] || ''; });
+  $('#feedback').value = feedbackDrafts.get(key) || '';
 }
 function showFeedbackDraft(taskId, stage) {
   const key = taskId && stage ? taskId + '/' + stage : null;
   if (key !== feedbackDraftKey) loadFeedbackDraft(key);
 }
+function feedbackStage(stage = viewedStage ?? task.stage) {
+  return task.workflow === workflow && stage === 8 ? 7 : stage;
+}
 let demo = false;
 const demoChoices = new Map();
 const demoTask = {
-  task_id: 'demo', workflow, stage: 1, status: 'waiting',
+  task_id: 'demo', workflow, video_flow:'mx-studio-short-preview', stage: 1, status: 'waiting',
   request: 'https://example.com/courses/kv-cache',
-  formats: ['portrait', 'landscape', 'square'],
+  formats: ['portrait', 'landscape', 'square'], platforms:['xhs'],
   candidates: demoCandidates, candidate: demoCandidates[0], decisions: [], events: [],
 };
 function renderMarkdown(target, markdown) {
@@ -51,11 +86,38 @@ function renderMarkdown(target, markdown) {
   target.replaceChildren(content);
 }
 function notice(message = '') { $('#notice').textContent = message; }
+function workbenchHeaders() {
+  return { 'X-Workbench-Token':token, ...(activeExecutor ? {'X-Workbench-Executor':activeExecutor} : {}) };
+}
 async function request(route, data, raw = false) {
-  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { 'X-Workbench-Token': token, ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { ...workbenchHeaders(), ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
+function showExecutors(executors) {
+  const panel = $('#agent-executors');
+  const trigger = $('#agent-executor-trigger');
+  trigger.disabled = !executors.length;
+  panel.replaceChildren(...executors.map(({id, name}) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.setAttribute('aria-pressed', String(id === activeExecutor));
+    button.onclick = () => {
+      if (id === activeExecutor) { panel.hidePopover(); return; }
+      sessionStorage.setItem('xixi_executor_draft', JSON.stringify({ request:$('#request').value, feedback:[...feedbackDrafts] }));
+      const url = new URL(location.href);
+      url.searchParams.set('executor', id);
+      url.searchParams.delete('task');
+      location.assign(url);
+    };
+    return button;
+  }));
+  panel.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
+}
+function taskPreferenceKey() { return activeExecutor ? `xixi_live_task_${activeExecutor}` : 'xixi_live_task'; }
+function savedTask() { return localStorage.getItem(taskPreferenceKey()) ?? localStorage.getItem('xixi_live_task'); }
+const modelSettings = bindModelSettings(request);
 const bilibili = bindBilibiliLogin(request, async ({ taskId, runId }, skip) => {
   if (currentId !== taskId || demo) return;
   await request(`/api/tasks/${taskId}/start`, { run_id: runId, skip_bilibili_login: skip });
@@ -68,10 +130,15 @@ async function action(fn) {
   const buttons = [...document.querySelectorAll('button')].map(button => ({ button, disabled:button.disabled }));
   buttons.forEach(({ button }) => { button.disabled = true; });
   try { notice(); await fn(); } catch (error) { notice(error.message); }
-  finally { pending = false; buttons.forEach(({ button, disabled }) => { button.disabled = disabled; }); }
+  finally {
+    pending = false;
+    buttons.forEach(({ button, disabled }) => { button.disabled = disabled; });
+    $('#start-course').disabled = Boolean(task);
+  }
 }
 function videoStages() {
-  return task && task.workflow !== workflow ? [5, 6, 7] : [5, 6, 7, 8];
+  if (task && task.workflow !== workflow) return [5, 6, 7];
+  return task && !demo && (task.stage === 5 || task.decisions.some(decision => decision.stage === 5)) ? [5, 6, 7, 8] : [6, 7, 8];
 }
 function canViewStage(stage) {
   return demo || !!task && (stage === task.stage || task.decisions.some(decision => decision.stage === stage));
@@ -86,11 +153,15 @@ function showStage(stage) {
     task.status = 'waiting';
     notice();
     render();
+    resetStageScroll();
     return;
   }
   viewedStage = stage === task.stage ? null : stage;
   render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  resetStageScroll();
+}
+function resetStageScroll() {
+  for (const selector of ['#stage-view', '#candidate-content', '#course-transcript-body', '#video-side']) $(selector).scrollTop = 0;
 }
 function showsPublishingMaterials() {
   return !demo && task?.workflow === workflow && task.platforms?.includes('xhs');
@@ -99,13 +170,13 @@ function steps() {
   const names = stagesFor(task);
   const video = videoStages();
   const groups = [[1], [2], [3], [4], video, ...names.slice(video.at(-1)).map((_, index) => [video.at(-1) + index + 1])];
-  const active = viewedStage ?? task?.stage;
+  const active = viewedStage ?? task?.stage ?? 1;
   $('#steps').replaceChildren(...groups.map((group, index) => {
     const button = document.createElement('button'); button.type = 'button';
     const done = !!task && group.every(stage => task.decisions.some(decision => decision.stage === stage));
     const target = group.includes(active) ? active : demo ? group[0] : group.find(stage => stage === task?.stage) ?? group.findLast(canViewStage);
     button.className = `live-step ${done ? 'done' : ''} ${group.includes(active) ? 'active' : ''}`;
-    button.disabled = target == null;
+    button.disabled = !task || target == null;
     if (group.includes(active)) button.setAttribute('aria-current', 'step');
     const number = document.createElement('span'); number.textContent = done ? '✓' : String(index + 1).padStart(2,'0');
     const name = group[0] === 9 && showsPublishingMaterials() ? '发布材料' : names[group[0] - 1];
@@ -114,36 +185,24 @@ function steps() {
     return button;
   }));
 }
-function renderVideoSteps(stage) {
-  const video = videoStages();
-  const names = stagesFor(task);
-  const labels = task && task.workflow !== workflow ? ['选择风格', '制作视频', '预览与修改'] : ['选择风格', '确认关键帧', '制作视频', '预览与修改'];
-  $('#video-workspace').hidden = !video.includes(stage);
-  const candidateParent = video.includes(stage) ? $('#video-side') : $('#candidate-home');
-  const feedbackParent = video.includes(stage) ? $('#video-side') : $('#feedback-home');
+function renderVideoWorkspace(inVideo, candidate) {
+  $('#video-workspace').hidden = !inVideo;
+  $('#video-side').hidden = !inVideo || !candidate?.choices.length;
+  const candidateParent = inVideo ? $('#video-side') : $('#candidate-home');
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
-  if ($('#feedback-form').parentElement !== feedbackParent) feedbackParent.append($('#feedback-form'));
-  if (!video.includes(stage)) return;
-  $('#video-steps').replaceChildren(...video.map((step, index) => {
-    const button = document.createElement('button');
-    const done = !!task && task.decisions.some(decision => decision.stage === step);
-    button.type = 'button';
-    button.className = `video-step ${done ? 'done' : ''} ${stage === step ? 'active' : ''}`;
-    button.disabled = !canViewStage(step);
-    button.setAttribute('aria-current', stage === step ? 'step' : 'false');
-    button.setAttribute('aria-label', names[step - 1] + (done ? '，已确认' : step === task?.stage ? '，当前阶段' : '，待开始'));
-    button.textContent = labels[index];
-    button.addEventListener('click', () => showStage(step));
-    return button;
-  }));
+}
+function taskOptionLabel(task) {
+  const name = courseNameFor(task) || (courseLinkPattern.test(task.request) ? '课程链接' : task.request.slice(0, 26));
+  return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${name} · ${statuses[task.status]}`;
 }
 async function taskList() {
   const { tasks } = await request('/api/tasks');
-  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(`${t.provenance?.kind === 'fork' ? '分叉 · ' : ''}${t.request.slice(0,26)} · ${statuses[t.status]}`, t.task_id)));
+  $('#task-list').replaceChildren(new Option('选择任务', ''), ...tasks.sort((a,b) => b.updated_at.localeCompare(a.updated_at)).map(t => new Option(taskOptionLabel(t), t.task_id)));
   $('#task-list').value = currentId || '';
 }
 let previewUrls = [];
 let viewedStage = null;
+let motionRateSaving = false;
 function previewSelectedStyle() {
   if (!task || (viewedStage ?? task.stage) !== 5) return;
   const candidate = task.candidates.find(item => item.candidate_id === displayedCandidate);
@@ -160,7 +219,7 @@ function previewSelectedStyle() {
     const style = demoStyles[index]?.id;
     if (style) {
       demoChoices.set(5, selected.value);
-      showDemoMotion(5, $('#motion-format').value, style);
+      showDemoMotion(5, task.formats[0], style);
     }
     return;
   }
@@ -182,6 +241,7 @@ function restoreDemoFeedbackOptions() {
         return;
       }
       $('#feedback').value = entry.message;
+      if (feedbackDraftKey) feedbackDrafts.set(feedbackDraftKey, entry.message);
       notice('已恢复原意见。');
     });
     container.append(button);
@@ -189,11 +249,11 @@ function restoreDemoFeedbackOptions() {
 }
 
 function showDemoMotion(stage, format, style = demoStyles.find(item => item.title === demoChoices.get(5))?.id || 'technical') {
-  const editorStage = stage <= 6 ? 5 : stage === 7 ? 6 : 7;
+  const editorStage = stage === 5 ? 5 : stage <= 7 ? 6 : 7;
   const key = `demo/${editorStage}/${format}/${style}`;
   if (motionTask === key) return;
   motionTask = key;
-  const query = new URLSearchParams({style, topic:'0', stage:String(editorStage), revision:'1', task:'demo', aspect:format});
+  const query = new URLSearchParams({style, topic:'0', stage:String(editorStage), revision:'1', task:'demo', aspect:format, workbench:'1'});
   $('#motion-frame').src = `motion/editor/index.html?${query}`;
   $('#motion-error').textContent = '';
 }
@@ -217,27 +277,74 @@ function enterDemo() {
   render();
 }
 
-function showCourseTranscript(loadTranscript) {
+function courseReading(markdown) {
+  const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:课程名称|课程标题|课程名|视频标题|标题)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
+  const title = titleLine?.[1].trim().replace(/^\*\*(.+)\*\*$/, '$1') || '';
+  const body = (titleLine ? markdown.replace(titleLine[0], '') : markdown).trim();
+  const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?课程(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
+  const excerpt = outline ? body.slice(outline.index + outline[0].length).trimStart() : body.replace(
+    /^(?:\*\*)?(?:课程来源|来源|字幕(?:数据)?|总时长)(?:\*\*)?[ \t]*[：:][^\r\n]*(?:\r?\n|$)/gm, '',
+  );
+  const notes = excerpt.search(/^(?:#{1,6}[ \t]+|(?:\*\*)?)(?:课程来源(?:与制作要求)?|资料缺口|待确认规格|制作要求|来源|备注)(?:\*\*)?[ \t]*(?:[：:]|$)/m);
+  return {title, outline:(notes < 0 ? excerpt : excerpt.slice(0, notes)).trim()};
+}
+
+function courseNameFor(task) {
+  const approvedCourse = task.decisions?.find(decision => decision.stage === 1)?.candidate_id;
+  const course = task.candidates?.find(candidate => candidate.candidate_id === approvedCourse)
+    ?? (task.candidate?.stage === 1 ? task.candidate : task.candidates?.findLast(candidate => candidate.stage === 1));
+  const name = course ? courseReading(course.content).title : '';
+  return courseLinkPattern.test(name) ? '' : name;
+}
+
+function showCourseTranscript(isCourse, loadTranscript) {
   const section = $('#course-transcript');
   const body = $('#course-transcript-body');
-  section.hidden = !loadTranscript;
+  section.hidden = !isCourse;
   body.replaceChildren();
-  if (!loadTranscript) return;
+  if (!isCourse) return;
 
   const article = document.createElement('article');
   article.className = 'candidate-markdown transcript-text';
-  article.tabIndex = 0;
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  status.textContent = '正在载入逐字稿…';
+  status.textContent = loadTranscript ? '正在载入逐字稿…' : '暂无逐字稿';
   article.append(status);
   body.append(article);
+  if (!loadTranscript) return;
   loadTranscript().then(async response => {
-    const markdown = await response.text();
+    const markdown = (await response.text()).replace(
+      /^\uFEFF?(?:#[ \t]+[^\r\n]+\r?\n(?:[ \t]*\r?\n)*)?(?:\*\*(?:课程来源|来源|字幕(?:数据)?|(?:总)?时长|讲者)\*\*[：:][^\r\n]*\r?\n)+(?:[ \t]*\r?\n)*---[ \t]*(?:\r?\n)+/,
+      '',
+    );
     if (article.isConnected) renderMarkdown(article, markdown);
   }).catch(() => {
     if (article.isConnected) status.textContent = '逐字稿暂时无法显示，请刷新页面重试。';
   });
+}
+
+const topicSentences = new Intl.Segmenter('zh-CN', { granularity: 'sentence' });
+function topicPreview(text) {
+  const limit = 60;
+  if ([...text].length <= limit) return text;
+  const [first, second] = [...topicSentences.segment(text)].map(({ segment }) => segment);
+  const twoSentences = (first + (second ?? '')).trim();
+  if ([...twoSentences].length <= limit) return twoSentences;
+  const oneSentence = first.trim();
+  if ([...oneSentence].length <= limit) return oneSentence;
+  const start = [...oneSentence].slice(0, limit).join('');
+  const phraseEnd = start.search(/[，、；,;][^，、；,;]*$/u);
+  return (phraseEnd >= 30 ? start.slice(0, phraseEnd) : start).trimEnd() + '…';
+}
+
+async function downloadArtifact(file, loadArtifact) {
+  const response = await loadArtifact(file);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.path.split('/').at(-1);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function publicationRow(label, value, actionLabel) {
@@ -349,7 +456,9 @@ function showCandidate(candidate, canApprove) {
   displayedCandidate = candidate?.candidate_id || null;
   displayedCanApprove = canApprove;
   $('#candidate-panel').hidden = !candidate;
-  const transcript = candidate?.stage === 1
+  const isCourse = candidate?.stage === 1;
+  const reading = isCourse ? courseReading(candidate.content) : null;
+  const transcript = isCourse
     ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id))
     : null;
   const artifactRoute = file => `/api/tasks/${task.task_id}/artifacts/${candidate.candidate_id}/${file.sha256}`;
@@ -365,70 +474,92 @@ function showCandidate(candidate, canApprove) {
     if (!response.ok) throw Error('示例文件暂时无法读取。');
     return response;
   };
-  showCourseTranscript(transcript ? () => loadArtifact(transcript) : null);
-  if (!candidate) return;
+  showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null);
+  if (!candidate) {
+    $('#approve-form').hidden = true;
+    $('#approve-controls').hidden = true;
+    return;
+  }
+  const isTopic = candidate.stage === 2;
   const manualPublication = candidate.stage === 9 && showsPublishingMaterials();
   $('#publishing-materials').hidden = !manualPublication;
   if (manualPublication) renderPublishingMaterials(candidate);
-  $('#candidate-summary').hidden = Boolean(transcript) || manualPublication;
-  $('#candidate-summary').textContent = candidate.summary;
-  const topicDetails = candidate.stage === 2 && Array.isArray(candidate.choice_details)
+  const researchPlan = candidate.stage === 3 && candidate.artifacts.find(file => file.path === 'research-plan.md');
+  const summary = $('#candidate-summary');
+  summary.hidden = isTopic;
+  summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : researchPlan ? '研究计划' : candidate.summary;
+  const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  if (transcript || topicDetails || manualPublication) {
-    $('#candidate-content').replaceChildren();
-    $('#candidate-content').hidden = true;
+  $('#candidate-reading').hidden = Boolean(topicDetails) || manualPublication;
+  const content = $('#candidate-content');
+  if (topicDetails || manualPublication) {
+    content.replaceChildren();
+    content.hidden = true;
+  } else if (researchPlan) {
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    status.textContent = '正在载入研究计划…';
+    content.replaceChildren(status);
+    content.hidden = false;
+    loadArtifact(researchPlan).then(async response => {
+      const markdown = (await response.text()).trim();
+      if (!markdown) throw Error('研究计划为空');
+      if (status.parentElement === content) renderMarkdown(content, markdown);
+    }).catch(() => {
+      if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
+    });
   } else {
-    renderMarkdown($('#candidate-content'), candidate.content);
+    renderMarkdown(content, reading ? reading.outline || '暂无课程大纲' : candidate.content);
   }
   const selectedChoice = demo ? demoChoices.get(candidate.stage) : task.decisions.find(d => d.candidate_id === candidate.candidate_id)?.choice;
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
-  $('#decision-note').hidden = !canApprove;
-  $('#approve-form .live-actions').hidden = !canApprove;
-  $('#approve-form button').textContent = transcript ? '确认逐字稿，开始选题' : task.workflow === workflow && candidate.stage >= 5 ? ({
-    5:'确认风格，生成关键帧', 6:'确认关键帧，制作视频', 7:'进入整片预览', 8:showsPublishingMaterials() ? '确认预览，生成发布材料' : '确认预览，生成材料包', 9:'确认收件，完成任务'
+  $('#approve-controls').hidden = !canApprove;
+  $('#approve-button').textContent = candidate.stage <= 4 ? '下一步' : task.workflow === workflow ? ({
+    5:'确认风格，生成关键帧', 6:task.video_flow === 'mx-studio-short-preview' ? '确认短段，制作视频' : '确认关键帧，制作视频', 7:'进入整片预览', 8:showsPublishingMaterials() ? '确认预览，生成发布材料' : '确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
-  $('#decision-note').value = '';
   $('#choices').classList.toggle('topic-choices', Boolean(topicDetails));
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'radio'; input.name = 'choice'; input.value = choice; input.required = canApprove;
     input.disabled = !canApprove;
     input.checked = selectedChoice ? selectedChoice === choice : i === 0;
-    label.append(input, document.createTextNode(choice)); return label;
-  }));
-  if (topicDetails) {
-    for (const [i, label] of Array.from($('#choices').children).entries()) {
-      const input = label.querySelector('input');
+    if (topicDetails) {
+      const row = document.createElement('div');
+      row.className = 'topic-card';
       const title = document.createElement('strong');
       title.id = `topic-title-${i}`;
-      title.textContent = candidate.choices[i];
+      title.className = 'topic-card-title';
+      title.textContent = choice;
       const detail = document.createElement('span');
       detail.id = `topic-detail-${i}`;
-      detail.className = 'topic-knowledge';
-      detail.textContent = topicDetails[i];
+      detail.className = 'topic-card-detail';
+      const fullText = topicDetails[i].trim().replace(/^(?:知识点(?:说明)?|说明)\s*[：:]\s*/, '');
+      const preview = topicPreview(fullText);
+      detail.textContent = preview;
       input.setAttribute('aria-labelledby', title.id);
       input.setAttribute('aria-describedby', detail.id);
-      label.classList.add('topic-card');
-      const top = document.createElement('div');
-      top.className = 'topic-card-top';
-      const meta = document.createElement('div');
-      meta.className = 'topic-card-meta';
-      const number = document.createElement('span');
-      number.className = 'topic-num';
-      number.textContent = String(i + 1).padStart(2, '0');
-      const badge = document.createElement('span');
-      badge.className = `topic-badge${i === 0 ? ' primary' : ''}`;
-      badge.textContent = candidate.choice_tags?.[i] || (i === 0 ? '推荐首选' : '备选');
-      meta.append(number, badge);
-      top.append(meta, input);
-      title.className = 'topic-card-title';
-      detail.classList.add('topic-card-reason');
-      const source = document.createElement('span');
-      source.className = 'topic-card-source';
-      source.textContent = candidate.choice_sources?.[i] || '原片时间待定位';
-      label.replaceChildren(top, source, title, detail);
+      label.append(input, title, detail);
+      row.append(label);
+      if (fullText !== preview) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'topic-card-expand';
+        button.setAttribute('aria-controls', detail.id);
+        const setExpanded = expanded => {
+          detail.textContent = expanded ? fullText : preview;
+          button.textContent = expanded ? '收起' : '全文';
+          button.setAttribute('aria-expanded', String(expanded));
+          button.setAttribute('aria-label', `${expanded ? '收起说明' : '查看说明全文'}：${choice}`);
+        };
+        setExpanded(false);
+        button.addEventListener('click', () => setExpanded(button.getAttribute('aria-expanded') === 'false'));
+        row.append(button);
+      }
+      return row;
     }
-  }
+    label.append(input, document.createTextNode(choice));
+    return label;
+  }));
   const pictures = transcript || manualPublication ? [] : candidate.artifacts.filter(file => /\.(png|jpe?g)$/i.test(file.path) || (demo && file.time !== undefined));
   for (const [index, file] of pictures.entries()) {
     const figure = document.createElement('figure'), caption = document.createElement('figcaption');
@@ -465,51 +596,66 @@ function showCandidate(candidate, canApprove) {
   $('#artifacts').replaceChildren(...downloads.map(file => {
     const button = document.createElement('button'); button.className = 'button';
     button.textContent = file.path === 'MXStudio.zip' ? '下载完整材料包 ZIP' : file.path;
-    button.addEventListener('click', () => action(async () => {
-      const response = await loadArtifact(file);
-      const url = URL.createObjectURL(await response.blob()), a = document.createElement('a'); a.href = url; a.download = file.path.split('/').at(-1); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    })); return button;
+    button.addEventListener('click', () => action(() => downloadArtifact(file, loadArtifact)));
+    return button;
   }));
   previewSelectedStyle();
 }
-const activityClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-
-function updateRunClock() {
-  if ($('#run-progress').hidden || !task) return;
-  const started = task.events.find(event => event.run_id === task.run_id && ['started','example_started'].includes(event.type));
-  const latest = task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress') || started;
-  if (!started || !latest) return;
-  const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(started.at)) / 1000));
-  const minutes = Math.floor(seconds / 60);
-  const elapsed = minutes ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
-  $('#run-timing').textContent = `本步用时 ${elapsed} · 最近活动 ${activityClock.format(new Date(latest.at))}`;
+function runOperation(task) {
+  if (task.stage === 1 || task.stage === 2) {
+    const progress = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress');
+    if (task.stage === 1) {
+      const acquired = /^已取得 (?:B 站 AI 字幕|B 站字幕|课程字幕|公开字幕)/;
+      const subtitle = progress.findLast(event => acquired.test(event.message))?.message.match(acquired)?.[0];
+      if (subtitle) return subtitle + '，正在整理课程大纲和逐字稿';
+      const preparing = progress.findLast(event => /^(?:正在获取课程字幕|正在准备(?:模型输入|课程资料|已提供的课程资料)|正在请求模型|正在接收模型输出|模型正在输出)/.test(event.message));
+      if (preparing?.message === '正在获取课程字幕') return preparing.message;
+      return '正在整理课程大纲和逐字稿';
+    }
+    const review = progress.findLast(event => /^(?:正在盲审|\d+ 个标题需要修改)/.test(event.message));
+    return review ? '正在检查和完善选题' : '正在生成选题';
+  }
+  if (task.stage === 3) return '正在整理研究计划';
+  if (task.stage === 4) return '正在撰写口播稿';
+  if (task.stage === 9 && showsPublishingMaterials()) return '正在准备发布材料';
+  return '正在处理' + stagesFor(task)[task.stage - 1];
 }
-setInterval(updateRunClock,1000);
 
-function renderRunProgress() {
+function renderRunProgress(stage, reviewing) {
   const panel = $('#run-progress');
-  panel.hidden = demo || task.status !== 'running';
+  const running = !demo && task?.status === 'running';
+  const needsLogin = !demo && task?.stage === 1 && task?.error_code === 'bilibili_login_required' && task.status === 'failed';
+  const interrupted = !demo && stage === task?.stage && ['interrupted', 'cancelled'].includes(task.status);
+  panel.classList.toggle('review-progress', reviewing);
+  panel.hidden = !running && !needsLogin && !interrupted;
   if (panel.hidden) return;
-  const events = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress').slice(-5);
-  const name = task.stage === 9 && showsPublishingMaterials() ? '发布材料' : stagesFor(task)[task.stage - 1];
-  $('#run-stage').textContent = `正在执行 · ${name}`;
-  const topic = task.decisions.find(decision => decision.stage === 2)?.choice;
-  $('#run-topic').hidden = !topic;
-  $('#run-topic').textContent = topic ? `选题 · ${topic}` : '';
-  const operation = events.at(-1)?.message || '正在初始化本轮执行';
-  if ($('#run-operation').textContent !== operation) $('#run-operation').textContent = operation;
-  $('#run-timing').textContent = '';
-  updateRunClock();
-  const history = $('#run-history');
-  history.hidden = events.length <= 1;
-  history.replaceChildren(...events.slice(0,-1).reverse().map(event => {
-    const item = document.createElement('li');
-    const time = document.createElement('time');
-    time.dateTime = event.at;
-    time.textContent = activityClock.format(new Date(event.at));
-    item.append(time, document.createTextNode(event.message));
-    return item;
-  }));
+  const status = $('#run-operation');
+  status.hidden = needsLogin;
+  const message = running ? runOperation(task) : interrupted ? statuses[task.status] + '。提交修改意见后继续。' : '';
+  if (status.textContent !== message) status.textContent = message;
+}
+
+function renderStageReview(stage, reviewing) {
+  const courseView = stage === 1;
+  const showCourseSource = courseView && reviewing;
+  const source = $('#course-source');
+  $('#create-form').hidden = !courseView || Boolean(task);
+  source.hidden = !showCourseSource;
+  $('#start-course').disabled = pending || Boolean(task);
+  if (showCourseSource) {
+    const hasLink = courseLinkPattern.test(task.request);
+    const name = courseNameFor(task);
+    source.hidden = hasLink && !name;
+    $('#course-text').hidden = hasLink;
+    const sourceText = $('#course-text-body');
+    if (sourceText.textContent !== (hasLink ? '' : task.request)) {
+      $('#course-text').open = false;
+      sourceText.textContent = hasLink ? '' : task.request;
+    }
+    $('#course-name').textContent = name;
+    $('#course-name').hidden = !name;
+  }
+  $('#review-footer').hidden = !task;
 }
 
 function render() {
@@ -517,57 +663,65 @@ function render() {
   $('#demo-feedback-history').hidden = !demo || task?.stage !== 3;
   if (viewedStage && !task?.decisions.some(d=>d.stage===viewedStage)) viewedStage = null;
   $('#demo-toggle').textContent = demo ? '返回工作台' : '查看演示';
-  $('#create-form').hidden = !!task; $('#task-panel').hidden = !task; steps();
-  if (!task) { showFeedbackDraft(null); return; }
-  const stage = viewedStage ?? task.stage;
-  const courseSource = $('#course-source');
-  courseSource.hidden = stage !== 1 || !task.request;
-  const courseRequest = $('#course-request');
-  if (!courseSource.hidden && courseRequest.value !== task.request) courseRequest.value = task.request;
-  const lastDecision = task.decisions.find(d => d.stage === 9);
-  const receipt = (task.candidate || task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id))?.draft_receipt;
+  const stage = viewedStage ?? task?.stage ?? 1;
+  const courseView = stage === 1;
+  const inVideo = videoStages().includes(stage);
+  const reviewing = Boolean(task) && !inVideo;
+  const taskPanel = $('#task-panel'), message = $('#notice');
+  taskPanel.classList.toggle('review-workbench', !inVideo);
+  taskPanel.classList.toggle('stage-review', reviewing);
+  taskPanel.classList.toggle('course-review', courseView && Boolean(task));
+  const lastDecision = task?.decisions.find(d => d.stage === 9);
+  const historical = viewedStage && task.decisions.find(d => d.stage === viewedStage);
+  const visible = historical ? task.candidates.find(c => c.candidate_id === historical.candidate_id)
+    : task?.candidate || (task?.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
+  renderRunProgress(stage, reviewing);
+  const progressPanel = $('#run-progress');
+  if (reviewing) {
+    const noticeAnchor = progressPanel.hidden ? $('#course-source') : progressPanel;
+    if (noticeAnchor.nextElementSibling !== message) noticeAnchor.after(message);
+  } else if ($('#stage-view').firstElementChild !== message) $('#stage-view').prepend(message);
+  const stageError = $('#stage-error');
+  const error = stage === task?.stage && task.error_code !== 'bilibili_login_required' ? task.error : '';
+  stageError.hidden = !error;
+  stageError.textContent = /^三轮独立盲审后仍有标题未通过/.test(error || '')
+    ? '选题暂未通过检查。可以在下方补充要求后重新生成。'
+    : error || '';
+  $('#stage-workspace').hidden = !task;
+  renderStageReview(stage, reviewing);
+  steps();
+  renderVideoWorkspace(inVideo, visible);
+  if (!task) {
+    showCandidate(null, false);
+    $('#draft-receipt').hidden = true;
+    showFeedbackDraft(null);
+    return;
+  }
+  const receipt = visible?.draft_receipt;
   $('#draft-receipt').hidden = !receipt;
   if (receipt) $('#draft-detail').textContent = `${receipt.account} · 《${receipt.title}》 · ${new Date(receipt.saved_at).toLocaleString('zh-CN')}。请在同一 Chrome 浏览器的草稿箱中打开并手动发布。`;
-  const video = videoStages(), inVideo = video.includes(stage);
-  renderVideoSteps(stage);
-  renderRunProgress();
-  $('#retry').hidden = demo;
-  $('#fork').hidden = demo || task.workflow !== workflow;
-  $('#cancel').hidden = demo || task.status === 'complete' || task.status === 'cancelled';
-  if (task.error) notice(task.error);
-  const historical = viewedStage && task.decisions.find(d=>d.stage===viewedStage);
-  const visible = historical ? task.candidates.find(c=>c.candidate_id===historical.candidate_id) : task.candidate || (task.status === 'complete' ? task.candidates.find(c => c.candidate_id === lastDecision?.candidate_id) : null);
   const canApprove = !historical && task.status === 'waiting' && !visible?.xhs_draft;
-  $('#candidate-empty').hidden = !!visible || inVideo || task.status === 'running';
-  $('#candidate-empty').textContent = task.status === 'failed' ? '当前步骤未完成，请查看提示后重试。' : '当前步骤暂无结果。';
+  $('#candidate-empty').hidden = Boolean(visible) || inVideo || courseView || !progressPanel.hidden || Boolean(error);
+  $('#candidate-empty').textContent = '这个步骤还没有结果。';
   if ((visible?.candidate_id || null) !== displayedCandidate || canApprove !== displayedCanApprove || (!visible && !displayedCandidate)) showCandidate(visible, canApprove);
-  if (feedbackViews.get(task.task_id) !== stage) {
-    feedbackTargets.delete(task.task_id);
-    feedbackViews.set(task.task_id, stage);
-  }
-  const selected = feedbackTargets.get(task.task_id);
-  $('#target-stage').replaceChildren(...stagesFor(task).slice(0, task.stage).map((name, i) => new Option(`返回 ${name}`, String(i+1))));
-  const defaultTarget = task.workflow === workflow && stage === 8 ? 7 : stage;
-  $('#target-stage').value = selected && Number(selected) <= task.stage ? selected : String(defaultTarget);
-  showFeedbackDraft(demo ? 'demo' : task.task_id, $('#target-stage').value);
-  $('.feedback-options').hidden = demo;
+  showFeedbackDraft(task.task_id, feedbackStage(stage));
   if (inVideo) {
-    const formatSelect = $('#motion-format'), selectedFormat = formatSelect.value;
-    formatSelect.replaceChildren(...task.formats.map(f=>new Option(({portrait:'竖屏 9:16',portrait_3_4:'竖屏 3:4',landscape:'横屏',square:'方形'})[f],f)));
-    if (task.formats.includes(selectedFormat)) formatSelect.value = selectedFormat;
+    const format = task.formats[0];
     if (demo) {
-      showDemoMotion(stage, formatSelect.value);
+      showDemoMotion(stage, format);
       return;
     }
     const early = task.workflow === workflow && [5, 6].includes(stage);
     const approvedProduction = task.candidates.find(candidate => candidate.candidate_id === task.decisions.find(decision => decision.stage === 7)?.candidate_id);
-    const run = early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : approvedProduction?.preview_run;
-    const key = [task.task_id,run,formatSelect.value].join('/');
+    const sampleRun = stage === 6 && task.video_flow === 'mx-studio-short-preview'
+      ? (task.stage === 6 ? task.run_id : visible?.preview_run) : null;
+    const run = sampleRun || (early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : approvedProduction?.preview_run);
+    const key = [task.task_id,run,format].join('/');
     if (motionTask !== key) {
       motionTask = key;
       $('#motion-frame').removeAttribute('src');
       $('#motion-error').textContent = '';
-      request(`/api/tasks/${task.task_id}/motion`, {format:formatSelect.value, ...(early ? {view_stage:stage} : {})}).then(result=>{
+      request(`/api/tasks/${task.task_id}/motion`, {format, ...(early ? {view_stage:stage} : {})}).then(result=>{
         if (motionTask === key) $('#motion-frame').src = result.url;
       }).catch(error=>{if (motionTask === key) { $('#motion-error').textContent=error.message; motionTask=null; }});
     }
@@ -584,7 +738,10 @@ async function refresh(id) {
   lastEvent = eventId;
   if (refreshError && $('#notice').textContent === refreshError) notice();
   refreshError = null;
-  task = result.task; render();
+  task = result.task;
+  const option = [...$('#task-list').options].find(option => option.value === id);
+  if (option) option.textContent = taskOptionLabel(task);
+  render();
 }
 function scheduleRefresh(id, delay = 80) {
   clearTimeout(refreshTimer);
@@ -602,10 +759,10 @@ function scheduleRefresh(id, delay = 80) {
 async function connectEvents(id, controller) {
   while (!controller.signal.aborted) {
     try {
-      const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers: { 'X-Workbench-Token':token }, signal:controller.signal });
+      const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers:workbenchHeaders(), signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
       if (controller.signal.aborted) return;
-      $('#connection').textContent = '';
+      showAgentConnection();
       scheduleRefresh(id, 0);
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       while (!controller.signal.aborted) {
@@ -622,7 +779,7 @@ async function connectEvents(id, controller) {
       }
     } catch (error) { if (controller.signal.aborted) return; }
     if (controller.signal.aborted) return;
-    $('#connection').textContent = '正在重连';
+    showAgentConnection('reconnecting');
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
 }
@@ -636,36 +793,35 @@ async function selectTask(id) {
   }
   demo = false;
   stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; refreshError = null; displayedCandidate = null; motionTask = null;
-  $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; $('#target-stage').value = ''; notice();
-  localStorage.setItem('xixi_live_task', id || '');
+  $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; notice();
+  localStorage.setItem(taskPreferenceKey(), id || '');
   const url = new URL(location.href);
   if (url.searchParams.has('task')) {
     if (id) url.searchParams.set('task', id);
     else url.searchParams.delete('task');
     history.replaceState(null, '', url);
   }
-  if (!id) { task = null; render(); return; }
+  if (!id) { task = null; render(); resetStageScroll(); return; }
   await refresh(id);
+  resetStageScroll();
   stream = new AbortController(); void connectEvents(id, stream);
   $('#task-list').value = id;
 }
-$('#motion-format').onchange = () => render();
 $('#choices').onchange = () => previewSelectedStyle();
-$('#motion-frame').onload = () => previewSelectedStyle();
-$('#target-stage').onchange = event => {
-  if (!task || demo) return;
-  feedbackTargets.set(task.task_id, event.target.value);
-  showFeedbackDraft(task.task_id, event.target.value);
-};
-$('#feedback-form').addEventListener('input', event => {
-  if (!feedbackDraftKey || !feedbackFields.includes('#' + event.target.id)) return;
-  const values = feedbackFields.map(field => $(field).value);
-  if (values.some(Boolean)) feedbackDrafts.set(feedbackDraftKey, values);
+$('#motion-frame').onload = () => { motionRateSaving = false; previewSelectedStyle(); };
+window.addEventListener('message', event => {
+  if (event.source !== $('#motion-frame').contentWindow || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin) ||
+      event.data?.type !== 'mxstudio-playback-rate-saving') return;
+  motionRateSaving = event.data.saving === true;
+});
+$('#feedback').addEventListener('input', event => {
+  if (!feedbackDraftKey) return;
+  if (event.target.value) feedbackDrafts.set(feedbackDraftKey, event.target.value);
   else feedbackDrafts.delete(feedbackDraftKey);
 });
 $('#demo-toggle').onclick = () => action(async () => {
   if (!demo) { enterDemo(); return; }
-  const saved = localStorage.getItem('xixi_live_task');
+  const saved = savedTask();
   await selectTask(saved && [...$('#task-list').options].some(option => option.value === saved) ? saved : null);
 });
 $('#new-task').onclick = () => action(() => selectTask(null));
@@ -684,6 +840,7 @@ $('#course-file').onchange = async event => {
   event.target.value = '';
 };
 $('#create-form').onsubmit = event => { event.preventDefault(); void action(async () => {
+  if (task) return;
   const data = new FormData(event.target);
   const taskRequest = $('#request').value;
   if (taskRequest.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
@@ -696,46 +853,20 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
     const choice = new FormData(event.target).get('choice') || '';
     task.decisions = task.decisions.filter(decision => decision.stage !== task.stage);
     task.decisions.push({stage:task.stage, candidate_id:c.candidate_id, choice});
-    if (task.stage < demoCandidates.length) showStage(task.stage + 1);
+    if (task.stage < demoCandidates.length) {
+      showStage(task.stage === 4 ? 6 : task.stage + 1);
+    }
     else {
       task.status = 'complete';
       render();
     }
     return;
   }
-  await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '', note:$('#decision-note').value });
+  if (c.stage === 8 && motionRateSaving) throw Error('正在保存倍速，请稍候再确认。');
+  await request(`/api/tasks/${currentId}/approve`, { candidate_id:c.candidate_id, sha256:c.sha256, choice:new FormData(event.target).get('choice') || '' });
   notice(); await refresh(currentId); await taskList();
+  if (task?.stage !== c.stage) resetStageScroll();
 }); };
-$('#retry').onclick = () => action(async () => {
-  const { task_id:id, run_id, revision, status } = task;
-  const target = viewedStage ?? task.stage;
-  if (target < task.stage || ['running','waiting','complete'].includes(status)) {
-    const name = stagesFor(task)[target - 1];
-    const effect = target < task.stage ? '从这一步起需要重新确认。' : '本步骤将重新生成。';
-    const stop = status === 'running' ? '当前运行会停止。' : '';
-    if (!window.confirm(`重试「${name}」？${stop}${effect}`)) return;
-  }
-  await request(`/api/tasks/${id}/retry`, { run_id, revision, target_stage:target });
-  await refresh(id); await taskList();
-});
-$('#fork').onclick = () => action(async () => {
-  const { task_id:id, run_id, revision } = task;
-  const target_stage = viewedStage ?? task.stage;
-  const name = stagesFor(task)[target_stage - 1];
-  if (!window.confirm(`从「${name}」分叉？工作台会创建新任务，从这一步开始生成。原任务及其成果继续保留。`)) return;
-  const key = 'mxstudio-fork-pending/' + [id, run_id, revision, target_stage].join('/');
-  const client_request_id = sessionStorage.getItem(key) || crypto.randomUUID();
-  sessionStorage.setItem(key, client_request_id);
-  const { task:forked } = await request(`/api/tasks/${id}/fork`, { run_id, revision, target_stage, client_request_id });
-  sessionStorage.removeItem(key);
-  await selectTask(forked.task_id);
-  await taskList();
-});
-$('#cancel').onclick = () => action(async () => {
-  const { task_id:id, run_id, revision } = task;
-  await request(`/api/tasks/${id}/cancel`, { run_id, revision });
-  await refresh(id); await taskList();
-});
 $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(async () => {
   if (demo) {
     if (!$('#feedback').value.trim()) throw Error('请填写修改意见。');
@@ -747,32 +878,31 @@ $('#feedback-form').onsubmit = event => { event.preventDefault(); void action(as
   if (task?.task_id !== currentId || !feedbackDraftKey) throw Error('请先打开任务后再提交修改。');
   const { task_id:id, run_id, revision } = task;
   const key = feedbackDraftKey, draft = feedbackDrafts.get(key);
-  const [message, shot, time, motion] = feedbackFields.map(field => $(field).value);
-  if (!message.trim()) throw Error('请填写修改意见。');
-  await request(`/api/tasks/${id}/feedback`, { message, run_id, revision, target_stage:Number($('#target-stage').value),
-    shot:shot || null, time_seconds:time === '' ? null : Number(time), motion_revision:motion || null });
+  const message = $('#feedback').value.trim();
+  if (!message) throw Error('请填写修改意见。');
+  await request(`/api/tasks/${id}/feedback`, { message, run_id, revision, target_stage:feedbackStage() });
   if (feedbackDrafts.get(key) === draft) {
     feedbackDrafts.delete(key);
     if (feedbackDraftKey === key) loadFeedbackDraft(key);
   }
   notice(); await refresh(id); await taskList();
 }); };
-steps();
+render();
 const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('example');
 if (demoEntry) enterDemo();
 try {
-  const session = await request('/api/agent/session');
+  const requestedTask = pageParams.get('task');
+  const session = await request(requestedTask ? `/api/agent/session?task=${encodeURIComponent(requestedTask)}` : '/api/agent/session');
+  activeExecutor = session.executor || '';
+  if (activeExecutor) localStorage.setItem('xixi_executor', activeExecutor);
   bilibili.setConnected(session.bilibili_connected === true);
-  const provider = $('#provider');
-  const activeProvider = session.providers[0];
-  const providerId = activeProvider?.id || 'hermes';
-  provider.hidden = false;
-  provider.textContent = activeProvider?.available
-    ? (activeProvider.name || (providerId === 'hermes' ? 'Hermes' : providerId))
-    : (activeProvider?.error || '执行器不可用，请检查启动配置。');
-  provider.title = activeProvider?.execution?.hint || '';
-  $('#connection').textContent = '';
+  activeAgent = session.providers[0];
+  showAgentConnection();
+  showExecutors(session.executors || []);
+  if (activeAgent?.available) void modelSettings.load();
   await taskList();
-  const saved = new URLSearchParams(location.search).get('task') || localStorage.getItem('xixi_live_task');
+  const saved = requestedTask || savedTask();
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
-} catch (error) { notice(error.message); $('#connection').textContent = '未连接'; }
+  else if (!demo && !activeAgent?.available) notice(activeAgent?.error || '无法开始创作，请检查 Agent 是否已启动。');
+  window.addEventListener('focus', () => { if (!demo && !pending) void taskList().catch(() => {}); });
+} catch (error) { notice(error.message); showAgentConnection('offline'); }

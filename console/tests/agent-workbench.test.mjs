@@ -30,6 +30,77 @@ test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('直接提供原文'),null);
 });
 
+test('waiting legacy style candidates continue to keyframes after restart', t => {
+  const root = temporary(t);
+  const store = new TaskStore(root);
+  const task = store.create({request:'测试旧任务'});
+  task.stage = 5;
+  task.status = 'waiting';
+  task.candidate = {candidate_id:'old-style', stage:5};
+  task.candidates.push(task.candidate);
+  store.write(task);
+  const updated = new TaskStore(root).get(task.task_id);
+  assert.equal(updated.stage, 6);
+  assert.equal(updated.status, 'idle');
+  assert.equal(updated.candidate, null);
+  assert.equal(updated.candidates[0].candidate_id, 'old-style');
+  assert.equal(updated.events.at(-1).type, 'style_stage_removed');
+});
+
+test('confirmed playable sample is frozen and passed to full production', async t => {
+  const store = new TaskStore(temporary(t));
+  const task = store.create({request:'讲解缓存', formats:['portrait_3_4']});
+  for (const stage of [1, 2, 3]) {
+    const item = {candidate_id:randomUUID(), stage, sha256:'a'.repeat(64), artifacts:[]};
+    task.candidates.push(item);
+    task.decisions.push({stage, candidate_id:item.candidate_id, sha256:item.sha256});
+  }
+  task.stage = 4;
+  store.write(task);
+  const workspace = store.workspace(task.task_id);
+  fs.writeFileSync(path.join(workspace, 'narration.md'), '缓存能减少重复计算。');
+  const scriptRun = store.start(task.task_id);
+  const script = store.result(task.task_id, scriptRun.run_id, {...candidate(), artifacts:['narration.md']}).candidate;
+  store.answer(task.task_id, {candidate_id:script.candidate_id, sha256:script.sha256});
+  const run = store.start(task.task_id);
+  assert.equal(run.stage, 6);
+  assert.match(makePrompt(run, repositoryRoot, workspace), /代表性动态短段/);
+  const runDir = path.join(store.directory(task.task_id), 'runs', run.run_id);
+  const motionDir = path.join(workspace, 'motion', run.run_id);
+  fs.mkdirSync(motionDir, {recursive:true});
+  fs.mkdirSync(runDir, {recursive:true});
+  const scene = 'motion/' + run.run_id + '/scene.js';
+  const plan = 'motion/' + run.run_id + '/portrait_3_4.json';
+  const source = 'export function createScene({ctx,width,height}) { return {render(t) {ctx.clearRect(0,0,width,height);ctx.fillRect(t*10,0,width/3,height/3);}}; }';
+  fs.writeFileSync(path.join(workspace, scene), source);
+  fs.writeFileSync(path.join(workspace, plan), JSON.stringify({schema_version:2, engine:'mx-studio',
+    scene, assets:[], width:96, height:128, fps:4,
+    shots:[{name:'缓存', seconds:1, captions:[[0,1,'缓存能减少重复计算。']]}]}));
+  const submission = {...candidate(), artifacts:[scene, plan]};
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(submission));
+  const media = await renderMedia({task:run, workspace, directory:store.directory(task.task_id), report(){}});
+  const status = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'preview', run.run_id, 'portrait_3_4', '.showreel-progress/status.json'), 'utf8'));
+  assert.equal(status.stages.find(item => item.id === 'scenes').status, 'waiting');
+  const sample = store.result(task.task_id, run.run_id, submission, media).candidate;
+  assert.equal(sample.preview_run, run.run_id);
+  assert.ok(sample.motion_revision);
+  store.answer(task.task_id, {candidate_id:sample.candidate_id, sha256:sample.sha256});
+  fs.writeFileSync(path.join(workspace, scene), 'changed after approval');
+  const production = store.start(task.task_id);
+  prepareStage(production, store, repositoryRoot);
+  assert.equal(fs.readFileSync(path.join(workspace, 'approved-sample', sample.candidate_id, scene), 'utf8'), source);
+  const fork = store.fork(task.task_id, {run_id:production.run_id, revision:production.revision,
+    target_stage:7, client_request_id:randomUUID()}).task;
+  assert.equal(fork.decisions.find(item => item.stage === 6).candidate_id, sample.candidate_id);
+  assert.ok(fs.existsSync(path.join(store.directory(fork.task_id), 'preview', run.run_id, 'portrait_3_4', '.showreel-progress/status.json')));
+  const draft = 'motion/' + production.run_id + '/portrait_3_4.json';
+  fs.mkdirSync(path.dirname(path.join(workspace, draft)), {recursive:true});
+  fs.copyFileSync(path.join(workspace, plan), path.join(workspace, draft));
+  store.fail(task.task_id, production.run_id, 'iteration limit');
+  const resumed = prepareStage(store.start(task.task_id), store, repositoryRoot);
+  assert.ok(resumed.prompt.includes(JSON.stringify({path:draft, shots:1})));
+});
+
 test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
   const store = new TaskStore(temporary(t));
   const request = '课程 https://www.bilibili.com/video/BV123abc/?p=2';
@@ -185,9 +256,11 @@ test('demo research feedback starts one real task with the reviewed example and 
   assert.equal(launches.length,2);
 });
 
-test('from course to a downloadable package, with independent style, frame and preview approvals', async t => {
+test('from course to a downloadable package, with frame and preview approvals', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'离线集成测试',formats:['portrait','landscape'],platforms:['xhs','bili']});
+  delete task.video_flow;
+  store.write(task);
   const id = task.task_id, workspace = store.workspace(id);
   const refs = ['a','b','c'].map(tag => tag + '_t4.00.png');
   for (const ref of refs) fs.copyFileSync(path.join(repositoryRoot,'console/public/motion/style-examples',ref),path.join(workspace,ref));
@@ -203,25 +276,20 @@ test('from course to a downloadable package, with independent style, frame and p
     fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({schema_version:2,engine:'mx-studio',scene:'scene.js',assets:[],width,height,fps:4,shots:[{name:'缓存',seconds:1,captions:[]}]}));
   }
   let approved;
-  for (let stage=1;stage<=9;stage++) {
+  for (const stage of [1, 2, 3, 4, 6, 7, 8, 9]) {
     const run=store.start(id), input=candidate('阶段 '+stage);
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
     if (stage===2) {
       input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
       input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
-      input.choice_tags = input.choices.map(() => '测试');
-      input.choice_sources = input.choices.map(() => '测试课程');
       assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /10 个不同/);
-      assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一句对应/);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一段对应/);
     }
-    if (stage===5) input.choices=['甲','乙','丙'];
     let media;
-    if (stage===5 || stage===6) {
-      assert.throws(()=>store.result(id,run.run_id,input),/参考图|关键帧/);
-      if (stage===5) input.artifacts=refs;
-      else {
-        assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:refs}),/本片关键帧/);
+    if (stage===6) {
+      assert.throws(()=>store.result(id,run.run_id,input),/关键帧/);
+      {
         input.artifacts=['first.svg','last.png'];
         fs.writeFileSync(path.join(workspace,'first.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><circle cx="20" cy="40" r="12" fill="blue"/></svg>');
         fs.writeFileSync(path.join(workspace,'last.png'),Buffer.concat([fs.readFileSync(path.join(workspace,refs[1])),Buffer.from('last frame')]));
@@ -266,10 +334,19 @@ test('from course to a downloadable package, with independent style, frame and p
     }
     if (stage===9) {
       fs.writeFileSync(path.join(workspace,'narration.md'),'工作目录里另有一份未确认草稿。');
-      input.artifacts=['copy-xhs.md','copy-bili.md','narration.md'];
+      input.artifacts=['copy-xhs.md','copy-bili.md','narration.md','unused.md'];
       assert.throws(()=>store.result(id,run.run_id,{...input,artifacts:[]},media),/缺少/);
+      assert.throws(() => store.playbackSettings(id, 1), /导出倍速已锁定/);
+      for (const output of media.outputs.filter(file=>file.path.endsWith('.mp4'))) {
+        const probe = spawnSync('ffprobe', ['-v','error','-show_entries','stream=codec_type,duration','-of','json',output.file]);
+        assert.equal(probe.status, 0, probe.stderr?.toString());
+        const {streams} = JSON.parse(probe.stdout);
+        assert.equal(Number(streams.find(stream=>stream.codec_type==='video').duration), .5);
+        if (output.path === 'video-portrait.mp4')
+          assert.ok(Math.abs(Number(streams.find(stream=>stream.codec_type==='audio').duration) - .5) < .1);
+      }
     }
-    approved=store.result(id,run.run_id,input,media,{reviewedTopicTitles:input.choices}).candidate;
+    approved=store.result(id,run.run_id,input,media,{finalTopicTitles:input.choices}).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
     if (stage===7) {
       const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
@@ -279,8 +356,19 @@ test('from course to a downloadable package, with independent style, frame and p
       assert.notEqual(input.content, '这是已确认的口播。');
       assert.equal(approved.content, '这是已确认的口播。');
     }
+    if (stage === 8) {
+      assert.deepEqual(store.playbackSettings(id), {rate:1,editable:true});
+      assert.throws(() => store.playbackSettings(id, 1.3), /倍速/);
+      store.playbackSettings(id, 2);
+    }
     const next=store.answer(id,{candidate_id:approved.candidate_id,sha256:approved.sha256,choice:input.choices[0] || ''});
+    if (stage === 8) assert.equal(next.task.decisions.find(decision=>decision.stage===8).playback_rate, 2);
     assert.equal(next.task.status,stage===9?'complete':'idle');
+    if (stage === 4) {
+      const historical = store.get(id);
+      delete historical.video_flow;
+      store.write(historical);
+    }
   }
   assert.equal(approved.artifacts[0].path,'MXStudio.zip');
   const zip=fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256));
@@ -312,7 +400,7 @@ test('from course to a downloadable package, with independent style, frame and p
   assert.ok(reviewState.shots.every(item => fs.existsSync(path.join(reviewRoot,item.preview.directory,'index.html'))));
   assert.equal(fs.existsSync(path.join(reviewRoot,later.directory)),false);
   const fork = fromCompleted(9);
-  assert.deepEqual(fork.decisions, completed.decisions.slice(0, 8));
+  assert.deepEqual(fork.decisions, completed.decisions.filter(decision => decision.stage < 9));
   assert.ok(fork.candidates.every(item => item.stage < 9));
   const forkDirectory = store.directory(fork.task_id), forkWorkspace = store.workspace(fork.task_id);
   for (const platform of fork.platforms) fs.writeFileSync(path.join(forkWorkspace, 'copy-'+platform+'.md'), '分叉发布文案');
@@ -329,7 +417,7 @@ test('from course to a downloadable package, with independent style, frame and p
   store.rewind(id,{run_id:completed.run_id,revision:completed.revision,target_stage:6});
   const rerun = store.start(id);
   assert.equal(rerun.stage,6);
-  assert.deepEqual(rerun.decisions,completed.decisions.slice(0,5));
+  assert.deepEqual(rerun.decisions,completed.decisions.filter(decision => decision.stage < 6));
   assert.deepEqual(rerun.candidates,completed.candidates);
   assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
 });
@@ -422,10 +510,34 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.equal(api.runner.jobs.get(id).runId,original.run_id);
   assert.equal(launches,5); assert.equal(stops,3);
   assert.equal((await call(base+'/motion',{})).status,400);
+  const sample = api.store.create({request:'制作代表短段', formats:['portrait']});
+  sample.stage = 6;
+  sample.decisions = [{stage:4}];
+  api.store.write(sample);
+  const sampleRun = api.store.start(sample.task_id);
+  const sampleRoute = '/api/tasks/' + sample.task_id;
+  const sampleView = await call(sampleRoute+'/motion',{format:'portrait',view_stage:6});
+  assert.equal(sampleView.status,200);
+  const progressUrl = new URL('/api/progress',sampleView.url);
+  const readProgress = async () => (await fetch(progressUrl)).json();
+  const initial = await readProgress();
+  assert.equal(initial.current,'sample');
+  assert.equal(initial.preview,null);
+  assert.deepEqual(initial.stages.map(s=>s.name),['口播稿','代表短段','完整视频制作','整片审阅','材料包导出']);
+  assert.deepEqual(initial.stages.map(s=>s.status),['ready','running','pending','pending','pending']);
+  api.store.progress(sample.task_id,sampleRun.run_id,{message:'正在制作第二镜',client_event_id:'scene-2'});
+  assert.equal((await readProgress()).stages[1].message,'正在制作第二镜');
+  assert.equal((await call(sampleRoute+'/motion-state')).progress.stages[1].message,'正在制作第二镜');
+  api.store.fail(sample.task_id,sampleRun.run_id,'场景文件缺失');
+  const failedSample = (await readProgress()).stages[1];
+  assert.equal(failedSample.status,'failed');
+  assert.equal(failedSample.message,'场景文件缺失');
+  assert.equal((await fetch(progressUrl,{headers:{Origin:'https://example.org'}})).status,403);
   // Style and keyframe review use an empty, task-specific native progress view.
   // It must not present the example video as an output of this task.
   let videoTask = api.store.get(id);
   videoTask.stage = 5;
+  delete videoTask.video_flow;
   videoTask.formats = ['portrait', 'landscape'];
   api.store.write(videoTask);
   const styleMotion = await call(base+'/motion',{format:'portrait'});
@@ -469,6 +581,7 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
     await page.goto(origin+'/preview-test');
     await page.locator('#preview').evaluate((element,url) => { element.src=url; },styleMotion.url);
     const progressFrame = page.frameLocator('#preview');
+    assert.equal(await progressFrame.locator('.topbar .brand').count(), 0);
     const displayedImage = progressFrame.locator('#artifact-content img');
     await displayedImage.waitFor({state:'attached'});
     const selectedHash = styleCandidate.artifacts[1].sha256;
@@ -547,9 +660,10 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
 test('Hermes process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
   const root = temporary(t), store = new TaskStore(root);
   // Run JavaScript fixtures through Node on every OS; Windows does not execute shebangs.
-  let launchedArgs;
+  let launchedArgs, launchedPermissions;
   const spawnFixture = (executable, args, options) => {
     launchedArgs = args;
+    launchedPermissions = options.env.MXSTUDIO_HERMES_PERMISSIONS;
     return spawn(executable, args, options);
   };
   const fixture = path.join(root,'fake-codex.mjs');
@@ -571,13 +685,19 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
   await runner.launch(task).done;
   assert.deepEqual(launchedArgs, [fixture]);
   const execution = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', task.run_id, 'execution.json'), 'utf8'));
-  assert.equal(execution.permissions, 'full-access');
+  assert.equal(execution.permissions, 'workspace');
+  assert.equal(launchedPermissions, 'workspace');
   assert.equal(store.get(task.task_id).status,'waiting');
   assert.ok(store.get(task.task_id).events.some(e => e.message === 'Hermes 正在使用制作工具'));
   const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
   assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
   assert.ok(messages.includes('模型持续返回输出'));
   assert.equal(messages.at(-1),'正在校验并保存候选成果');
+  const research = store.create({request:'research fixture'});
+  research.stage = 3;
+  store.write(research);
+  await runner.launch(store.start(research.task_id)).done;
+  assert.equal(launchedPermissions, 'full-access');
   const invalidFile = path.join(root, 'invalid-result.mjs');
   fs.writeFileSync(invalidFile, "process.stdin.resume(); process.stdin.on('end',()=>console.log(JSON.stringify({type:'result',text:'{}'})));");
   const invalid = new HermesRunner({store, repositoryRoot, executable:invalidFile});
@@ -641,25 +761,27 @@ test('legacy XHS draft receipts remain readable and cannot start browser automat
 });
 
 
-test('topic tags and source times survive storage and reject mismatched metadata', t => {
+test('twenty requested topics require matching paragraphs and a complete title review', t => {
   const store = new TaskStore(temporary(t));
-  let task = store.start(store.create({ request: '选题来源元数据验证' }).task_id);
+  let task = store.start(store.create({ request: '请给我 20 个短视频选题' }).task_id);
   task = store.result(task.task_id, task.run_id, candidate());
   store.answer(task.task_id, { candidate_id: task.candidate.candidate_id, sha256: task.candidate.sha256 });
   task = store.start(task.task_id);
-  const choices = Array.from({ length: 10 }, (_, index) => `题目 ${index + 1}`);
+  const choices = Array.from({ length: 20 }, (_, index) => `题目 ${index + 1}`);
   const result = {
     ...candidate(), choices,
-    choice_details: choices.map(() => '本题的推荐理由。'),
-    choice_tags: choices.map((_, index) => index === 0 ? '推荐首选 · 反直觉' : '机制'),
-    choice_sources: choices.map(() => '第二课 36:00–40:00'),
+    choice_details: choices.map(() => '先讲缓存如何复用。再用具体读取过程说明什么时候能省掉一次计算。'),
   };
-  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_tags: ['缺少四条'] }), /对应的特点标签与来源时间/);
-  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_sources: choices.map(() => '第二课\n36:00') }), /单行/);
+  result.choice_details[6] = '先讲缓存如何复用。'.repeat(30) + '再说明适用条件。';
+  assert.ok(result.choice_details[6].length > 240);
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choices:choices.slice(0,10) }), /20 个不同/);
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:result.choice_details.slice(0,10) }), /一段对应/);
+  const missing = result.choice_details.with(6, '  ');
+  assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:missing }), /第 7 个选题缺少知识点/);
   assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
-  task = store.result(task.task_id, task.run_id, result, undefined, {reviewedTopicTitles:choices});
+  task = store.result(task.task_id, task.run_id, result, undefined, {finalTopicTitles:choices});
   const saved = new TaskStore(store.root).get(task.task_id).candidate;
-  assert.deepEqual(saved.choice_tags, result.choice_tags);
-  assert.deepEqual(saved.choice_sources, result.choice_sources);
+  assert.deepEqual(saved.choices, choices);
+  assert.deepEqual(saved.choice_details, result.choice_details);
   assert.equal(saved.sha256, task.candidate.sha256);
 });

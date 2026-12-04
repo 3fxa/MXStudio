@@ -27,7 +27,12 @@ test('previous stages can be browsed without approving or losing the current sta
     '',
     '<img src="/candidate-image.png" onerror="window.candidateImageError = true">',
   ].join('\n');
-  const candidates = [candidate(1,'课程输入内容\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),candidate(2,topicMarkdown,['选题一','选题二']),candidate(3,'当前研究计划')];
+  const longSection = heading => Array.from({length:40}, (_, index) => `### ${heading} ${index + 1}`).join('\n\n');
+  const candidates = [
+    candidate(1,'**标题**：缓存入门\n**课程结构**：\n- 缓存命中的判断\n\n'+longSection('课程内容')+'\n\n**资料缺口**：无\n\n## 来源\n\n课程原文\n\n## 制作要求\n\n保留字幕'),
+    candidate(2,topicMarkdown,['选题一','选题二']),
+    candidate(3,'回应返修意见，详见附件 research-plan.md'),
+  ];
   candidates[2].artifacts = [{ path:'research-plan.md', sha256:'d'.repeat(64) }];
   const course = candidates[0];
   course.run_id = '602926fe-528c-4ab0-859f-7d05b669ef31';
@@ -36,49 +41,80 @@ test('previous stages can be browsed without approving or losing the current sta
     { path:'course.zh.srt', sha256:'c'.repeat(64) },
   ];
   const transcriptRoute = `/api/tasks/${taskId}/artifacts/${course.candidate_id}/${course.artifacts[0].sha256}`;
-  const transcript = '## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">';
+  const transcript = '# 课程原名\n\n**来源**：旧课程附件  \n**字幕数据**：内部字幕数据\n\n---\n\n## 缓存命中\n\n这是一段整理后的原话。\n\n这是下一段原话。\n\n<img src="/transcript-image.png" onerror="alert(1)">\n\n' + longSection('转录段落');
+  const planRoute = `/api/tasks/${taskId}/artifacts/${candidates[2].candidate_id}/${candidates[2].artifacts[0].sha256}`;
+  const tableDescription = '技术小白和泛技术开发者可以通过 GPU 缓存示例理解数据如何分块，以及为什么减少从显存搬运数据能加快计算。'.repeat(5);
+  const tableIdentifier = 'long_gpu_cache_identifier_'.repeat(12);
+  const researchPlan = [
+    '## 讲述顺序',
+    '',
+    '用接龙解释缓存。',
+    '',
+    '- 对比首次生成和接着生成。',
+    '',
+    '| 项目 | 内容 |',
+    '| --- | --- |',
+    `| **目标观众** | ${tableDescription} |`,
+    `| 术语 | \`${tableIdentifier}\` |`,
+    '| 核心问题 | 为什么要分块？<br>为什么分块会更快？ |',
+    '',
+    longSection('研究笔记'),
+  ].join('\n');
   const task = {
     task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
     decisions:[{stage:1,candidate_id:'candidate-1'},{stage:2,candidate_id:'candidate-2',choice:'选题二'}],
     candidates, candidate:candidates[2], events:[],
   };
-  const publishing = {
-    title:'缓存为什么有用？',
-    content:'按需读取缓存。\n\n' + '保留这段详细正文。'.repeat(220),
-    cover:{path:'cover.png', sha256:'b'.repeat(64)},
-    video:{path:'video-portrait.mp4', sha256:'c'.repeat(64)},
+  const publication = {
+    title:'缓存为什么能让推理更快？',
+    content:[...Array.from({length:18}, (_, index) => `用接龙理解缓存的第 ${index + 1} 段讲解。`), '#AI入门 #缓存'].join('\n\n'),
+    cover:{path:'cover.png', sha256:'c'.repeat(64)},
+    video:{path:'video-portrait.mp4', sha256:'f'.repeat(64)},
   };
   const requests = [];
-  let eventStream, fork, refreshFailures = 0, failReveal = false;
+  let eventStream, refreshFailures = 0, failReveal = false;
+  let provider = {id:'hermes',available:true,version:'fixture'};
+  const control = (value, choices) => ({value, options:choices.map(([value,name]) => ({value,name}))});
+  let modelSettings = {
+    model:control('deepseek/deepseek-v4-flash', [['deepseek/deepseek-v4-flash','DeepSeek V4 Flash']]),
+    effort:control('medium', [['medium','Medium'],['high','High']]),
+  };
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
     requests.push(request);
-    if (['feedback','approve','retry','fork','reveal-artifact'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
+    if (['feedback','approve','reveal-artifact'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         request.body = JSON.parse(body);
-        if (url.pathname.endsWith('/reveal-artifact')) {
-          res.writeHead(failReveal ? 503 : 200, {'Content-Type':'application/json'});
-          return res.end(JSON.stringify(failReveal ? {error:'文件夹未打开'} : {opened:true}));
-        }
-        if (url.pathname.endsWith('/retry')) {
-          Object.assign(task,{stage:2,status:'running',candidate:null,decisions:task.decisions.slice(0,1)});
-        }
         res.setHeader('Content-Type','application/json');
-        if (url.pathname.endsWith('/fork') && fork?.task_id !== request.body.client_request_id) {
-          fork = { ...task, task_id:request.body.client_request_id, stage:2, run_id:'fork-run', status:'running',
-            candidate:null, candidates:[course], decisions:task.decisions.slice(0,1),
-            provenance:{kind:'fork',parent_task_id:taskId,fork_stage:2} };
+        if (url.pathname.endsWith('/reveal-artifact')) {
+          const opened = !failReveal && [publication.cover.sha256, publication.video.sha256].includes(request.body.sha256);
+          if (!opened) res.statusCode = 503;
+          return res.end(JSON.stringify({opened}));
         }
-        res.end(JSON.stringify({task:url.pathname.endsWith('/fork') ? fork : task}));
+        res.end(JSON.stringify({task}));
       });
       return;
     }
-    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{available:true,version:'fixture'}]}));
-    if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:fork ? [task,fork] : [task]}));
+    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[provider]}));
+    if (url.pathname === '/api/agent/model-settings') {
+      const reply = () => res.end(JSON.stringify({settings:modelSettings}));
+      if (req.method === 'GET') return reply();
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        request.body = JSON.parse(body);
+        const [key, value] = Object.entries(request.body)[0];
+        modelSettings[key].value = value;
+        reply();
+      });
+      return;
+    }
+    if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
+    if (url.pathname === `/api/tasks/${taskId}/motion`) return res.end(JSON.stringify({url:'/motion/scene/index.html'}));
     if (url.pathname === `/api/tasks/${taskId}`) {
       if (refreshFailures > 0) {
         refreshFailures--;
@@ -87,11 +123,11 @@ test('previous stages can be browsed without approving or losing the current sta
       }
       return res.end(JSON.stringify({task}));
     }
-    if (fork && url.pathname === `/api/tasks/${fork.task_id}`) return res.end(JSON.stringify({task:fork}));
     if (url.pathname === transcriptRoute) return res.end(transcript);
-    if (url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-9`) return res.end(JSON.stringify(publishing));
+    if (url.pathname === planRoute) return res.end(researchPlan);
+    if (url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-9`) return res.end(JSON.stringify(publication));
     if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
-    if (url.pathname === `/api/tasks/${taskId}/events` || (fork && url.pathname === `/api/tasks/${fork.task_id}/events`)) {
+    if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       res.write(': connected\n\n');
       eventStream = res;
@@ -110,34 +146,73 @@ test('previous stages can be browsed without approving or losing the current sta
   t.after(() => { server.closeAllConnections(); server.close(); });
   const browser = await launch(await loadChromium(consoleRoot));
   t.after(() => browser.close());
-  const page = await browser.newPage({permissions:['clipboard-read', 'clipboard-write']});
+  const page = await browser.newPage();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(`http://127.0.0.1:${server.address().port}/?task=${taskId}#token=test-token`);
   const currentStep = page.locator('#steps [aria-current="step"]');
   await currentStep.filter({ hasText: '研究与计划' }).waitFor();
+  const issues = page.getByRole('navigation',{name:'工作台链接'}).getByRole('link',{name:/GitLink Issue/});
+  assert.equal(await issues.getAttribute('href'), 'https://www.gitlink.org.cn/p75298136/MXStudio/issues');
+  assert.equal(await issues.getAttribute('target'), '_blank');
+  assert.equal(await issues.getAttribute('rel'), 'noopener noreferrer');
+  const connection = page.locator('#connection');
+  const logo = connection.locator('.agent-logo');
+  assert.equal(await connection.getAttribute('title'), 'Hermes · 可用');
+  await connection.locator('#agent-model-name').filter({hasText:'DeepSeek V4 Flash'}).waitFor();
+  await connection.getByRole('button', {name:'Hermes 模型设置'}).click();
+  await page.getByLabel('Effort').waitFor();
+  assert.equal(await page.locator('#agent-fast').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await logo.getAttribute('src'), 'third-party/hermes-agent/logo.png');
+  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
+  assert.equal(await logo.isVisible(), true);
+  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
+  const logoStyle = () => logo.evaluate(image => {
+    const {boxShadow, opacity, filter} = getComputedStyle(image);
+    return {boxShadow, opacity, filter};
+  });
+  const readyLogo = await logoStyle();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
-  assert.equal(await content.isVisible(),false);
-  assert.equal(await page.locator('#candidate-summary').isVisible(),false);
+  const approval = page.locator('#approve-button');
+  const next = page.getByRole('button', {name:'下一步', exact:true});
+  await page.getByRole('heading', {name:'课程大纲'}).waitFor();
+  assert.equal(await content.isVisible(),true);
+  assert.equal(await content.locator('li').textContent(), '缓存命中的判断');
+  assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
+  assert.equal(await page.getByText('课程来源与制作要求', {exact:true}).count(), 0);
+  assert.doesNotMatch(await content.textContent(), /课程原文|制作要求|资料缺口/);
   assert.equal(await page.locator('#artifacts button').count(), 0);
-  const sourceInput = page.getByRole('textbox', {name:'课程输入', exact:true});
-  assert.equal(await sourceInput.inputValue(), task.request);
-  assert.equal(await sourceInput.evaluate(input => input.readOnly), true);
-  await sourceInput.click();
-  assert.equal(await sourceInput.evaluate(input => getComputedStyle(input).outlineStyle), 'none');
-  const reader = page.getByRole('region', { name:'课程整理结果' });
-  assert.equal(await reader.getByRole('heading', {name:'课程逐字稿'}).count(), 0);
+  const courseSource = page.locator('#course-source');
+  const newTask = page.getByRole('button', {name:'新任务'});
+  assert.equal(await courseSource.isVisible(), true);
+  assert.equal((await courseSource.innerText()).trim(), '缓存入门');
+  assert.equal(await page.locator('#task-list option:checked').textContent(), '缓存入门 · 等待你确认');
+  const reader = page.getByRole('region', { name:'课程逐字稿' });
+  await reader.getByRole('heading', {name:'课程逐字稿'}).waitFor();
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
+  assert.doesNotMatch(await reader.textContent(), /课程原名|旧课程附件|内部字幕数据/);
   assert.equal(await reader.locator('img, [onerror]').count(), 0);
   assert.equal(requests.some(request => request.path === '/transcript-image.png'), false);
+  assert.ok((await reader.boundingBox()).x > (await content.boundingBox()).x);
+  const transcriptBody = page.locator('#course-transcript-body');
+  assert.ok(await content.evaluate(element => { element.scrollTop = 240; return element.scrollTop > 0; }));
+  assert.equal(await transcriptBody.evaluate(element => element.scrollTop), 0);
+  assert.ok(await transcriptBody.evaluate(element => { element.scrollTop = 160; return element.scrollTop > 0; }));
+  assert.equal(await content.evaluate(element => element.scrollTop), 240);
+  await page.setViewportSize({width:420,height:850});
+  assert.ok((await reader.boundingBox()).y > (await content.boundingBox()).y);
+  await page.setViewportSize({width:1280,height:720});
   assert.equal(await page.locator('#candidate-expand').count(),0);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   assert.match(await currentStep.textContent(), /选题$/);
   assert.equal(await reader.isVisible(),false);
-  assert.equal(await sourceInput.isVisible(), false);
-  assert.equal(await page.locator('#candidate-summary').isVisible(),true);
+  assert.equal(await courseSource.isVisible(), false);
+  assert.equal(await page.locator('#candidate-summary').isVisible(),false);
   assert.equal(await content.locator('h3').textContent(),'选题结果');
+  assert.equal((await content.boundingBox()).y, (await newTask.boundingBox()).y);
   assert.equal(await content.locator('ul > li').count(),2);
   assert.equal(await content.locator('strong').textContent(),'课程出处');
   assert.deepEqual(await content.locator('code').allTextContents(),['<pad>','ignore_index']);
@@ -153,17 +228,54 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#choices').getByText('选题二').isVisible(),true);
   assert.equal(await page.locator('#choices input[value="选题二"]').isChecked(),true);
   assert.equal(await page.locator('#choices input[value="选题一"]').isDisabled(),true);
-  assert.equal(await page.locator('#approve-form button').isVisible(),false);
+  assert.equal(await approval.isVisible(), false);
   await page.getByRole('button',{name:'03 研究与计划'}).click();
   assert.match(await currentStep.textContent(), /研究与计划$/);
-  assert.equal(await content.locator('p').textContent(),'当前研究计划');
+  await content.getByRole('heading',{name:'讲述顺序'}).waitFor();
+  assert.equal(await content.locator('p').textContent(),'用接龙解释缓存。');
+  assert.equal(await content.locator('li').textContent(),'对比首次生成和接着生成。');
+  assert.doesNotMatch(await content.textContent(),/返修意见|详见附件/);
+  assert.equal((await page.locator('#candidate-summary').boundingBox()).y, (await newTask.boundingBox()).y);
+  assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
+  const planTable = content.getByRole('table');
+  assert.equal(await planTable.locator('tbody tr').count(), 3);
+  assert.equal(await planTable.getByRole('cell', {name:tableDescription, exact:true}).count(), 1);
+  assert.equal(await planTable.locator('code').textContent(), tableIdentifier);
+  assert.equal(await planTable.locator('td br').count(), 1);
+  for (const width of [1280, 420]) {
+    await page.setViewportSize({width,height:720});
+    assert.ok(await planTable.evaluate(table => {
+      const tableBounds = table.getBoundingClientRect();
+      const contentBounds = table.parentElement.getBoundingClientRect();
+      return tableBounds.right <= contentBounds.right + 1 && table.scrollWidth <= table.clientWidth + 1;
+    }), `The table should fit the reading area at ${width}px`);
+    assert.ok(await planTable.getByRole('cell', {name:tableDescription, exact:true}).evaluate(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell.firstChild);
+      return range.getClientRects().length > 1 && cell.scrollWidth <= cell.clientWidth + 1;
+    }), `The description should wrap within its cell at ${width}px`);
+  }
+  await page.setViewportSize({width:1280,height:720});
+  const stageView = page.getByRole('region',{name:'当前步骤内容'});
+  const footer = page.locator('#review-footer');
+  const footerBounds = await footer.boundingBox();
+  const {x, y, width, height} = await stageView.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction(() => document.querySelector('#stage-view').scrollTop > 0);
+  assert.deepEqual(await footer.boundingBox(), footerBounds);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), page.viewportSize().height);
   assert.equal(await page.locator('#artifacts button').count(), 0);
-  assert.equal(await page.locator('#approve-form').isVisible(),true);
+  assert.equal(await approval.isVisible(), true);
+  assert.equal(await courseSource.isVisible(), false);
   assert.equal(requests.some(request=>request.method === 'POST'),false);
   await page.getByRole('button',{name:'✓ 选题'}).click();
   const feedback = page.locator('#feedback-form');
-  assert.equal(await feedback.getByRole('combobox').isVisible(), false);
-  assert.equal(await feedback.locator('details').getAttribute('open'), null);
+  assert.equal(await feedback.getByRole('combobox').count(), 0);
+  assert.equal(await feedback.locator('details').count(), 0);
+  assert.equal(await page.getByText('任务操作', {exact:true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:/重试此步骤|从此步骤分叉|^停止$/}).count(), 0);
   const feedbackInput = feedback.getByRole('textbox', {name:'修改意见'});
   const initialHeight = await feedbackInput.evaluate(input => input.clientHeight);
   assert.equal(await feedbackInput.evaluate(input => getComputedStyle(input).resize), 'none');
@@ -184,7 +296,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
-  assert.equal(await sourceInput.inputValue(), 'https://example.com/courses/kv-cache');
+  assert.equal((await courseSource.innerText()).trim(), '大模型推理入门 · KV Cache');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   const steps = page.getByRole('navigation', { name:'创作流程' });
   const workspace = page.locator('#stage-workspace');
@@ -198,26 +310,51 @@ test('previous stages can be browsed without approving or losing the current sta
     const bounds = button.getBoundingClientRect();
     return bounds.width > 0 && bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
   })));
-  await page.getByRole('button', {name:'确认逐字稿，开始选题'}).click();
-  assert.equal(await page.locator('#choices .topic-card').count(), 5);
-  await page.getByRole('button', {name:'确认并继续'}).click();
+  assert.ok((await next.boundingBox()).y > (await page.locator('#feedback').boundingBox()).y);
+  await next.click();
+  assert.equal(await page.locator('#choices .topic-card').count(), 10);
+  assert.equal(await courseSource.isVisible(), false);
+  assert.ok((await page.locator('#choices').boundingBox()).y < (await feedback.boundingBox()).y);
+  assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
+  await next.click();
   assert.equal(await feedback.isVisible(), true);
   assert.equal(await content.locator('ol > li').count(), 5);
   await feedbackInput.fill('把示例讲得更清楚');
   await feedback.getByRole('button', {name:'发送', exact:true}).click();
   await page.getByText('已收到示例修改意见。').waitFor();
-  await page.locator('#steps').getByRole('button', {name:/视频制作/}).click();
+  await next.click();
+  await page.getByRole('heading', {name:'口播稿'}).waitFor();
+  assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
+  assert.equal(await courseSource.isVisible(), false);
+  assert.ok((await content.boundingBox()).y < (await feedback.boundingBox()).y);
+  assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
+  await next.click();
   assert.equal(await page.locator('#motion-frame').isVisible(), true);
-  assert.equal(await page.locator('#video-steps button').count(), 4);
-  assert.equal(await page.locator('#video-side #feedback-form').isVisible(), true);
-  await page.getByRole('button', {name:'预览扁平插画风格'}).click();
-  assert.match(await page.locator('#motion-frame').getAttribute('src'), /style=paper/);
-  await page.getByRole('button', {name:'确认风格，生成关键帧'}).click();
-  await page.locator('#keyframes img').first().waitFor();
-  assert.equal(await page.locator('#keyframes figure').count(), 6);
-  await page.getByRole('button', {name:'确认关键帧，制作视频'}).click();
+  assert.equal(await page.getByRole('navigation', {name:'视频制作进度'}).count(), 0);
+  assert.equal(await page.getByRole('combobox', {name:'画幅', exact:true}).count(), 0);
+  await page.setViewportSize({width:1440,height:900});
+  const previewBounds = await page.locator('#motion-frame').boundingBox();
+  const workspaceWidth = (await page.locator('#video-workspace').boundingBox()).width;
+  assert.ok(previewBounds.width > workspaceWidth * 0.9);
+  assert.ok(previewBounds.y + previewBounds.height >= (await footer.boundingBox()).y - 1);
+  const videoApprove = await approval.boundingBox();
+  const videoFeedback = await feedback.boundingBox();
+  assert.ok(videoApprove.x >= videoFeedback.x + videoFeedback.width);
+  assert.equal(await page.getByText('制作说明', {exact:true}).count(), 0);
+  const demoEditor = page.frameLocator('#motion-frame');
+  await demoEditor.locator('.timeline-toolbar[hidden]').waitFor({state:'attached'});
+  assert.equal(await footer.locator('#feedback-form').isVisible(), true);
+  assert.equal(await footer.locator('#approve-button').isVisible(), true);
+  assert.equal(await courseSource.isVisible(), false);
+  assert.ok((await footer.boundingBox()).y + (await footer.boundingBox()).height <= (await page.viewportSize()).height);
+  assert.equal(await page.getByRole('button', {name:'确认风格，生成关键帧'}).count(), 0);
+  assert.equal(await page.locator('#keyframes figure').count(), 0);
+  await page.getByRole('button', {name:'确认短段，制作视频'}).click();
   await page.getByRole('button', {name:'进入整片预览'}).click();
   await page.getByRole('button', {name:'确认预览，生成材料包'}).click();
+  assert.equal(await courseSource.isVisible(), false);
+  assert.ok((await page.locator('#artifacts').boundingBox()).y < (await feedback.boundingBox()).y);
+  assert.ok((await approval.boundingBox()).y > (await feedback.boundingBox()).y);
   const demoDownload = page.waitForEvent('download');
   await page.getByRole('button', {name:'下载完整材料包 ZIP'}).click();
   assert.equal((await demoDownload).suggestedFilename(), 'MXStudio.zip');
@@ -228,93 +365,63 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#feedback-form').isVisible(),true);
 
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  const forkButton = page.getByRole('button',{name:'从此步骤分叉'});
-  const form = page.locator('#feedback-form');
-  const fields = ['#feedback','#shot','#time','#motion-revision'].map(selector => form.locator(selector));
-  const draft = ['只修改原任务的开头','s-original','12.5','original-preview'];
-  await form.locator('.feedback-options').evaluate(element => { element.open = true; });
-  for (const [i, field] of fields.entries()) await field.fill(draft[i]);
-  page.once('dialog', dialog => dialog.accept());
-  await Promise.all([
-    page.waitForResponse(response => response.url().endsWith('/fork')),
-    forkButton.click(),
-  ]);
-  await page.waitForFunction(id => document.querySelector('#task-list').value === id, fork.task_id);
-  assert.equal(new URL(page.url()).searchParams.get('task'), fork.task_id);
-  assert.equal((await page.locator('#task-list option:checked').textContent()).startsWith('分叉 · '),true);
-  const forkRequest = requests.find(request => request.path.endsWith('/fork')).body;
-  assert.equal(forkRequest.run_id,'current-run');
-  assert.equal(forkRequest.revision,3);
-  assert.equal(forkRequest.target_stage,2);
-  assert.equal(task.stage,3);
-  assert.equal(task.status,'waiting');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), ['','','','']);
-  await page.locator('#task-list').selectOption(taskId);
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
+  await feedbackInput.fill('稍后修改的选题意见');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  assert.equal(await feedbackInput.inputValue(), '');
+  await feedbackInput.fill('单独修改研究计划');
   await page.getByRole('button',{name:'✓ 选题'}).click();
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), draft);
-  await form.locator('#target-stage').selectOption('1');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), ['','','','']);
-  await form.locator('#target-stage').selectOption('2');
-  assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), draft);
+  assert.equal(await feedbackInput.inputValue(), '稍后修改的选题意见');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  assert.equal(await feedbackInput.inputValue(), '单独修改研究计划');
 
-  await page.route('**/fork', async route => {
-    await route.fetch();
-    await route.abort();
-  });
-  page.once('dialog', dialog => dialog.accept());
-  await forkButton.click();
-  await page.locator('#notice:not(:empty)').waitFor();
-  const unacknowledgedFork = fork.task_id;
-  assert.notEqual(unacknowledgedFork, forkRequest.client_request_id);
-  await page.unroute('**/fork');
-  await page.reload();
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
-  await page.getByRole('button',{name:'✓ 选题'}).click();
-  page.once('dialog', dialog => dialog.accept());
-  await Promise.all([page.waitForResponse(response => response.url().endsWith('/fork')), forkButton.click()]);
-  await page.waitForFunction(id => document.querySelector('#task-list').value === id, unacknowledgedFork);
-  const forkIds = requests.filter(request => request.path.endsWith('/fork')).map(request => request.body.client_request_id);
-  assert.deepEqual(forkIds, [forkRequest.client_request_id, unacknowledgedFork, unacknowledgedFork]);
-  await page.locator('#task-list').selectOption(taskId);
-  await currentStep.filter({ hasText:'研究与计划' }).waitFor();
-  await page.getByRole('button',{name:'✓ 选题'}).click();
-  const retry = page.getByRole('button',{name:'重试此步骤'});
-  let confirmation;
-  page.once('dialog',async dialog => { confirmation = dialog.message(); await dialog.dismiss(); });
-  await retry.click();
-  assert.match(confirmation,/重试「选题」/);
-  assert.ok(!requests.some(request => request.path.endsWith('/retry')));
-  page.once('dialog',dialog => dialog.accept());
-  await Promise.all([
-    page.waitForResponse(response => response.url().endsWith('/retry')),
-    retry.click(),
-  ]);
-  await page.locator('#run-stage').getByText(/正在执行/).waitFor();
-  assert.deepEqual(requests.find(request => request.path.endsWith('/retry')).body,{run_id:'current-run',revision:3,target_stage:2});
-  assert.equal(await page.locator('#approve-form').isVisible(),false);
-
-  const choices = Array.from({ length: 10 }, (_, i) => `选题 ${i + 1}`);
-  const knowledge = choices.map((_, i) => `一句话说明知识点 ${i + 1}。`);
+  const choices = Array.from({ length: 20 }, (_, i) => `选题 ${i + 1}`);
+  const knowledge = choices.map((_, i) => `说明知识点 ${i + 1} 的原理。再给一个课程中的例子。`);
+  const preview = '用缓存减少对服务器的重复请求。缓存过期后再检查原始内容是否改变。';
+  const longDetail = preview + '这里还有旧版本保存的补充内容，包括具体请求头和不同过期策略下的一些边界情况。';
   const tags = choices.map((_, index) => index === 0 ? '推荐首选 · 反直觉爆点' : '拆错觉');
   const sources = choices.map((_, index) => `第二课 ${30 + index}:00–${31 + index}:00`);
-  const topics = { ...candidate(2, '简短的选题说明', choices), choice_details: knowledge, choice_tags: tags, choice_sources: sources };
+  const topics = { ...candidate(2, '简短的选题说明', choices),
+    choice_details:knowledge.with(0, '知识点：'+knowledge[0]).with(1, longDetail), choice_tags:tags, choice_sources:sources };
   Object.assign(task, { stage: 2, status: 'waiting', candidates: [candidates[0], topics], candidate: topics, decisions: task.decisions.slice(0, 1) });
+  await page.setViewportSize({width:1280,height:720});
   await page.reload();
   await currentStep.filter({ hasText: '选题' }).waitFor();
   const list = page.locator('#choices');
-  await list.locator('.topic-card-reason').first().waitFor();
-  assert.equal(await list.getByRole('radio').count(), 10);
-  assert.deepEqual(await list.locator('.topic-card-reason').allTextContents(), knowledge);
+  await list.locator('.topic-card-detail').first().waitFor();
+  assert.equal(await courseSource.isVisible(), false);
+  assert.equal((await list.locator('.topic-card').first().boundingBox()).y, (await newTask.boundingBox()).y);
+  assert.equal(await list.getByRole('radio').count(), 20);
+  assert.equal(await page.locator('#candidate-summary').isVisible(), false);
+  assert.deepEqual(await list.locator('.topic-card-detail').allTextContents(), knowledge.with(1, preview));
   assert.equal(await content.isVisible(), false);
-  assert.deepEqual(await list.locator('.topic-badge').allTextContents(), tags);
-  assert.deepEqual(await list.locator('.topic-card-source').allTextContents(), sources);
-  await list.getByRole('radio', { name: '选题 10', exact: true }).check();
+  assert.deepEqual(await list.locator('.topic-card-title').allTextContents(), choices);
+  assert.equal(await list.locator('.topic-num, .topic-badge, .topic-card-source').count(), 0);
+  assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
+  const firstTitle = list.locator('.topic-card-title').first();
+  const firstDetail = list.locator('.topic-card-detail').first();
+  assert.ok((await firstTitle.boundingBox()).x < (await firstDetail.boundingBox()).x);
+  await page.setViewportSize({width:420,height:850});
+  assert.equal((await list.locator('.topic-card').first().boundingBox()).y, (await workspace.boundingBox()).y);
+  assert.equal((await firstTitle.boundingBox()).x, (await firstDetail.boundingBox()).x);
+  assert.ok((await firstTitle.boundingBox()).y < (await firstDetail.boundingBox()).y);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const expand = list.getByRole('button', {name:'查看说明全文：选题 2'});
+  const secondDetail = list.locator('.topic-card-detail').nth(1);
+  await expand.press('Enter');
+  assert.equal(await secondDetail.textContent(), longDetail);
+  assert.equal(await list.getByRole('radio', {name:'选题 1', exact:true}).isChecked(), true);
+  await list.getByRole('button', {name:'收起说明：选题 2'}).click();
+  assert.equal(await secondDetail.textContent(), preview);
+  await page.setViewportSize({width:1280,height:720});
+  await list.locator('.topic-card-title').last().click();
+  assert.equal(await list.getByRole('radio', { name: '选题 20', exact: true }).isChecked(), true);
+  assert.equal(await page.getByRole('textbox', {name:'确认备注'}).count(), 0);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
-    page.getByRole('button', { name: '确认并继续' }).click(),
+    next.click(),
   ]);
-  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 10');
+  assert.equal(requests.find(request => request.path.endsWith('/approve')).body.choice, '选题 20');
+
 
   const at = new Date().toISOString();
   const event = (event_id, type, message, run_id = 'live-run') => ({event_id,type,message,run_id,at});
@@ -324,23 +431,22 @@ test('previous stages can be browsed without approving or losing the current sta
     event(3,'progress','正在请求模型，等待响应'),
   ];
   Object.assign(task,{stage:3,run_id:'live-run',status:'running',candidate:null});
-  task.decisions.push({stage:2,candidate_id:topics.candidate_id,choice:'选题 10'});
+  task.decisions.push({stage:2,candidate_id:topics.candidate_id,choice:'选题 20'});
   await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events')),
     page.reload(),
   ]);
-  await page.locator('#run-stage').getByText('正在执行 · 研究与计划').waitFor();
-  assert.equal(await page.locator('#run-topic').textContent(),'选题 · 选题 10');
-  await page.locator('#run-operation').getByText('正在请求模型，等待响应').waitFor();
-  await page.waitForFunction(() => document.querySelector('#run-timing').textContent.includes('最近活动'));
+  await page.locator('#run-operation').getByText('正在整理研究计划').waitFor();
+  assert.equal(await courseSource.isVisible(), false);
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
-  assert.equal(await page.locator('#run-stage').textContent(),'正在执行 · 研究与计划');
+  assert.equal(await courseSource.isVisible(), true);
+  assert.equal((await courseSource.innerText()).trim(), '缓存入门');
+  assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
+  assert.equal(await page.locator('#run-operation').textContent(), '正在整理研究计划');
   const nextEvent = event(4,'progress','正在读取资料 · 课程逐字稿');
   task.events.push(nextEvent);
   eventStream.write(`data: ${JSON.stringify(nextEvent)}\n\n`);
-  await page.locator('#run-operation').getByText(nextEvent.message).waitFor();
-  assert.match(await page.locator('#run-history').textContent(),/正在请求模型/);
-  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行/);
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行|正在请求模型|正在读取资料/);
   task.status = 'waiting';
   task.candidate = candidate(3,'新的研究计划');
   const completed = event(5,'candidate');
@@ -351,15 +457,22 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#run-progress').isVisible(), true);
   await page.locator('#run-progress').waitFor({state:'hidden'});
   assert.equal(await page.locator('#notice').textContent(), '');
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  await content.getByText('新的研究计划',{exact:true}).waitFor();
 
   // A reconnect must synchronize state even when the stream has no new event to replay.
   Object.assign(task, {status:'running',candidate:null});
   task.events.push(event(6,'started'));
   const reconnected = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events'));
   eventStream.end();
+  await page.locator('#connection[data-state="reconnecting"]').waitFor();
+  const offlineLogo = await logoStyle();
+  assert.notDeepEqual(offlineLogo, readyLogo);
   const response = await reconnected;
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
-  await page.locator('#run-progress').waitFor({state:'visible'});
+  await page.locator('#connection[data-state="ready"]').waitFor();
+  assert.deepEqual(await logoStyle(), readyLogo);
+  await page.getByText('正在整理研究计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
   Object.assign(task, { stage: 9, candidate: materials });
@@ -367,43 +480,153 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
   assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
 
-  materials.artifacts = [publishing.cover, publishing.video, {path:'MXStudio.zip', sha256:'e'.repeat(64)}];
-  Object.assign(task, {platforms:['xhs'], status:'waiting', candidates:[...task.candidates, materials]});
+  Object.assign(task, {stage:8, candidate:candidate(8,'整片已生成'), status:'waiting'});
   await page.reload();
-  await currentStep.filter({hasText:'发布材料'}).waitFor();
-  const publishingPanel = page.getByRole('region', {name:'小红书发布材料'});
-  const title = publishingPanel.getByRole('button', {name:'复制标题'});
-  await title.click();
-  await publishingPanel.getByRole('status').getByText('已复制标题').waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publishing.title);
-  const body = publishingPanel.getByRole('button', {name:'复制正文'});
-  await body.press('Enter');
-  await publishingPanel.getByRole('status').getByText('已复制正文').waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publishing.content);
-  assert.equal(await publishingPanel.locator('.publication-copy').count(), 1);
-  assert.equal(await publishingPanel.getByRole('button').count(), 4);
-  assert.equal(await page.locator('#artifacts button').count(), 0);
-  assert.equal(await content.isVisible(), false);
-
-  const cover = publishingPanel.getByRole('button', {name:'打开封面所在文件夹'});
-  const video = publishingPanel.getByRole('button', {name:'打开视频所在文件夹'});
-  await cover.click();
-  await publishingPanel.getByRole('status').getByText('已打开封面所在文件夹').waitFor();
-  await video.click();
-  await publishingPanel.getByRole('status').getByText('已打开视频所在文件夹').waitFor();
-  assert.deepEqual(requests.filter(item => item.path.endsWith('/reveal-artifact')).map(item => item.body), [
-    {candidate_id:materials.candidate_id, sha256:publishing.cover.sha256},
-    {candidate_id:materials.candidate_id, sha256:publishing.video.sha256},
+  await page.getByRole('button', {name:'确认预览，生成材料包'}).waitFor();
+  assert.equal(await page.locator('#motion-frame').isVisible(), true);
+  assert.equal(await feedback.locator('details, select').count(), 0);
+  await feedbackInput.fill('把 12 秒时的字幕留久一点');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback')),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
   ]);
-  failReveal = true;
-  await video.click();
-  await publishingPanel.getByRole('status').getByText('暂时无法打开视频所在文件夹，请重试。').waitFor();
-  assert.equal(await video.isEnabled(), true);
+  assert.equal(requests.findLast(request => request.path.endsWith('/feedback')).body.target_stage, 7);
 
-  task.decisions.push({stage:9, candidate_id:materials.candidate_id});
-  Object.assign(task, {platforms:['xhs', 'bili'], status:'complete', candidate:null});
+  task.platforms = ['xhs'];
+  const review = task.candidate;
   await page.reload();
-  await title.waitFor();
+  const prepareMaterials = page.getByRole('button', {name:'确认预览，生成发布材料'});
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
+    prepareMaterials.click(),
+  ]);
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/approve')).body, {
+    candidate_id:review.candidate_id, sha256:review.sha256, choice:'',
+  });
+  const publishUpdate = (type, message) => {
+    const next = event(task.events.at(-1).event_id + 1, type, message);
+    task.events.push(next);
+    eventStream.write(`data: ${JSON.stringify(next)}\n\n`);
+  };
+  task.decisions.push({stage:8, candidate_id:review.candidate_id});
+  Object.assign(task, {stage:9,status:'running',candidate:null});
+  publishUpdate('started');
+  await page.locator('#run-operation').getByText('正在准备发布材料').waitFor();
+  assert.match(await currentStep.textContent(), /发布材料$/);
+  materials.artifacts = [
+    ...materials.artifacts.filter(file=>file.path !== publication.video.path),
+    publication.video, publication.cover,
+  ];
+  task.candidates.push(materials);
+  Object.assign(task, {status:'waiting',candidate:materials});
+  publishUpdate('candidate');
+  const publicationPanel = page.getByRole('region', {name:'小红书发布材料'});
+  const publicationStatus = publicationPanel.getByRole('status');
+  const titleRow = publicationPanel.getByRole('button', {name:'复制标题'});
+  await titleRow.getByText(publication.title).click();
+  assert.equal(await titleRow.getAttribute('aria-describedby'), await titleRow.locator('.publication-value').getAttribute('id'));
+  await publicationStatus.getByText('已复制标题').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publication.title);
+  const bodyRow = publicationPanel.getByRole('button', {name:'复制正文'});
+  assert.ok(await bodyRow.locator('.publication-value').evaluate(body => body.scrollHeight > body.clientHeight));
+  assert.equal((await publicationPanel.boundingBox()).width, (await page.locator('#candidate-panel').boundingBox()).width);
+  await bodyRow.press('Enter');
+  await publicationStatus.getByText('已复制正文').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publication.content);
+  assert.equal(await page.locator('#candidate-reading').isVisible(), false);
+  assert.equal(await page.locator('#keyframes img').count(), 0);
+  assert.equal(await page.getByRole('button', {name:'下载完整材料包 ZIP'}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:'确认收件，完成任务'}).isVisible(), true);
+
+  const coverRow = publicationPanel.getByRole('button', {name:'打开封面所在文件夹'});
+  const videoRow = publicationPanel.getByRole('button', {name:'打开视频所在文件夹'});
+  assert.equal(await publicationPanel.getByRole('button').count(), 4);
+  assert.equal(await publicationPanel.getByRole('button', {name:/下载/}).count(), 0);
+  const videoBounds = await videoRow.boundingBox();
+  assert.ok(videoBounds.y + videoBounds.height <= (await feedback.boundingBox()).y);
+  await coverRow.getByText(publication.cover.path).click();
+  await publicationStatus.getByText('已打开封面所在文件夹').waitFor();
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/reveal-artifact')).body, {
+    candidate_id:materials.candidate_id, sha256:publication.cover.sha256,
+  });
+  await videoRow.click();
+  await publicationStatus.getByText('已打开视频所在文件夹').waitFor();
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/reveal-artifact')).body, {
+    candidate_id:materials.candidate_id, sha256:publication.video.sha256,
+  });
+  failReveal = true;
+  await videoRow.click();
+  await publicationStatus.getByText('暂时无法打开视频所在文件夹，请重试。').waitFor();
+  assert.equal(await videoRow.isEnabled(), true);
+  assert.equal(requests.some(request => request.path.endsWith('/xhs-publish')), false);
+
+  Object.assign(task, {status:'complete',candidate:null});
+  task.decisions.push({stage:9, candidate_id:materials.candidate_id});
+  publishUpdate('approved');
+  await approval.waitFor({state:'hidden'});
+  await page.setViewportSize({width:320,height:800});
+  await titleRow.waitFor();
+  assert.ok(await publicationPanel.evaluate(panel => panel.scrollWidth <= panel.clientWidth));
+  await page.setViewportSize({width:1280,height:720});
+  task.platforms = ['xhs', 'bilibili'];
+  materials.artifacts.push({path:'video-landscape.mp4', sha256:'d'.repeat(64)});
+  await page.reload();
+  await titleRow.waitFor();
   assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['下载完整材料包 ZIP']);
-  assert.equal(await page.locator('#approve-form').isVisible(),false);
+
+  Object.assign(task, {stage:1, candidate:null, decisions:[], status:'running'});
+  task.events = [
+    event(12,'started'),
+    event(13,'progress','已取得 B 站 AI 字幕，正在整理逐字稿和大纲'),
+    event(14,'progress','模型正在输出 · 145 个数据块'),
+    event(15,'progress','正在生成工具参数 · 764 字节 · 255 个数据块'),
+  ];
+  await page.reload();
+  await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕，正在整理课程大纲和逐字稿').waitFor();
+  assert.equal(await page.getByText('执行详情', {exact:true}).count(), 0);
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/字节|数据块/);
+
+  Object.assign(task, {stage:2, status:'failed', candidate:null, decisions:[{stage:1,candidate_id:course.candidate_id}],
+    error:'三轮独立盲审后仍有标题未通过，请补充课程资料或重试。'});
+  await page.reload();
+  await page.getByText('选题暂未通过检查。可以在下方补充要求后重新生成。').waitFor();
+  await page.getByRole('button',{name:'✓ 课程输入'}).click();
+  assert.equal(await page.locator('#stage-error').isVisible(), false);
+
+  provider = {id:'acp', name:'Codex', available:false};
+  await page.setViewportSize({width:320,height:800});
+  await page.reload();
+  assert.equal((await issues.innerText()).trim(), 'Issue');
+  await page.locator('#connection[data-agent="codex"][data-state="offline"]').waitFor();
+  assert.equal(await connection.getAttribute('title'), 'Codex · 未连接');
+  assert.equal(await logo.getAttribute('src'), 'third-party/openai-codex/logo.png');
+  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
+  assert.equal(await logo.isVisible(), true);
+  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
+  assert.deepEqual(await logoStyle(), offlineLogo);
+  assert.ok(await page.locator('.live-header').evaluate(header => header.scrollWidth <= innerWidth));
+  provider.available = true;
+  modelSettings = {
+    model:control('gpt-6.2-sol', [['gpt-6.2-sol','6.2 Sol'],['gpt-6.2-astra','6.2 Astra']]),
+    effort:control('high', [['medium','Medium'],['high','High']]),
+    fast:control('off', [['off','Off'],['on','On']]),
+  };
+  await page.reload();
+  await page.locator('#connection[data-agent="codex"][data-state="ready"]').waitFor();
+  assert.equal((await logoStyle()).filter, 'none');
+  await connection.locator('#agent-model-name').filter({hasText:'6.2 Sol'}).waitFor();
+  await connection.getByRole('button', {name:'Codex 模型设置'}).click();
+  const menu = page.locator('#agent-settings');
+  assert.ok(await menu.evaluate(element => element.getBoundingClientRect().right <= innerWidth));
+  await menu.getByLabel('模型', {exact:true}).selectOption('gpt-6.2-astra');
+  await connection.locator('#agent-model-name').filter({hasText:'6.2 Astra'}).waitFor();
+  await menu.getByLabel('Effort').selectOption('medium');
+  await connection.locator('#agent-effort-label').filter({hasText:'MED'}).waitFor();
+  await menu.getByRole('button', {name:/Fast/}).click();
+  await connection.locator('#agent-fast-indicator').waitFor();
+  assert.equal(await menu.getByRole('button', {name:/Fast/}).getAttribute('aria-pressed'), 'true');
+  await menu.getByRole('button', {name:/Fast/}).click();
+  await connection.locator('#agent-fast-indicator').waitFor({state:'hidden'});
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
 });

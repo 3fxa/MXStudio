@@ -37,7 +37,7 @@ test("scene output is independent of call order, and style/topic changes affect 
   assert.equal(draw({ aspect: "invalid" }), draw({ aspect: "portrait" }));
 });
 
-test("local workbench proxies the original editor and keeps export disabled until review", async (t) => {
+test("local workbench proxies the original editor and keeps demo previews read-only", async (t) => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "xixi-motion-test-"));
   const child = spawn(process.execPath, ["scripts/serve-workbench.mjs"], {
     cwd: root,
@@ -110,8 +110,8 @@ test("local workbench proxies the original editor and keeps export disabled unti
     "/__workbench/runtime?topic=0&style=technical&stage=7",
   );
   const final = await load(review.base + "/api/project");
-  assert.equal(final.project.canExport, true);
-  assert.equal(final.project.readOnly, false);
+  assert.equal(final.project.canExport, false);
+  assert.equal(final.project.readOnly, true);
   assert.equal(final.project.size, "1080x1920");
   const saved = await fetch(origin + review.base + "/api/session", {
     method: "POST",
@@ -121,7 +121,7 @@ test("local workbench proxies the original editor and keeps export disabled unti
     },
     body: JSON.stringify(final.session),
   });
-  assert.equal(saved.status, 200);
+  assert.equal(saved.status, 403);
   assert.deepEqual(
     (await load(review.base + "/api/project")).session,
     final.session,

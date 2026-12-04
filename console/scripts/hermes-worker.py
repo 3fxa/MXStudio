@@ -72,6 +72,7 @@ def tool_activity(_call_id, name, arguments):
         "read_file": "正在读取资料", "search_files": "正在查找资料",
         "write_file": "正在写入成果", "patch": "正在修改草稿",
         "save_motion_plan": "正在保存分镜工程", "terminal": "正在运行本机制作工具",
+        "synthesize_narration": "Hermes 正在合成确认稿配音", "bind_narration": "Hermes 正在绑定配音和字幕",
     }
     target = (arguments.get("path") if isinstance(arguments, dict) else "") or ""
     artifact = Path(target).name if isinstance(target, str) else ""
@@ -149,7 +150,7 @@ def observe_model_requests(agent, on_start):
     observer.install_stream_metrics(streamed)
 
 
-def artifact_feedback(text, workspace, untimed_source=False, topic_examples=(), required_artifacts=()):
+def artifact_feedback(text, workspace, topic_examples=(), required_artifacts=()):
     """Give the model one concrete chance to reconcile its manifest with its own files."""
     stripped = re.sub(r"^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$", r"\1", text, flags=re.I)
     try:
@@ -164,10 +165,6 @@ def artifact_feedback(text, workspace, untimed_source=False, topic_examples=(), 
             if isinstance(choice, str) and any(SequenceMatcher(None, choice, example).ratio() > 0.80 for example in topic_examples):
                 return ("候选标题复用了 Skill 的写作示例。请从本课原文重新取材，每个标题都点出实际对象或算例，"
                         "保留已经符合要求的内容。提交完整 JSON。")
-    if untimed_source:
-        sources = manifest.get("choice_sources")
-        if isinstance(sources, list) and any(re.search(r"\d{1,3}[:：]\d{2}", str(item)) for item in sources):
-            return "原文没有时间标记。请核对选题与正文，只以真实节名或原片时间待定位标注来源，并重新提交完整 JSON。"
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list):
         return "请在 artifacts 中列出本轮已写入的相对文件路径。"
@@ -231,6 +228,78 @@ def register_motion_tool(formats, run_id):
     return save
 
 
+def configured_model(config):
+    model = config.get("model", {})
+    return os.environ.get("MXSTUDIO_HERMES_MODEL") or (
+        model.get("default") if isinstance(model, dict) else model
+    )
+
+
+def reasoning_config(config, model, effort=None):
+    from hermes_constants import parse_reasoning_effort
+    if effort is not None:
+        return parse_reasoning_effort(effort)
+    try:
+        from hermes_constants import resolve_reasoning_config
+    except ImportError:
+        return parse_reasoning_effort(config.get("agent", {}).get("reasoning_effort"))
+    return resolve_reasoning_config(config, model)
+
+
+def describe_model_settings(config, requested_model):
+    from hermes_constants import VALID_REASONING_EFFORTS
+    current = configured_model(config)
+    model = requested_model or current
+    if not model:
+        return {}
+    model_config = config.get("model")
+    provider = os.environ.get("MXSTUDIO_HERMES_PROVIDER") or (
+        model_config.get("provider", "") if isinstance(model_config, dict) else ""
+    )
+    models = [current] if current else []
+    labels = {}
+    if not os.environ.get("MXSTUDIO_HERMES_LOCAL_URL"):
+        try:
+            from hermes_cli.inventory import build_models_payload, load_picker_context
+            ctx = load_picker_context().with_overrides(current_provider=provider, current_model=current)
+            catalog = build_models_payload(ctx, probe_custom_providers=False, probe_current_custom_provider=True,
+                                           for_picker=True, non_blocking_catalogs=True)
+            active = next((row for row in catalog["providers"] if row.get("is_current")), {})
+            models.extend(active.get("models", []))
+        except ImportError:
+            pass  # Older Hermes source installs can still show their configured model.
+    models = list(dict.fromkeys(value for value in models if isinstance(value, str) and value))
+    try:
+        from agent.models_dev import get_model_info
+        for value in models:
+            info = get_model_info(provider, value, allow_network=False)
+            if not info and "/" in value:
+                publisher, model_id = value.split("/", 1)
+                info = get_model_info(publisher, model_id, allow_network=False)
+            if info:
+                labels[value] = info.name
+    except ImportError:
+        pass
+    try:
+        from hermes_cli.main_provider_setup import _main_model_reasoning_efforts
+        efforts = _main_model_reasoning_efforts(model, provider)
+    except ImportError:
+        efforts = VALID_REASONING_EFFORTS
+    result = {"model": {"value": model, "options": [{"value": value, "name": labels.get(value, value)} for value in models]}}
+    if efforts:
+        reason = reasoning_config(config, model)
+        effort = (reason.get("effort", "none") if reason else "default")
+        values = list(dict.fromkeys([effort, *efforts, "none"]))
+        result["effort"] = {"value": effort, "options": [
+            {"value": value, "name": {"default": "默认", "none": "关闭"}.get(value, value.title())} for value in values
+        ]}
+    return result
+
+
+class IterationLimitReached(RuntimeError):
+    pass
+
+
 def main():
     home = Path(os.environ.get("HERMES_HOME") or (
         Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.name == "nt" else Path.home() / ".hermes"))
@@ -246,6 +315,10 @@ def main():
     import hermes_bootstrap  # activates the SDK dependency generation on source installs
     from hermes_cli.config import load_config
     from hermes_cli.env_loader import load_hermes_dotenv
+    if sys.argv[1:2] == ["--model-settings"]:
+        load_hermes_dotenv(hermes_home=home, project_env=repository / ".env")
+        emit("model_settings", controls=describe_model_settings(load_config(), sys.argv[2] if len(sys.argv) > 2 else ""))
+        return
     from hermes_cli.runtime_provider import resolve_runtime_provider
     from run_agent import AIAgent
 
@@ -257,10 +330,8 @@ def main():
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
-    model_config = config.get("model", {})
-    model = os.environ.get("MXSTUDIO_HERMES_MODEL") or (
-        model_config.get("default") if isinstance(model_config, dict) else model_config
-    )
+    selected = request.get("model_settings") or {}
+    model = selected.get("model") or configured_model(config)
     local_url = os.environ.get("MXSTUDIO_HERMES_LOCAL_URL")
     if local_url and urlparse(local_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("MXSTUDIO_HERMES_LOCAL_URL 必须是本机模型服务地址。")
@@ -286,6 +357,10 @@ def main():
         from uuid import UUID
         run_id = str(UUID(os.environ["XIXI_RUN_ID"]))
         save_motion = register_motion_tool(request["motion_formats"], run_id)
+        if (Path.cwd() / "voice-input" / run_id / "context.json").is_file():
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from hermes_voice import register_voice_tools
+            register_voice_tools(run_id, request["motion_formats"], emit)
         toolsets.append("mxstudio_motion")
     if not chat and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
         toolsets.append("terminal")
@@ -306,6 +381,9 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
+    reason = reasoning_config(config, model, selected.get("effort"))
+    if reason is not None:
+        arguments["reasoning_config"] = reason
     last_heartbeat = time.monotonic()
     receiving = False
 
@@ -369,8 +447,10 @@ def main():
             result = agent.run_conversation(prompt, system_message=None if topic_turn else host_context, conversation_history=history)
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
+                if str(result.get("turn_exit_reason", "")).startswith(("max_iterations_reached", "budget_exhausted")):
+                    raise IterationLimitReached("Hermes 达到本轮迭代上限")
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
-            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("untimed_source", False), request.get("topic_examples", []), request.get("required_artifacts", []))
+            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
             if structured_edit:
                 edit = json.loads(result["final_response"])
                 if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):
@@ -392,7 +472,8 @@ def main():
             prompt = problem
         if chat and request.get("edit_requested"):
             emit("text", text=result["final_response"])
-        emit("result", text=result["final_response"], session_id=agent.session_id, model=model, **updated)
+        effort = reason.get("effort", "none") if reason else None
+        emit("result", text=result["final_response"], session_id=agent.session_id, model=model, effort=effort, **updated)
     finally:
         agent.close()
 
@@ -403,7 +484,9 @@ if __name__ == "__main__":
             main()
         except Exception as error:
             message = str(error).lower()
-            if isinstance(error, ImportError):
+            if isinstance(error, IterationLimitReached):
+                code = "iteration_limit"
+            elif isinstance(error, ImportError):
                 code = "dependencies"
             elif "401" in message or "invalid api key" in message:
                 code = "auth"

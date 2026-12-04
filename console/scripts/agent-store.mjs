@@ -8,8 +8,9 @@ import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
-import { topicCount } from './topic-review.mjs';
+import { requestedTopicCount } from './topic-review.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
+export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);
 export function requireThat(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
 }
@@ -71,7 +72,7 @@ function readReceipt(task, files) {
 }
 
 function taskState(taskId, { request, platforms, formats, provider = 'hermes' }, provenance) {
-  const task = { schema_version:1, workflow, save_xhs_draft:false, task_id:taskId, request,
+  const task = { schema_version:1, workflow, video_flow:'mx-studio-short-preview', save_xhs_draft:false, task_id:taskId, request,
     platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
     run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
   if (provenance) task.provenance = provenance;
@@ -121,9 +122,9 @@ function copyForkInputs(source, destination, task) {
         fs.copyFileSync(safeFile(source, relative), target);
       }
     }
-    if (candidate.stage !== 7 && candidate.stage !== 8) continue;
+    if (candidate.stage !== 7 && candidate.stage !== 8 && !(candidate.stage === 6 && candidate.preview_run)) continue;
     requireThat(/^[a-f0-9-]{36}$/.test(candidate.preview_run || ''), '原任务缺少已确认的预览工程', 409);
-    const stage = candidate.stage === 7 ? 'scenes' : 'review';
+    const stage = candidate.stage === 6 || candidate.stage === 7 ? 'scenes' : 'review';
     for (const format of task.formats) {
       const revision = candidate.motion_revisions?.[format];
       requireThat(/^\d+-[a-f0-9]{8}$/.test(revision || ''), '原任务缺少已确认的预览版本', 409);
@@ -162,6 +163,27 @@ export class TaskStore extends EventEmitter {
         current.status = 'interrupted';
         current.error = '服务已重启。请检查已有文件后重试当前阶段。';
       });
+      if (task.workflow === workflow && task.stage === 5 && task.status !== 'running' &&
+          !task.decisions.some(decision => decision.stage === 5)) {
+        this.change(task.task_id, 'style_stage_removed', current => {
+          current.stage = 6;
+          current.video_flow = 'mx-studio-short-preview';
+          current.status = 'idle';
+          current.candidate = null;
+          current.error = null;
+          delete current.error_code;
+        });
+      }
+      if (task.workflow === workflow && task.stage === 6 && !task.video_flow &&
+          !task.decisions.some(decision => decision.stage === 6)) {
+        this.change(task.task_id, 'short_preview_enabled', current => {
+          current.video_flow = 'mx-studio-short-preview';
+          current.status = 'idle';
+          current.candidate = null;
+          current.error = null;
+          delete current.error_code;
+        });
+      }
     }
   }
   directory(id) {
@@ -169,6 +191,7 @@ export class TaskStore extends EventEmitter {
     return path.join(this.root, id);
   }
   workspace(id) { return path.join(this.directory(id), 'workspace'); }
+  has(id) { return fs.existsSync(path.join(this.directory(id), 'task.json')); }
   get(id) {
     const file = path.join(this.directory(id), 'task.json');
     requireThat(fs.existsSync(file), '任务不存在', 404);
@@ -235,10 +258,14 @@ export class TaskStore extends EventEmitter {
     requireThat(Number.isInteger(target) && target >= 1 && target <= parent.stage, '分叉阶段无效');
     requireThat(!fs.existsSync(targetDirectory), '任务编号已存在', 409);
     const task = taskState(taskId, parent, provenance);
+    task.video_flow = parent.video_flow;
+    task.playback_rate = parent.playback_rate ?? 1;
+    task.topic_count = requestedTopicCount(parent);
     task.stage = target;
     task.revision = parent.revision;
     for (let stage = 1; stage < target; stage++) {
       const decision = parent.decisions.find(item => item.stage === stage);
+      if (stage === 5 && !decision) continue;
       const candidate = parent.candidates.find(item => item.stage === stage &&
         item.candidate_id === decision?.candidate_id && item.sha256 === decision?.sha256);
       requireThat(candidate, '原任务缺少第 ' + stage + ' 步的已确认成果', 409);
@@ -258,6 +285,7 @@ export class TaskStore extends EventEmitter {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
       requireThat(['hermes', 'acp'].includes(provider), 'Agent 执行器无效');
+      if (task.workflow === workflow && task.stage === 2) task.topic_count = requestedTopicCount(task);
       task.provider = provider; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
       delete task.error_code;
     });
@@ -273,7 +301,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media, {artifactRoot, reviewedTopicTitles} = {}) {
+  result(id, runId, input, media, {artifactRoot, finalTopicTitles} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -284,27 +312,20 @@ export class TaskStore extends EventEmitter {
     let content = textField(input.content, 100000);
     if (input.kind === 'blocked') return this.fail(id, runId, summary + '\n' + content);
     const choices = input.choices || [], artifacts = input.artifacts || [];
-    requireThat(Array.isArray(choices) && choices.length <= 12 && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
+    const topics = task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap;
+    requireThat(Array.isArray(choices) && (topics || choices.length <= 12) && choices.every(v => typeof v === 'string' && v.trim() && v.length <= 1000) && new Set(choices).size === choices.length, '候选选项无效');
     let choiceDetails;
-    const topicMetadata = {};
-    if (task.workflow === workflow && task.stage === 2 && !task.provenance?.bootstrap) {
-      requireThat(choices.length === topicCount && new Set(choices.map(choice => choice.trim())).size === topicCount, `请提供 ${topicCount} 个不同的选题标题`);
-      requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一句对应的知识点');
-      for (const field of ['choice_tags', 'choice_sources']) {
-        requireThat(Array.isArray(input[field]) && input[field].length === choices.length, '每个选题需要对应的特点标签与来源时间');
-        topicMetadata[field] = input[field].map(value => {
-          const label = textField(value, 160);
-          requireThat(!/[\r\n]/.test(label), '选题特点与来源时间请写成单行');
-          return label;
-        });
-      }
-      choiceDetails = input.choice_details.map(detail => {
-        const sentence = textField(detail, 240);
-        requireThat(!/[\r\n]/.test(sentence), '每个选题的知识点请写成一句话');
-        return sentence;
+    if (topics) {
+      const count = requestedTopicCount(task);
+      requireThat(choices.length === count && new Set(choices.map(choice => choice.trim())).size === count, `请提供 ${count} 个不同的选题标题`);
+      requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一段对应的知识点');
+      choiceDetails = input.choice_details.map((detail, index) => {
+        const paragraph = typeof detail === 'string' ? detail.trim() : '';
+        requireThat(paragraph, '第 ' + (index + 1) + ' 个选题缺少知识点');
+        return paragraph.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
       });
-      requireThat(Array.isArray(reviewedTopicTitles) && reviewedTopicTitles.length === choices.length
-        && choices.every((choice, index) => choice === reviewedTopicTitles[index]), '选题须全部通过独立标题盲审后才能提交');
+      requireThat(Array.isArray(finalTopicTitles) && finalTopicTitles.length === choices.length
+        && choices.every((choice, index) => choice === finalTopicTitles[index]), '选题须完成独立标题盲审和必要修改后才能提交');
     }
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);
@@ -335,8 +356,8 @@ export class TaskStore extends EventEmitter {
         const hasSubtitles = hasSubtitleCues(task.request) || courseSubtitleFiles(runDirectory).length > 0;
         if (hasSubtitles || transcript) requireThat(transcript?.bytes.toString('utf8').trim(), '课程逐字稿尚未提交或内容为空，请重试课程输入。');
       }
-      if (task.stage >= 7) requireThat(media, '需要本机制作器完成渲染校验');
-      if (task.stage === 7 || task.stage === 8) {
+      if (task.stage >= 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) requireThat(media, '需要本机制作器完成渲染校验');
+      if (task.stage === 7 || task.stage === 8 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) {
         for (const format of task.formats) {
           const root = path.join(this.directory(id),'preview',media.previewRun,format);
           const status = JSON.parse(fs.readFileSync(safeFile(root,'.showreel-progress/status.json'),'utf8'));
@@ -361,7 +382,6 @@ export class TaskStore extends EventEmitter {
     for (const file of files) fs.writeFileSync(path.join(snapshot, file.sha256), file.bytes);
     const candidate = { candidate_id: candidateId, run_id: runId, stage: task.stage, revision: task.revision, summary, content, choices, artifacts: files.map(({ bytes, ...file }) => file), motion_revision: motion?.id || null, submission_hash: submissionHash };
     if (choiceDetails) candidate.choice_details = choiceDetails;
-    Object.assign(candidate, topicMetadata);
     if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
     if (draft) candidate.xhs_draft = draft;
     if (receipt) candidate.draft_receipt = receipt;
@@ -383,11 +403,27 @@ export class TaskStore extends EventEmitter {
     requireThat(typeof (input.note || '') === 'string' && (input.note || '').length <= 10000, '确认备注过长');
     for (const file of c.artifacts) requireThat(digest(fs.readFileSync(path.join(this.directory(id), 'candidates', c.candidate_id, file.sha256))) === file.sha256, '附件已变化，请重新生成', 409);
     return { duplicate: false, task: this.change(id, 'approved', current => {
-      current.decisions.push({ candidate_id: c.candidate_id, sha256: c.sha256, stage: current.stage, revision: c.revision, choice: input.choice || '', note: input.note || '', at: new Date().toISOString(), source: 'workbench' });
+      const decision = { candidate_id: c.candidate_id, sha256: c.sha256, stage: current.stage, revision: c.revision, choice: input.choice || '', note: input.note || '', at: new Date().toISOString(), source: 'workbench' };
+      if (current.workflow === workflow && current.stage === 8) decision.playback_rate = current.playback_rate ?? 1;
+      current.decisions.push(decision);
       current.candidate = null;
       if (current.stage === 9) current.status = 'complete';
-      else { current.stage++; current.status = 'idle'; }
+      else {
+        if (current.workflow === workflow && current.stage === 4) current.video_flow = 'mx-studio-short-preview';
+        current.stage = current.workflow === workflow && current.stage === 4 ? 6 : current.stage + 1;
+        current.status = 'idle';
+      }
     }, { decision: { candidate_id: c.candidate_id, sha256: c.sha256, choice: input.choice || '', note: input.note || '', approved_stage: task.stage } }) };
+  }
+  playbackSettings(id, rate) {
+    const task = this.get(id);
+    const editable = task.workflow === workflow && task.stage >= 6 && task.stage <= 8;
+    if (rate === undefined) return { rate: task.playback_rate ?? 1, editable };
+    requireThat(editable, '整片确认后，导出倍速已锁定', 409);
+    requireThat(playbackRates.includes(rate), '请选择 1、1.2、1.5 或 2 倍速');
+    if (rate !== (task.playback_rate ?? 1))
+      this.change(id, 'playback_rate_changed', current => { current.playback_rate = rate; }, { playback_rate: rate });
+    return { rate, editable };
   }
   feedback(id, input) { return this.rewind(id, input, { withFeedback: true }); }
   rewind(id, input, { withFeedback = false } = {}) {

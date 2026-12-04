@@ -22,7 +22,7 @@ flowchart LR
 
 1. 先读仓库 [AGENTS.md](../AGENTS.md)、[制作流程](workflow.md) 和任务对应 Issue；确认用户目标、负责范围及当前分支。
 2. 涉及工作台时读 [Agent 接口与启动](agent-workbench-api.md)，再查看 `console/scripts/agent-api.mjs`、`agent-store.mjs`、`hermes-runner.mjs` 和测试。接口以实际代码为准；文档和实现冲突时指出并修正，不自行假定提案已上线。
-3. 视频阶段按需读 `vendor/skills/motion-showreel/SKILL.md` 及其 `references/progress.md`。保留 vendor 原件。
+3. 视频阶段读 `.agents/skills/mx-studio/SKILL.md` 和 `console/scripts/motion-format.md`，按已确认口播制作场景。控制台负责发布预览与导出。
 4. 开工前在任务 Issue 或 PR 明确负责人、修改范围、输入版本、依赖、验收标准；避免两个 Agent 同时改同一接口或同一个未协调的工程。仓库现有规则要求任务分支和交接记录，见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 5. 交付时使用 [Agent 交接模板](templates/agent-handoff.md)，附可访问的成果和版本、实际验证、未完成项和下一位的具体入口；不要上传密钥、本地令牌或未经允许的用户数据。
 

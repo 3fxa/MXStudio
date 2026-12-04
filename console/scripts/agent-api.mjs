@@ -1,4 +1,5 @@
-import { createSceneEditor } from './motion-project.mjs';
+import { attachVideoProgress, videoPreviewProgress } from './video-preview-progress.mjs';
+import { adaptWorkbenchEditor, createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -11,6 +12,7 @@ import { HermesRunner } from './hermes-runner.mjs';
 import { AcpRunner } from './acp-runner.mjs';
 import { ChatService } from './hermes-chat.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
+import { agentModelSettings } from './agent-model-settings.mjs';
 
 function matches(value, expected) {
   return typeof value === 'string' && typeof expected === 'string' && value.length === expected.length && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
@@ -30,35 +32,40 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile,
+  uiToken = randomBytes(32).toString('hex'), provider = process.env.MXSTUDIO_RUNNER || 'hermes',
+  acpConfig, executor, executors, revealFile = revealPublishingFile,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
+  const inUse = () => Object.assign(Error('此数据目录已有工作台服务运行。'), { code:'WORKBENCH_IN_USE', status:409 });
   if (fs.existsSync(lockFile)) {
     const pid = Number(fs.readFileSync(lockFile, 'utf8'));
     let alive = false;
     try { process.kill(pid, 0); alive = true; } catch (error) { if (error.code !== 'ESRCH') alive = true; }
-    requireThat(!alive, '此数据目录已有工作台服务运行。请使用原链接或设置独立 XIXI_DATA_DIR。', 409);
+    if (alive) throw inUse();
     fs.unlinkSync(lockFile);
   }
-  fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try { fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code === 'EEXIST') throw inUse(); throw error; }
   // Migrate a legacy plaintext session only after this server owns the data directory.
   try { bilibiliSession.credential(); }
   catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
   const store = new TaskStore(path.join(root, 'tasks'));
   const chat = new ChatService(store);
-  let runner;
+  let runner, modelSettings;
   try {
-    const provider = process.env.MXSTUDIO_RUNNER || 'hermes';
     requireThat(runnerFactory || ['hermes', 'acp'].includes(provider), 'MXSTUDIO_RUNNER 应为 hermes 或 acp');
-    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({store, repositoryRoot, bilibiliSession});
+    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({
+      store, repositoryRoot, bilibiliSession, config:acpConfig,
+    });
+    modelSettings = agentModelSettings(root, runner);
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
   const providerId = runner.id || 'hermes';
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id, {provider:providerId});
-    try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
+    try { runner.launch(task, {...options, modelSettings:modelSettings.selection()}); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
   async function stopRun(id, runId) {
@@ -124,9 +131,15 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   function motionSource(task, format = task.formats[0], viewStage) {
     if (task.workflow !== workflow) return path.join(store.workspace(task.task_id),'motion');
     requireThat(task.formats.includes(format),'未选择此画幅');
-    requireThat(task.stage >= 5, '选择风格后可打开视频制作工作区');
+    requireThat(task.stage >= 5, '进入视频制作后可打开工作区');
     requireThat(viewStage === undefined || [5,6].includes(viewStage), '视频制作查看阶段无效');
     if (viewStage !== undefined) requireThat(viewStage <= task.stage, '该制作阶段尚未开始');
+    if ((viewStage === 6 || (viewStage === undefined && task.stage === 6)) && task.video_flow === 'mx-studio-short-preview') {
+      const candidate = task.candidates.find(c => c.candidate_id === task.decisions.find(d => d.stage === 6)?.candidate_id);
+      const run = task.stage === 6 ? task.run_id : candidate?.preview_run;
+      requireThat(run, '短段制作开始后可打开预览');
+      return path.join(store.directory(task.task_id), 'preview', run, format);
+    }
     const earlyStage = viewStage ?? (task.stage < 7 ? task.stage : null);
     if (earlyStage) return path.join(store.directory(task.task_id),'preview','preproduction',format,String(earlyStage));
     const run = task.stage === 7 ? task.run_id : task.candidates.find(c => c.candidate_id === task.decisions.find(d=>d.stage===7)?.candidate_id)?.preview_run;
@@ -194,8 +207,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     if (!motion.has(source)) motion.set(source, (async () => {
       const progress = await import(pathToFileURL(path.join(skill, 'scripts/lib/editor-progress.mjs')));
       const { createEditorServer } = await import(pathToFileURL(path.join(skill, 'scripts/editor.mjs')));
-      const server = await progress.createProgressServer(source, {}, (directory, options) => createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true }));
-      const earlyStage = viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
+      const playbackSettings = task.workflow === workflow ? rate => store.playbackSettings(task.task_id, rate) : undefined;
+      const server = await progress.createProgressServer(source, {}, (directory, options) =>
+        createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true, playbackSettings }));
+      adaptWorkbenchEditor(server.server, ['/', '/progress']);
+      if (task.video_flow === 'mx-studio-short-preview') {
+        attachVideoProgress(server.server, () => store.get(task.task_id), (viewStage ?? task.stage) === 6);
+      }
+      const earlyStage = task.video_flow === 'mx-studio-short-preview' && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {
           const original = server.server.listeners('request')[0];
@@ -221,7 +240,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     return motion.get(source);
   };
   async function handle(req, res, url) {
-    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/bilibili/logout'].includes(url.pathname)) return false;
+    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/agent/connection', '/api/agent/model-settings', '/api/bilibili/logout'].includes(url.pathname)) return false;
     try {
       const agentMatch = /^\/api\/tasks\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/(events|result)$/.exec(url.pathname);
       if (agentMatch) {
@@ -233,8 +252,18 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         json(res, 200, { task }); return true;
       }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
+      if (url.pathname === '/api/agent/connection' && req.method === 'GET') {
+        json(res, 200, { pid:process.pid }); return true;
+      }
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
-        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages, bilibili_connected: !!bilibiliSession.credential() }); return true;
+        json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages,
+          bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root, executor, executors,
+        }); return true;
+      }
+      if (url.pathname === '/api/agent/model-settings') {
+        requireThat(['GET','POST'].includes(req.method), '方法不支持', 405);
+        const change = req.method === 'POST' ? await body(req, 4096) : undefined;
+        json(res, 200, { settings:await modelSettings.get(change) }); return true;
       }
       if (url.pathname === '/api/bilibili/logout') {
         requireThat(req.method === 'POST', '方法不支持', 405);
@@ -307,7 +336,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       }
       if (action === 'motion-state' && req.method === 'GET') {
         const file = path.join(motionSource(task,url.searchParams.get('format') || undefined), '.showreel-progress/status.json');
-        json(res, 200, { progress: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null }); return true;
+        const media = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+        const progress = task.video_flow === 'mx-studio-short-preview'
+          ? videoPreviewProgress(task, media, task.stage === 6) : media;
+        json(res, 200, { progress }); return true;
       }
       const materials = /^publishing-materials\/([a-f0-9-]{36})$/.exec(action);
       if (materials && req.method === 'GET') {

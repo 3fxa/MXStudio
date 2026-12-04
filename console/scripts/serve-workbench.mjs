@@ -1,20 +1,69 @@
 #!/usr/bin/env node
 // Same-origin bridge to the unmodified Motion Showreel Node editor backend.
 import http from "node:http";
+import { createSceneEditor } from "./motion-project.mjs";
+import { randomBytes } from "node:crypto";
 import { useHermesMediaTools } from './hermes-launch.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
 import { createAgentApi } from "./agent-api.mjs";
-import { validPathComponent, workbenchPaths } from "./runtime-paths.mjs";
+import { acpConfig } from "./acp-runner.mjs";
+import { validPathComponent, workbenchProfiles } from "./runtime-paths.mjs";
+import { connectionUrl, publishConnection, runningConnection } from "./workbench-connection.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
-const paths = workbenchPaths(root);
+const { primary, profiles } = workbenchProfiles();
+const primaryPaths = profiles.find(profile => profile.executor === primary);
 useHermesMediaTools();
-const agents = createAgentApi({ root: paths.data, repositoryRoot });
+const uiToken = randomBytes(32).toString('hex');
+const configured = profiles.map(profile => ({
+  ...profile, acpConfig:profile.provider === 'acp' ? acpConfig(profile.config) : undefined,
+}));
+const executors = configured.map(({ executor, provider, acpConfig }) => ({
+  id:executor, name:acpConfig?.name || 'Hermes', provider,
+}));
+const agents = new Map();
+for (const profile of configured) {
+  const { data, executor, provider, acpConfig } = profile;
+  try {
+    agents.set(executor, createAgentApi({
+      root:data, repositoryRoot, uiToken, provider, acpConfig, executor, executors,
+    }));
+  } catch (error) {
+    await Promise.all([...agents.values()].map(agent => agent.close()));
+    if (error.code !== 'WORKBENCH_IN_USE') throw error;
+    if (agents.size) throw Error('另一个执行器仍在独立运行。请关闭旧工作台后再启动合并工作台。');
+    const connection = await runningConnection(profile);
+    await new Promise(resolve => process.stdout.write(
+      `复用正在运行的工作台和任务目录。\nMXStudio 工作台：${connectionUrl(connection)}\n`,
+      resolve,
+    ));
+    process.exit(0);
+  }
+}
+const primaryAgent = agents.get(primary);
+
+function requestAgent(req, url) {
+  const requested = req.headers['x-workbench-executor'];
+  let selected = requested ? agents.get(requested) : primaryAgent;
+  if (!selected && url.pathname !== '/api/agent/session') return;
+  selected ||= primaryAgent;
+  const match = /^\/api\/tasks\/([a-f0-9-]{36})(?:\/runs\/([a-f0-9-]{36}))?(?:\/|$)/.exec(url.pathname);
+  const taskId = match?.[1] || (url.pathname === '/api/agent/session' && url.searchParams.get('task'));
+  if (match?.[2] && !requested) {
+    const owner = [...agents.values()].find(agent => agent.runner.jobs?.get(taskId)?.runId === match[2]);
+    if (owner) return owner;
+  }
+  if ((!requested || url.pathname === '/api/agent/session') &&
+      taskId && /^[a-f0-9-]{36}$/.test(taskId) && !selected.store.has(taskId)) {
+    return [...agents.values()].find(agent => agent.store.has(taskId)) || selected;
+  }
+  return selected;
+}
 await import(pathToFileURL(path.join(dist, "motion/scene/core.js")).href);
 const { formats } = globalThis.XixiMotion;
 const runtimes = new Map(),
@@ -68,7 +117,7 @@ async function runtime(
           pathToFileURL(path.join(skill, "scripts/editor.mjs")).href
         );
         const dir = path.join(
-          paths.previews,
+          primaryPaths.previews,
           `${task}-${revision}-${topic}-${style}-${aspect}`,
         );
         fs.mkdirSync(dir, { recursive: true });
@@ -97,11 +146,11 @@ async function runtime(
             ),
         );
         fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
-        const result = await createEditorServer(dir, {
+        const result = await createSceneEditor(createEditorServer, dir, {
           size: `${formats[aspect].width}x${formats[aspect].height}`,
           fps: 30,
-          allowExport: stage === 7,
-          readOnly: stage !== 7,
+          allowExport: false,
+          readOnly: true,
         });
         runtimes.set(id, result);
         return result;
@@ -126,7 +175,11 @@ const server = http.createServer(async (req, res) => {
     )
       return json(res, 403, { error: "Invalid origin" });
     const url = new URL(req.url, "http://localhost");
-    if (await agents.handle(req, res, url)) return;
+    if (url.pathname.startsWith('/api/agent/') || url.pathname.startsWith('/api/tasks') || url.pathname === '/api/bilibili/logout') {
+      const agent = requestAgent(req, url);
+      if (!agent) return json(res, 400, { error:"执行器不在当前工作台中" });
+      if (await agent.handle(req, res, url)) return;
+    }
     if (req.method === "GET" && url.pathname === "/api/repository")
       return json(res, 200, repositoryIndex(repositoryRoot));
     if (
@@ -234,24 +287,50 @@ const server = http.createServer(async (req, res) => {
   }
 });
 const port = Number(process.env.XIXI_PORT || 4173);
+const removeConnections = [];
+let oldEntry;
+function redirectOldEntry(port, destination) {
+  const server = http.createServer((req,res) => {
+    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host) || !['GET','HEAD'].includes(req.method)) {
+      return json(res, 403, { error:"Invalid request" });
+    }
+    const url = new URL('/' + req.url.replace(/^\/+/, ''), 'http://127.0.0.1');
+    if (!['/', '/index.html', '/demo.html'].includes(url.pathname)) return json(res, 404, { error:"Not found" });
+    res.writeHead(302, { Location:`http://127.0.0.1:${destination}${url.pathname}${url.search}#`, 'Cache-Control':'no-store' });
+    res.end();
+  });
+  server.on('error', error => console.error(`旧入口 ${port} 未能转发：${error.message}`));
+  server.listen(port,'127.0.0.1');
+  return server;
+}
 server.once('error', async error => {
   console.error(`工作台启动失败：${error.message}`);
-  await agents.close();
+  removeConnections.forEach(remove => remove());
+  await Promise.all([...agents.values()].map(agent => agent.close()));
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  agents.runner.baseUrl = `http://127.0.0.1:${server.address().port}`;
-  console.log(`执行环境：${agents.runner.settings.system} · ${agents.runner.settings.label}\n${agents.runner.settings.hint}`);
+  const port = server.address().port;
+  try { for (const profile of profiles) removeConnections.push(publishConnection(profile, port, uiToken)); }
+  catch (error) { server.emit('error', error); server.close(); return; }
+  for (const agent of agents.values()) agent.runner.baseUrl = `http://127.0.0.1:${port}`;
+  const legacyPort = Number(process.env.XIXI_LEGACY_PORT || 0);
+  if (Number.isInteger(legacyPort) && legacyPort > 0 && legacyPort <= 65535 && legacyPort !== port)
+    oldEntry = redirectOldEntry(legacyPort, port);
+  console.log(`执行环境：${primaryAgent.runner.settings.system} · ${primaryAgent.runner.settings.label}\n${primaryAgent.runner.settings.hint}`);
   console.log(
-    `MXStudio 工作台：http://127.0.0.1:${server.address().port}/#token=${agents.uiToken}\nMotion Showreel：${skill}\n本机任务由 ${agents.runner.id === 'acp' ? agents.runner.config.name+'（ACP）' : 'Hermes'} 执行；每步等待工作台确认。`,
+    `MXStudio 工作台：${connectionUrl({ port, token:uiToken })}\n任务目录：${primaryAgent.store.root}\nMotion Showreel：${skill}\n可用执行器：${executors.map(item => item.name).join('、')}`,
   );
 });
 let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
-  await agents.close();
+  removeConnections.forEach(remove => remove());
+  await Promise.all([...agents.values()].map(agent => agent.close()));
   await Promise.all([...runtimes.values()].map((e) => e.close()));
+  oldEntry?.closeAllConnections();
+  oldEntry?.close();
   server.closeAllConnections();
   server.close(() => process.exit(0));
 }

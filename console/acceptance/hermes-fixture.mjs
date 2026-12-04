@@ -17,87 +17,79 @@ if (topicTurn) {
   process.exit(0);
 }
 const task = JSON.parse(prompt.split('\n').findLast((line) => line.startsWith('{"task_id":')));
-assert.equal(task.confirmed.length, task.stage === 7 ? 5 : task.stage === 8 ? 2 : task.stage === 9 ? 3 : task.stage - 1);
-if (task.stage >= 5 && task.stage <= 7) {
-  const skills = path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime', '.agents', 'skills');
-  for (const name of task.stage === 7 ? ['mx-studio', 'voice-sync'] : ['script-to-video', 'mx-studio', 'xixi-motion', 'voice-sync']) {
-    const file = path.join(skills, name, 'SKILL.md');
-    assert.ok(prompt.includes(file), file);
-    assert.match(fs.readFileSync(file, 'utf8'), new RegExp('name: ' + name + '\\b'));
-  }
+const caption = '缓存命中时可读取已经保留的数据。\n';
+if ([6, 7].includes(task.stage)) {
+  const skill = path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime/.agents/skills/mx-studio/SKILL.md');
+  assert.ok(prompt.includes(fs.readFileSync(skill, 'utf8')));
+  const accepted = task.confirmed.find(item => item.stage === 4);
+  const input = path.join('voice-input', task.run_id);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(input, 'context.json'))).candidate_id, accepted.candidate_id);
+  assert.equal(fs.readFileSync(path.join(input, 'narration.md'), 'utf8'), caption);
 }
 
 const result = {
   kind: 'candidate',
   summary: '发行包验收：阶段 ' + task.stage,
-  content: '固定示例内容，用于验证安装后的九步流程。',
+  content: '固定示例内容，用于验证安装后的制作流程。',
   choices: [],
   artifacts: [],
 };
 function write(name, content) {
+  fs.mkdirSync(path.dirname(name), {recursive:true});
   fs.writeFileSync(name, content);
   result.artifacts.push(name);
 }
-function still(cx) {
-  return (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160" viewBox="0 0 90 160"><circle cx="' +
-    cx +
-    '" cy="60" r="13" fill="#654eee"/></svg>'
-  );
-}
-const caption = '缓存命中时可读取已经保留的数据。\n';
 switch (task.stage) {
+  case 1:
+    write(`course/${task.run_id}/course-transcript.md`, '缓存命中时可以直接读取副本。');
+    break;
   case 2:
     result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '访问次数', '重复读取', '预取数据', '网页响应', '冷启动'];
     result.choice_details = result.choices.map(topic => '讲清'+topic+'的工作方式。');
-    result.choice_tags = [...result.choices];
-    result.choice_sources = result.choices.map(() => '课程原文');
     break;
   case 4:
     write('narration.md', caption);
     break;
-  case 5:
-    result.choices = ['蓝图', '扁平', '拼贴'];
-    for (const letter of ['a', 'b', 'c']) {
-      const name = letter + '_t4.00.png';
-      fs.copyFileSync(
-        path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime/console/public/motion/style-examples', name),
-        name,
-      );
-      result.artifacts.push(name);
-    }
-    break;
   case 6:
-    write('storyboard.md', '缓存位置与命中动画');
-    write('first.svg', still(22));
-    write('second.svg', still(45));
-    break;
-  case 7:
+  case 7: {
+    const motion = 'motion/' + task.run_id;
+    fs.mkdirSync(motion, {recursive:true});
+    const scenePath = motion + '/scene.js';
+    const audioPath = motion + '/fixture.wav';
+    const duration = task.stage === 6 ? 1 : 2;
+    const source = `export function createScene({ctx,width,height,headLibrary}) {return {render(t) {ctx.fillStyle='white';ctx.fillRect(0,0,width,height);ctx.fillStyle='#654eee';ctx.beginPath();ctx.arc(44+t*23,120,26,0,Math.PI*2);ctx.fill();headLibrary.draw(ctx,'explaining',{x:130,y:235,size:54,angle:Math.sin(t*2)*.08});}};}`;
+    if (task.stage === 7) {
+      const sample = task.confirmed.find(item => item.stage === 6);
+      const scene = sample.candidate.artifacts.find(item => item.path.endsWith('/scene.js'));
+      const approved = path.join('approved-sample', sample.candidate_id, scene.path);
+      assert.equal(fs.readFileSync(approved, 'utf8'), source);
+    }
+    write(scenePath, source);
     execFileSync('ffmpeg', [
       '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
-      '-t', '2', 'motion/fixture.wav',
+      '-t', String(duration), audioPath,
     ]);
-    result.artifacts.push('motion/fixture.wav');
-    write('motion/scene.js', `export function createScene({ctx,width,height,headLibrary}) {return {render(t) {ctx.fillStyle='white';ctx.fillRect(0,0,width,height);ctx.fillStyle='#654eee';ctx.beginPath();ctx.arc(44+t*23,120,26,0,Math.PI*2);ctx.fill();headLibrary.draw(ctx,'explaining',{x:130,y:235,size:54,angle:Math.sin(t*2)*.08});}};}`);
+    result.artifacts.push(audioPath);
     // Windows PowerShell 5 can write UTF-8 text with this byte-order mark.
     write(
-      path.join('motion', 'portrait.json'),
+      motion + '/portrait.json',
       '\uFEFF' + JSON.stringify({
-        schema_version: 2, engine: 'mx-studio', scene: 'motion/scene.js', assets: [],
+        schema_version: 2, engine: 'mx-studio', scene: scenePath, assets: [],
         width: 180,
         height: 320,
         fps: 8,
-        audio: 'motion/fixture.wav',
+        audio: audioPath,
         shots: [
           {
             name: '缓存',
-            seconds: 2,
-            captions: [[0.25, 1.25, '缓存命中']],
+            seconds: duration,
+            captions: [[0.25, Math.min(1.25, duration), '缓存命中']],
           },
         ],
       }),
     );
     break;
+  }
   case 9:
     write('copy-xhs.md', '# 缓存命中\n' + caption);
     break;
