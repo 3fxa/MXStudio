@@ -11,7 +11,7 @@
 
 ## 动画代码有工具契约
 
-Motion Showreel 的页面需要提供：
+`mx-studio` 场景导出 `createScene`，工作台播放器将其连接到预览和渲染使用的页面接口。
 
 ```js
 window.DUR = 12;           // 总秒数，也可由渲染命令明确指定
@@ -21,7 +21,7 @@ window.render = (t) => {   // 根据绝对秒数绘制；相同t应得到相同�
 window.READY = true;       // 字体、图片等资源真实就绪后才设置
 ```
 
-`render` 可以返回 Promise。画面和声音共用实际时间轴；不要靠不断累加播放时间来决定状态。可使用上游 `assets/starter/` 作为起点，随后按项目要求修改。该契约来自已下载的 `scripts/render.mjs`。
+`render` 可以返回 Promise。画面与声音共用一条时间轴。根据传入的绝对秒数绘制，每次跳转都应得到对应的同一帧。清单、场景模块和素材的交付方式见[场景接口](../console/scripts/motion-format.md)。
 
 SGLang Explainer 的画面遵循 HyperFrames 的帧契约及其 pr-to-video 工作流。统一的是本项目输入/输出清单，内部工程保留工具原生结构。真实配音时间信息与制作时版本应一起保留。
 

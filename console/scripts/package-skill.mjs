@@ -20,14 +20,9 @@ const videoSkillEntries = [
   ...['SKILL.md', 'references/timeline-and-reuse.md'].map(name => 'script-to-video/' + name),
   ...[
     'SKILL.md', 'references/integration.md', 'references/production.md', 'references/shots.md',
-    ...['README.md', 'config.json', 'index.html', 'scene.js', 'storyboard.md', 'timeline.js', 'watch.html']
-      .map(name => 'examples/transformer-v3/' + name),
+    'examples/transformer-v3/README.md', 'examples/transformer-v3/storyboard.md',
   ].map(name => 'mx-studio/' + name),
-  ...[
-    'SKILL.md', 'actions.js', 'actor.js', 'atlas.json', 'index.html',
-    ...['classroom', 'expression', 'teacher'].map(name => 'assets/xixi-' + name + '.png'),
-  ].map(name => 'xixi-motion/' + name),
-  ...['SKILL.md', 'sample-script.json', 'timing.js', 'voices.json'].map(name => 'voice-sync/' + name),
+  'xixi-motion/SKILL.md', 'voice-sync/SKILL.md',
 ].map(name => '.agents/skills/' + name);
 const headMotionEntries = [
   'README.md', 'package.json', 'index.html', 'gallery.css', 'gallery.js',
@@ -55,19 +50,20 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','course-input.mjs','materials.mjs',
-    'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-render.mjs','repository-files.mjs',
-    'runtime-paths.mjs','serve-workbench.mjs','publishing-materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
+    'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/mxstudio-captions.woff2','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
+    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs',
   ].map(name=>'console/scripts/'+name),
   ...[
     'acp-runner.test.mjs','fixtures/acp-agent.mjs','agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
+    'agent-model-settings.mjs','app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
-    ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js'].map(name=>'motion/editor/'+name),
+    'third-party/hermes-agent/logo.png','third-party/hermes-agent/LICENSE','third-party/openai-codex/logo.png',
+    ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js','workbench-preview.css'].map(name=>'motion/editor/'+name),
     ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
     ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),
   ].map(name=>'console/public/'+name),
@@ -90,21 +86,12 @@ try {
   }
   const runtime = path.join(staging,'runtime');
   for (const name of runtimeEntries) copy(root,name,runtime);
-  // Copy the fixed upstream snapshot, including its intentional dotfiles, not local render caches.
-  const lock = JSON.parse(fs.readFileSync(path.join(root,'vendor/sources.lock.json'),'utf8'));
-  lock.sources = lock.sources.filter(component=>component.id==='motion-showreel');
-  if (lock.sources.length !== 1) throw Error('缺少固定版本的 Motion Showreel');
-  fs.writeFileSync(path.join(runtime,'vendor/sources.lock.json'),JSON.stringify(lock,null,2)+'\n');
-  for (const component of lock.sources) {
-    for (const file of component.files) {
-      const name = path.join(component.local_directory,file.path);
-      const to = path.join(runtime,name);
-      const from = path.join(root,name);
-      if (!fs.realpathSync(from).startsWith(path.join(root,'vendor/skills')+path.sep)) throw Error('上游资源路径无效：'+name);
-      fs.mkdirSync(path.dirname(to),{recursive:true});
-      fs.copyFileSync(from,to);
-    }
-  }
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'vendor/sources.lock.json'), 'utf8'));
+  const preview = lock.sources.find(component => component.id === 'motion-showreel');
+  if (!preview) throw Error('缺少固定版本的 Motion Showreel 预览组件');
+  for (const file of preview.files) copy(root, path.join(preview.local_directory, file.path), runtime);
+  lock.sources = [preview];
+  fs.writeFileSync(path.join(runtime, 'vendor/sources.lock.json'), JSON.stringify(lock, null, 2) + '\n');
   fs.renameSync(staging,output);
 } finally {
   fs.rmSync(staging,{recursive:true,force:true});

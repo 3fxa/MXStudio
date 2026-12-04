@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from voice_sync import prepare, read, dump
 from timing import VoiceError, file_hash, audio_info, identifier
 
+DEFAULT_WORKBENCH_VOICE = 'qinghe'
+
 
 def inside(root, relative):
     relative = Path(relative)
@@ -39,9 +41,11 @@ def confirmed_input(context_file):
 def prepare_workbench(args):
     context, source = confirmed_input(args.context)
     identifier(args.narrator)
+    if args.character is not None and args.character != args.narrator:
+        raise VoiceError('工作台配音只使用一个音色，请用 --voice 选择整片音色')
     result = prepare(SimpleNamespace(source=str(source), out=args.out,
         script_id='workbench-' + context['task_id'], revision=str(context['revision']),
-        confirmed=True, narrator=args.narrator, character=args.character))
+        confirmed=True, narrator=args.narrator, character=args.narrator))
     request = read(args.out)
     request['workbench'] = {key: context[key] for key in (
         'task_id', 'run_id', 'revision', 'candidate_id', 'candidate_sha256', 'source_sha256')}
@@ -118,8 +122,9 @@ def main():
     p = sub.add_parser('prepare')
     p.add_argument('--context', required=True)
     p.add_argument('--out', required=True)
-    p.add_argument('--narrator', default='qinghe')
-    p.add_argument('--character', default='vivian')
+    p.add_argument('--voice', '--narrator', dest='narrator', metavar='VOICE',
+                   default=DEFAULT_WORKBENCH_VOICE)
+    p.add_argument('--character', help=argparse.SUPPRESS)
     p = sub.add_parser('bind-motion')
     for name in ('workspace', 'context', 'bundle', 'plan', 'out'):
         p.add_argument('--' + name, required=True)

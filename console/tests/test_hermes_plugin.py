@@ -160,6 +160,17 @@ class FileTransactions(unittest.TestCase):
         (self.workspace/'scene.js').write_text('new draft')
         self.assertEqual((self.run/'submission/files/scene.js').read_text(),'snapshot')
 
+    def test_sample_requires_scene_for_new_video_flow(self):
+        self.state['stage'] = self.task.info['stage'] = 6
+        self.task.info.update(required_artifacts=[], video_flow='mx-studio-short-preview')
+        (self.directory/'task.json').write_text(json.dumps(self.state))
+        result = dict(kind='candidate', summary='画面', content='审阅', choices=[], artifacts=['frame.png'])
+        (self.workspace/'frame.png').write_bytes(b'fixture')
+        with self.assertRaisesRegex(ValueError, 'landscape.json'):
+            self.task.submit(result)
+        del self.task.info['video_flow']
+        self.assertTrue(self.task.submit(result)['submitted'])
+
 class StreamingMetadata(unittest.TestCase):
     def test_real_chunk_counts_do_not_include_content(self):
         class Stream:

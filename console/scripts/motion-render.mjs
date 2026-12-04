@@ -3,43 +3,79 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { SceneRenderer } from "./scene-renderer.mjs";
+import { updateProgress } from "../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs";
 import { digest, readApprovedNarration, safeFile } from "./agent-store.mjs";
 import { normalizeArtifactPath } from "./runtime-paths.mjs";
 import { readMotionPlan, createMotionProject } from "./motion-project.mjs";
 
-const consoleRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
-const scripts = path.resolve(
-  consoleRoot,
-  "../vendor/skills/motion-showreel/scripts",
-);
 function check(ok, message) {
   if (!ok) throw Error(message);
 }
-function native(script, args) {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(
-      process.execPath,
-      [path.join(scripts, script), ...args],
-      { cwd: consoleRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] },
-    );
-    let err = "";
-    proc.stderr.on("data", (b) => {
-      err = (err + b).slice(-1500);
+
+// The viewer consumes an immutable revision after MX Studio has validated it.
+async function publish(renderer, root, source, stage, name, options = {}) {
+  const id = Date.now() + '-' + randomBytes(4).toString('hex');
+  const directory = '.showreel-progress/revisions/' + id + '/project';
+  const snapshot = path.join(root, directory);
+  fs.mkdirSync(path.dirname(snapshot), {recursive:true});
+  try {
+    fs.cpSync(source, snapshot, {
+      recursive:true, mode:fs.constants.COPYFILE_FICLONE,
+      filter(file) {
+        if (path.basename(file) === '.showreel-editor') return false;
+        const stat = fs.lstatSync(file);
+        check(stat.isDirectory() || stat.isFile(), '工程快照包含不支持的文件');
+        return true;
+      },
     });
-    proc.once("error", reject);
-    proc.once("close", (code, signal) =>
-      code === 0 ? resolve() : reject(Error("Motion " + script + " 退出（" + (signal || code) + "）：" + err)),
-    );
-  });
+    const {size, fps, duration} = JSON.parse(fs.readFileSync(safeFile(snapshot, 'editor.json'), 'utf8'));
+    const config = {size, fps, duration};
+    if (fs.existsSync(path.join(snapshot, 'audio/final.wav'))) {
+      const audioFile = safeFile(snapshot, 'audio/final.wav');
+      const probe = spawnSync('ffprobe', ['-v','error','-protocol_whitelist','file,pipe','-f','wav',
+        '-show_entries','format=duration','-of','default=nw=1:nk=1',audioFile],
+        {encoding:'utf8', windowsHide:true, timeout:15000});
+      const seconds = Number(probe.stdout?.trim());
+      check(probe.status === 0 && seconds > 0 && seconds <= duration + 1.5 / fps,
+        '混音不可播放或超出画面时长，请按确认稿对齐音画');
+    }
+    await renderer.validate(snapshot, config);
+    const at = new Date().toISOString();
+    const preview = {id, directory, options:config, stage, name, shot:options.shot || null,
+      final:!!options.final, publishedAt:at};
+    const file = path.join(root, '.showreel-progress/status.json');
+    const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    const shots = (state.shots || []).filter(s => !options.shot || s.id !== options.shot);
+    if (options.shot) shots.push({id:options.shot, name, preview, updatedAt:at});
+    const status = options.shot ? (shots.length === options.total ? 'ready' : 'running') : 'waiting';
+    updateProgress(root, {stage, status, reopen:status === 'waiting',
+      message:options.message || name, ...(options.shot ? {done:shots.length, total:options.total} : {})},
+      {preview, previews:[...(state.previews || []), preview], shots});
+    return id;
+  } catch (error) {
+    fs.rmSync(path.dirname(snapshot), {recursive:true, force:true});
+    updateProgress(root, {stage, status:'failed', message:String(error.message).slice(0,500)});
+    throw error;
+  }
 }
+function writeShotAudio(audio, folder, start, duration) {
+  const destination = path.join(folder, 'audio');
+  fs.mkdirSync(destination, {recursive:true});
+  // The shot player starts at zero, while narration and scene logic share the full-film clock.
+  const result = spawnSync('ffmpeg', ['-v','error','-nostdin','-y','-protocol_whitelist','file,pipe',
+    '-f','wav','-i',audio,'-af', 'apad,atrim=start=' + start + ':duration=' + duration + ',asetpts=PTS-STARTPTS',
+    '-c:a','pcm_s16le',path.join(destination,'final.wav')],
+    {encoding:'utf8', windowsHide:true, timeout:120000});
+  check(result.status === 0, '镜头音轨截取失败：' + (result.error?.message || result.stderr?.slice(-1000)));
+}
+
 function stillProject(folder, width, height, svg) {
   fs.mkdirSync(folder, {recursive: true});
   fs.writeFileSync(path.join(folder, 'still.svg'), svg);
-  fs.writeFileSync(path.join(folder, 'index.html'), `<!doctype html><meta charset="utf-8"><style>html,body,img{margin:0;width:100%;height:100%;display:block;background:white}</style><img src="still.svg"><script>window.DUR=1;window.render=()=>{};document.querySelector('img').decode().then(()=>window.READY=true)</script>`);
+  fs.writeFileSync(path.join(folder, 'index.html'), `<!doctype html><meta charset="utf-8"><style>html,body,img{margin:0;width:100%;height:100%;display:block;background:white}</style><img src="still.svg"><script>window.READY=false;window.DUR=1;window.render=()=>{};document.querySelector('img').decode().then(()=>window.READY=true)</script>`);
 }
 function checkedRevision(root, id) {
   check(/^\d+-[a-f0-9]{8}$/.test(id || ""), "缺少已确认的视频版本");
@@ -50,17 +86,23 @@ function checkedRevision(root, id) {
     ),
   );
 }
-export async function renderMedia({
+export async function renderMedia(input) {
+  const renderer = new SceneRenderer();
+  try { return await renderStages(input, renderer); }
+  finally { await renderer.close(); }
+}
+async function renderStages({
   task,
   workspace,
   directory,
   approved,
   report,
-}) {
+}, renderer) {
   const outputs = [];
   const revisions = {};
   const runDir = path.join(directory, "runs", task.run_id);
-  if (task.stage === 6) {
+  fs.mkdirSync(runDir, { recursive:true });
+  if (task.stage === 6 && task.video_flow !== 'mx-studio-short-preview') {
     const paths = JSON.parse(
       fs.readFileSync(path.join(runDir, "stills.json"), "utf8"),
     );
@@ -84,51 +126,19 @@ export async function renderMedia({
       const name = "keyframe-" + String(index + 1).padStart(2, "0") + ".png";
       const output = path.join(runDir, name);
       report("正在渲染关键帧 " + (index + 1) + "/" + paths.length);
-      await native("render.mjs", [
-        folder,
-        "--size",
-        width + "x" + height,
-        "--poster",
-        "0",
-        "--out",
-        output,
-      ]);
+      await renderer.poster(folder, {size:width + 'x' + height, fps:1, duration:1}, 0, output);
       outputs.push({ path: name, file: output, source: relative });
       report("已生成关键帧 " + (index + 1) + "/" + paths.length);
     }
     return { outputs, revisions };
   }
   for (const format of task.formats) {
-    const previewRun = task.stage === 7 ? task.run_id : approved?.preview_run;
+    const previewRun = task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') ? task.run_id : approved?.preview_run;
     check(/^[a-f0-9-]{36}$/.test(previewRun || ""), "缺少已确认工程");
     const root = path.join(directory, "preview", previewRun, format);
     fs.mkdirSync(root, { recursive: true });
     const source = path.join(runDir, format);
-    const publish = async (folder, options, config) => {
-      // progress.mjs accepts only sources beneath its own project root.
-      const local = "sources/" + task.run_id + "/" + path.basename(folder);
-      const staged = path.join(root, local);
-      fs.mkdirSync(path.dirname(staged), { recursive: true });
-      await fs.promises.cp(folder, staged, { recursive: true });
-      await native("progress.mjs", [
-        root,
-        ...options,
-        "--publish",
-        local,
-        "--size",
-        config.size,
-        "--fps",
-        String(config.fps),
-      ]);
-      const preview = JSON.parse(
-        fs.readFileSync(
-          path.join(root, ".showreel-progress/status.json"),
-          "utf8",
-        ),
-      ).preview;
-      return preview.id;
-    };
-    if (task.stage === 7) {
+    if (task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) {
       const resultFile = path.join(runDir, "result.json");
       const submitted = fs.existsSync(resultFile) ? JSON.parse(fs.readFileSync(resultFile, "utf8")).artifacts : [];
       const plans = [...new Set(submitted?.filter(file =>
@@ -148,43 +158,27 @@ export async function renderMedia({
         check(audio && digest(fs.readFileSync(audio)) === plan.voice_sync.audio_sha256,
           "配音文件与已绑定的音轨版本不符，请重新绑定");
       }
-      const config = { size: plan.width + "x" + plan.height, fps: plan.fps };
       let start = 0;
       for (const [i, shot] of plan.shots.entries()) {
         report(format + " · 正在渲染镜头 " + (i + 1) + "/" + plan.shots.length);
         const folder = path.join(source, "shot-" + (i + 1));
         createMotionProject(folder, workspace, plan, {start, shots:[shot]});
+        if (audio) writeShotAudio(audio, folder, start, shot.seconds);
         start += shot.seconds;
-        await publish(
-          folder,
-          [
-            "--stage",
-            "scenes",
-            "--shot",
-            "s" + (i + 1),
-            "--total",
-            String(plan.shots.length),
-            "--name",
-            shot.name,
-          ],
-          config,
-        );
+        await publish(renderer, root, folder, 'scenes', shot.name, {shot:'s' + (i + 1), total:plan.shots.length});
         report(
           format + " · 镜头 " + (i + 1) + "/" + plan.shots.length + " 可预览",
         );
       }
-      report(format + " · 正在组装整片预览");
+      report(format + (task.stage === 6 ? " · 正在组装短段预览" : " · 正在组装整片预览"));
       const full = path.join(source, "film");
       createMotionProject(full, workspace, plan);
       if (audio) {
-        fs.mkdirSync(path.join(full, "audio"));
+        fs.mkdirSync(path.join(full, "audio"), {recursive:true});
         fs.copyFileSync(audio, path.join(full, "audio/final.wav"));
       }
-      revisions[format] = await publish(
-        full,
-        ["--stage", "scenes", "--name", "整片"],
-        config,
-      );
+      revisions[format] = await publish(renderer, root, full, 'scenes', task.stage === 6 ? '代表短段' : '整片',
+        {message:task.stage === 6 ? '短段已生成，等待确认' : '镜头已完成，等待确认'});
     } else {
       const previous = checkedRevision(
         root,
@@ -195,53 +189,18 @@ export async function renderMedia({
       );
       if (task.stage === 8) {
         report(format + " · 正在生成审片预览");
-        revisions[format] = await publish(
-          previous,
-          [
-            "--stage",
-            "review",
-            "--name",
-            "整片预览",
-            "--final",
-            "--status",
-            "waiting",
-          ],
-          config,
-        );
+        revisions[format] = await publish(renderer, root, previous, 'review', '整片预览', {final:true});
       } else {
         const out = path.join(runDir, "video-" + format + ".mp4");
-        const args = [
-          previous,
-          "--size",
-          config.size,
-          "--fps",
-          String(config.fps),
-          "--duration",
-          String(config.duration),
-          "--workers",
-          "2",
-          "--out",
-          out,
-        ];
         const audio = path.join(previous, "audio/final.wav");
-        if (fs.existsSync(audio)) args.push("--audio", audio);
-        report("正在导出已确认的 " + format + " 版本");
-        await native("render.mjs", args);
+        const playbackRate = task.decisions.find(decision => decision.stage === 8)?.playback_rate ?? 1;
+        report("正在导出已确认的 " + format + " 版本 · " + playbackRate + "×");
+        await renderer.video(previous, config, out, fs.existsSync(audio) ? safeFile(previous, 'audio/final.wav') : null, playbackRate);
         outputs.push({ path: path.basename(out), file: out });
         if (!outputs.some((f) => f.path === "cover.png")) {
           report("正在生成封面");
           const cover = path.join(runDir, "cover.png");
-          await native("render.mjs", [
-            previous,
-            "--size",
-            config.size,
-            "--fps",
-            String(config.fps),
-            "--poster",
-            String(Math.min(config.duration / 2, 1)),
-            "--out",
-            cover,
-          ]);
+          await renderer.poster(previous, config, Math.min(config.duration / 2, 1), cover);
           outputs.push({ path: "cover.png", file: cover });
         }
       }
@@ -250,7 +209,7 @@ export async function renderMedia({
   return {
     outputs,
     revisions,
-    previewRun: task.stage === 7 ? task.run_id : approved?.preview_run,
+    previewRun: task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') ? task.run_id : approved?.preview_run,
   };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

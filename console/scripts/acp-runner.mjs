@@ -4,8 +4,8 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
-import { StageRunner, prepareStage, freezeFinalSubmission } from './stage-runner.mjs';
-import { safeFile } from './agent-store.mjs';
+import { StageRunner, prepareStage, freezeFinalSubmission, stageReferenceFiles } from './stage-runner.mjs';
+import { requireThat, safeFile } from './agent-store.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { stopProcess, executionSettings } from './hermes-launch.mjs';
 import { readCourse } from './course-input.mjs';
@@ -24,8 +24,10 @@ export function acpConfig(env = process.env) {
   if (!['deny', 'allow-once'].includes(permissions)) throw Error('MXSTUDIO_ACP_PERMISSIONS 应为 deny 或 allow-once。');
   const connectTimeout = Number(env.MXSTUDIO_ACP_CONNECT_TIMEOUT_MS || 60000);
   if (!Number.isSafeInteger(connectTimeout) || connectTimeout < 1000 || connectTimeout > 120000) throw Error('ACP 连接时限应为1000–120000毫秒');
+  const executable = command.split(/[\\/]/).at(-1);
+  const defaultName = /^codex(?:-acp)?(?:\.exe)?$/i.test(executable) ? 'Codex' : 'ACP Agent';
   return {connectTimeout, command: /[\\/]/.test(command) ? path.resolve(command) : command, args,
-    name: (env.MXSTUDIO_ACP_NAME || 'ACP Agent').slice(0, 100), mode: env.MXSTUDIO_ACP_MODE || null, permissions};
+    name: (env.MXSTUDIO_ACP_NAME || defaultName).slice(0, 100), mode: env.MXSTUDIO_ACP_MODE || null, permissions};
 }
 
 // ACP file callbacks are scoped. An agent's own tools still use its native permissions.
@@ -71,7 +73,10 @@ export class AcpRunner extends StageRunner {
       this.probeConnection = connection;
       timer = setTimeout(() => connection.close(Error('ACP 握手超时')), this.config.connectTimeout || 60000);
       const hello = await this.initialize(connection);
-      return {id:'acp', name:this.config.name, available:true, version:hello.agentInfo?.version || null,
+      const discovered = hello.agentInfo?.title || hello.agentInfo?.name;
+      const name = this.config.name === 'ACP Agent' && typeof discovered === 'string' && discovered.trim()
+        ? discovered.trim().slice(0, 100) : this.config.name;
+      return {id:'acp', name, available:true, version:hello.agentInfo?.version || null,
         execution:this.settings};
     } catch {
       return {id:'acp', name:this.config.name, available:false, error:'ACP 连接失败，请检查启动命令、参数和 Agent 安装。'};
@@ -104,6 +109,60 @@ export class AcpRunner extends StageRunner {
     if (hello.protocolVersion !== PROTOCOL_VERSION) throw Error('ACP 协议版本不兼容');
     return hello;
   }
+  async configureModel(connection, session, saved, change) {
+    let options = session.configOptions || [];
+    const selected = {};
+    const categories = {model:'model', effort:'thought_level', fast:'speed'};
+    const optionFor = key => options.find(option => option.type === 'select' && option.category === categories[key]
+      && (key !== 'fast' || option.id === 'fast-mode'));
+    const values = option => (option?.options || []).flatMap(item => item.options || [item]);
+    for (const key of Object.keys(categories)) {
+      const value = change?.[key] ?? saved[key];
+      if (value === undefined) continue;
+      const option = optionFor(key);
+      const allowed = values(option).some(item => item.value === value);
+      requireThat(!Object.hasOwn(change || {}, key) || allowed, '当前模型不支持此选项');
+      if (!allowed) continue;
+      if (value !== option.currentValue) {
+        try {
+          const response = await connection.agent.request('session/set_config_option', {sessionId:session.sessionId, configId:option.id, value});
+          options = response.configOptions;
+        } catch { requireThat(false, 'ACP 未能应用模型设置，请重试', 502); }
+        requireThat(optionFor(key)?.currentValue === value, 'ACP 未确认模型设置，请重试', 502);
+      }
+      selected[key] = value;
+    }
+    const controls = {};
+    for (const key of Object.keys(categories)) {
+      const option = optionFor(key);
+      const items = values(option);
+      if (key === 'fast' && !['off', 'on'].every(value => items.some(item => item.value === value))) continue;
+      if (option && items.length) controls[key] = { value:option.currentValue,
+        options:items.map(({value, name}) => ({value, name})) };
+    }
+    return { controls, selected };
+  }
+  modelSettings(saved, change) {
+    const job = {};
+    const connection = this.connect(job, client(), this.repositoryRoot);
+    this.modelProbe = job;
+    const timer = setTimeout(() => connection.close(Error('ACP 模型设置读取超时')), this.config.connectTimeout || 60000);
+    job.done = (async () => {
+      try {
+        await this.initialize(connection);
+        const session = await connection.agent.request('session/new', {cwd:this.repositoryRoot, mcpServers:[]});
+        return await this.configureModel(connection, session, saved, change);
+      } catch (error) {
+        if (error.status) throw error;
+        requireThat(false, '无法读取 ACP 模型设置，请检查 Agent 连接和登录状态', 502);
+      } finally {
+        clearTimeout(timer);
+        await this.terminate(job);
+        if (this.modelProbe === job) this.modelProbe = null;
+      }
+    })();
+    return job.done;
+  }
   async terminate(job) {
     job.connection?.close();
     stopProcess(job.child);
@@ -111,7 +170,7 @@ export class AcpRunner extends StageRunner {
     await job.childClosed;
     clearTimeout(timer);
   }
-  launch(task, {skipLogin = false} = {}) {
+  launch(task, {skipLogin = false, modelSettings = {}} = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, workspace, runDir, schema, budget} = prepared;
     const job = {runId, stopped:false, courseAbort:new AbortController()};
@@ -143,9 +202,7 @@ export class AcpRunner extends StageRunner {
     const taskDir = this.store.directory(id);
     const allowedFiles = new Map();
     const allow = (root, name) => allowedFiles.set(path.resolve(root,name), () => safeFile(root,name));
-    for (const name of ['docs/workflow.md','console/scripts/motion-format.md','production/voice-sync/references/workbench.md',
-      'production/xixi-motion/head-motion-library/README.md','vendor/skills/motion-showreel/SKILL.md','vendor/skills/motion-showreel/references/progress.md']) allow(this.repositoryRoot,name);
-    const skills = new Set(['course-to-topics','topic-to-script','script-to-video','mx-studio','voice-sync','xixi-motion']);
+    for (const name of stageReferenceFiles(task)) allow(this.repositoryRoot, name);
     const allowSubtitles = run => {
       const directory = 'runs/'+run+'/course';
       const names = fs.readdirSync(path.join(taskDir,directory), {withFileTypes:true});
@@ -159,9 +216,7 @@ export class AcpRunner extends StageRunner {
     }
     app.onRequest('fs/read_text_file', ({params:{sessionId, path:file, line, limit}}) => {
       active(sessionId);
-      const relative = path.relative(this.repositoryRoot, file).split(path.sep).join('/');
-      const [,skill] = /^\.agents\/skills\/([^/]+)\/(?:SKILL\.md|references\/[^/]+\.md)$/.exec(relative) || [];
-      const target = skills.has(skill) ? safeFile(this.repositoryRoot, relative) : allowedFiles.get(path.resolve(file))?.() || scopedPath(workspace, file);
+      const target = allowedFiles.get(path.resolve(file))?.() || scopedPath(workspace, file);
       if (!target || fs.statSync(target).size > 2_000_000) throw Error('ACP 文件不可读或超出文本大小限制');
       const content = fs.readFileSync(target, 'utf8');
       if (content.includes('\0')) throw Error('ACP 文本接口不能读取二进制文件');
@@ -211,7 +266,10 @@ export class AcpRunner extends StageRunner {
         }
         prompt += '\n'+input.context;
         if (fs.existsSync(path.join(runDir,'course'))) allowSubtitles(runId);
-        if (input.hasSubtitles) requiredArtifacts.push(courseTranscriptPath(runId));
+        if (input.hasSubtitles) {
+          requiredArtifacts.push(courseTranscriptPath(runId));
+          progress(`已取得 ${input.subtitleLabel || '课程字幕'}，正在整理逐字稿和大纲`);
+        }
       }
       const outputPath = scopedPath(workspace, path.join(workspace, '.mxstudio-results', runId+'.json'), true);
       prompt += '\n本轮通过标准 ACP 执行。使用当前 Agent 可用的文件工具和项目 Skill；不依赖 Hermes 专用工具。'
@@ -227,9 +285,11 @@ export class AcpRunner extends StageRunner {
         if (!session.modes?.availableModes?.some(mode => mode.id === this.config.mode)) throw Error('ACP Agent 不支持配置的会话模式，请检查 MXSTUDIO_ACP_MODE。');
         await connection.agent.request('session/set_mode', {sessionId:job.sessionId, modeId:this.config.mode});
       }
+      const {controls} = await this.configureModel(connection, session, modelSettings);
       clearTimeout(handshakeTimer);
       fs.writeFileSync(path.join(runDir, 'execution.json'), JSON.stringify({schema_version:1, provider:'acp', transport:'acp',
-        name:this.config.name, agent:hello.agentInfo, session_id:job.sessionId, mode:this.config.mode, permissions:this.config.permissions}));
+        name:this.config.name, agent:hello.agentInfo, session_id:job.sessionId, mode:this.config.mode, permissions:this.config.permissions,
+        ...Object.fromEntries(Object.entries(controls).map(([key, option]) => [key, option.value]))}));
       progress('ACP 已连接，正在执行当前步骤');
       job.promptDone = connection.agent.request('session/prompt', {sessionId:job.sessionId, prompt:[{type:'text', text:prompt}]});
       const response = await job.promptDone;
@@ -256,6 +316,8 @@ export class AcpRunner extends StageRunner {
             throw Error('ACP 未创建独立选题会话，请重试。');
           }
           job.sessionId = isolated.sessionId;
+          await this.configureModel(connection, isolated, modelSettings);
+          if (job.stopped) return;
           text = '';
           topicTurn = accepting = true;
           job.promptDone = connection.agent.request('session/prompt', {
@@ -305,6 +367,7 @@ export class AcpRunner extends StageRunner {
   }
   async close() {
     this.probeConnection?.close();
-    await Promise.all([this.probe, super.close()]);
+    this.modelProbe?.connection.close();
+    await Promise.allSettled([this.probe, this.modelProbe?.done, super.close()]);
   }
 }

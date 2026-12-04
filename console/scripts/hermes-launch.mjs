@@ -74,6 +74,7 @@ export function stopProcess(child, signal = 'SIGTERM') {
 }
 
 export function workerError(code) {
+  if (code === 'iteration_limit') return 'Hermes 已达到本轮迭代上限，阶段结果尚未提交。已保存的工程草稿可供续跑。';
   if (code === 'auth') return '模型服务拒绝了 Hermes 的凭据，请检查所选供应商及 API Key。';
   if (code === 'dependencies') return 'Hermes Python 环境缺少依赖，请检查安装或 MXSTUDIO_HERMES_PYTHON。';
   if (code === 'connection') return 'Hermes 无法连接模型服务，请检查服务地址和网络。';

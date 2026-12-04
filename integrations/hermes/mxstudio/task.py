@@ -192,7 +192,7 @@ class Task:
                 for name in self.info.get("required_artifacts", []):
                     if name not in files:
                         raise ValueError("缺少本阶段附件：" + name)
-                if self.info["stage"] == 7:
+                if self.info["stage"] == 7 or (self.info["stage"] == 6 and self.info.get("video_flow") == "mx-studio-short-preview"):
                     for fmt in self.info["formats"]:
                         # Reused draft paths are valid: run identity is enforced
                         # by the binding and frozen submission, not the filename.

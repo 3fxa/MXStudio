@@ -12,7 +12,7 @@
 node console/scripts/package-skill.mjs dist/mxstudio
 ```
 
-在原生 Windows 的 PowerShell 中可对发行包做九步回归。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
+在原生 Windows 的 PowerShell 中可验证发行包从课程输入到材料包下载的完整流程。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
 
 ```powershell
 npm.cmd --prefix console ci
@@ -27,7 +27,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 | 方法与路径 | 功能 |
 | --- | --- |
-| GET /api/agent/session | 当前执行器 ID、可用性、版本和执行方式；ACP 可用性通过协议握手检查 |
+| GET /api/agent/session | 当前执行器、可选执行器列表、可用性及任务目录。请求头 `X-Workbench-Executor` 选择执行器；旧任务链接可传 `task` 查询参数识别任务归属。 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: hermes` |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
@@ -47,7 +47,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | POST /api/tasks/{task_id}/retry | 传 `run_id`、`revision`、已到达的 `target_stage`，从该阶段重新生成 |
 | POST /api/tasks/{task_id}/fork | 传 `run_id`、`revision`、`target_stage` 和 UUID `client_request_id`。新建分叉任务并启动目标阶段。同编号及同参数返回同一任务 |
 | POST /api/tasks/{task_id}/cancel | 传当前的 `run_id` 和 `revision` 停止任务。版本过期返回 409 |
-| POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看对应的风格或关键帧候选 |
+| POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看历史风格候选或动态短段 |
 | GET /api/tasks/{task_id}/motion-state | 读取原生制作进度、镜头、版本 |
 | GET /api/tasks/{task_id}/artifacts/{candidate_id}/{sha256} | 下载候选附件快照，不能执行HTML/JS |
 | GET /api/tasks/{task_id}/publishing-materials/{candidate_id} | 读取第 9 步小红书候选的 `title`、`content`、`raw_copy` 与附件 `cover`、`video`。附件有 `path` 和 `sha256`，缺失时为 `null` |
@@ -57,7 +57,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将底层第 5–8 步合并为「视频制作」，四个子环节在同一 Motion 工作区中切换。第 5 步至少三个风格选项，图片与选项同序。第 6 步可提交有序的静态 SVG 交给 Motion 渲染，或直接提交 PNG/JPG；审阅时至少要有两张不同的本片关键帧。两次确认分别绑定各自候选。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台使用固定版本 Motion Showreel 逐镜渲染并发布。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
+界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
 
 小红书材料页读取当前或已交付的第 9 步候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希，调用方无需传入文件系统路径。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
 
@@ -89,7 +89,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `hermes-runner.mjs` 以任务目录启动独立的 `hermes-worker.py`。工作进程使用 Hermes 的 AIAgent 调用模型与工具，通过 stdin 接收提示词，stdout 返回进度、结果、模型名和会话号。阶段结果须通过字段与附件校验。
 
-工作台通过任务事件流展示当前阶段、最后一次活动和近期操作。模型请求完成时显示 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具返回只显示类别、耗时及终端退出码；退出码 1 不直接解释为失败。流式数据块每约 2 秒汇总数量和工具参数字节数，不转发参数、命令、工具输出、文件正文或凭据。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
+工作台从任务事件流读取进展，界面显示用户当前需要了解的处理状态。任务事件可包含 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具事件记录类别、耗时及终端退出码；退出码 1 不直接解释为失败。流式数据块每约 2 秒汇总数量和工具参数字节数，不转发参数、命令、工具输出、文件正文或凭据。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
 
 Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台收到后立即停止模型、校验文件并接手渲染。每轮保留 transport、网关 run ID、预算与提交哈希清单。总时限和调用预算不因持续输出而重置；取消、超限和失败保留工作目录及已保存的旧稿。配置及共享盘边界见 [Agent 接入指南](agent-integration.md)。
 
@@ -99,9 +99,9 @@ Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台�
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 简要记录来源与资料范围。界面的课程输入结果只显示该逐字稿附件快照。第 2 步优先使用已确认的逐字稿，候选包含十个不同的 `choices` 标题，及同序的 `choice_details` 单句推荐理由、`choice_tags` 特点标签与 `choice_sources` 来源时间。每轮使用新会话，仅把标题交给审阅者。未通过的题先返修，再盲审整批。工作台只保存通过盲审的完整候选；历史候选仍可查看。资料不足时可以返回 `blocked`。
+正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，课程输入阶段的 Hermes 只使用文件工具整理资料。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，生成、盲审与保存均按此数量校验。每批仅审阅一轮，使用独立会话且只把标题交给审阅者。整批通过时直接保存。有意见时由主 Agent 修改对应题目，再校验题数、标题及知识点后保存。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
-第 4 步用 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。插件执行口播时接收已确认逐字稿的正文。第 6 步支持 SVG 与 PNG/JPG 混合提交，转换后统一校验至少两张不同的本片关键帧，`storyboard.md` 可随候选提交。有分镜时第 7 步使用其确认快照，缺少分镜时根据已确认的口播和关键帧安排镜头。
+第 4 步用 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。插件执行口播时接收已确认逐字稿的正文。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。第 7 步从已确认短段的附件快照接续制作。
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
@@ -111,7 +111,7 @@ Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台�
 
 ## 实时预览与状态
 
-第 6 步展示所选风格的关键帧，第 7 步开始逐镜生成可播放预览。进度窗口使用独立本机源。第 8 步的确认绑定各画幅的最终预览版本，第 9 步由本机制作者从这些版本导出视频和封面。
+第 6 步展示动态短段预览，第 7 步开始逐镜生成完整视频预览。进度窗口使用独立本机源。第 8 步的确认绑定各画幅的最终预览版本，第 9 步由本机制作者从这些版本导出视频和封面。
 
 候选记录生成时最新motion_revision，工作台可传视频版本反馈。当前候选哈希覆盖文本及附件快照，不作为整个Motion工程不可变签名；视频文件正式验收须另外按交付版本核验。
 

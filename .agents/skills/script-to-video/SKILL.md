@@ -13,13 +13,13 @@ description: 根据已确认的中文口播制作本项目的1–3分钟AI Infra
 
 从Issue读取目标、确认记录和已有工程，从 `narration/<视频ID>.md` 读取已确认稿件。制作目标可用 `docs/templates/episode-brief.md` 补充到Issue或工具工作目录。
 
-核对实际工具与依赖，按任务选用 `vendor/skills/motion-showreel/SKILL.md` 或 `vendor/skills/sglang-explainer-video/SKILL.md`。前者适合通用代码动效，后者面向技术文章或PR；品牌、输入要求和时长按本项目适配。
+本机工作台将确认口播和画幅直接交给项目内的 mX Studio 制作动态短段和完整视频，并在控制台预览。单独承接 SGLang 技术文章或 PR 讲解时，可按对应任务使用 `vendor/skills/sglang-explainer-video/SKILL.md`。
 
 画面设计和返修使用 [mX Studio](../mx-studio/SKILL.md)，按本次口播独立设计图解与运动。需要角色时参考 [曦曦动作](../xixi-motion/SKILL.md)，有字幕或录音时参考 [配音匹配](../voice-sync/SKILL.md)。Transformer v3 是画面与节奏参考，实际时序以本片稿件和确认音轨为准。
 
 ## 本机工作台任务
 
-按 [制作流程](../../../docs/workflow.md#mxstudio-本机-skill) 的本机编号执行。第 5 步交付三种风格，第 6 步交付本片关键帧，第 7 步按 [分镜格式](../../../console/scripts/motion-format.md) 为已选画幅提交 `mx-studio` v2 清单、`createScene` 场景模块与依赖；沿连续时间轴绘制对象变化，用注入的新版 `headLibrary` 编排曦曦，字幕用 `captions`，有实际配音时附本任务的 WAV。旧 SVG 分层播放器不再用于新制作。第 8 步检查整片预览，按反馈定位到具体版本和时间。工作台生成预览，在用户确认后由第 9 步导出 MP4 和材料包。按提示写入任务 workspace。
+按 [制作流程](../../../docs/workflow.md#mxstudio-本机-skill) 的本机编号执行。确认口播后第 6 步按 mx-studio Skill 交付可播放的动态短段，确认后第 7 步沿用短段工程扩展完整视频。按照 [分镜格式](../../../console/scripts/motion-format.md) 为已选画幅提交 `mx-studio` v2 清单、`createScene` 场景模块与依赖；沿连续时间轴绘制对象变化，用注入的新版 `headLibrary` 编排曦曦，字幕用 `captions`，有实际配音时附本任务的 WAV。第 8 步检查整片预览，按反馈定位到具体版本和时间。工作台生成预览，在用户确认后由第 9 步导出 MP4 和材料包。按提示写入任务 workspace。
 
 ## 直接制作与团队交付
 

@@ -85,6 +85,7 @@ export async function readBilibiliSubtitles(url, signal, { credential, fetch = g
   const metadata = await read(apiUrl('/x/web-interface/view', id.toLowerCase().startsWith('bv') ? { bvid: id } : { aid: id.slice(2) }), signal, options);
   const page = metadata.data?.pages?.find(item => item.page === Number(pageUrl.searchParams.get('p') || 1));
   if (metadata.code !== 0 || !page?.cid || !page.duration || !metadata.data.aid) return { state: 'unavailable' };
+  const title = typeof metadata.data.title === 'string' ? metadata.data.title.replace(/\s+/g, ' ').trim() : '';
   const authenticated = { ...options, credential };
   let tracks = [];
   let loginRequired = false;
@@ -117,9 +118,9 @@ export async function readBilibiliSubtitles(url, signal, { credential, fetch = g
           !/^(?:[a-z0-9-]+\.)*(?:bilibili\.com|hdslb\.com)$/.test(target.hostname)) continue;
       const { body } = await read(target, signal, options);
       const srt = subtitleText(body, page.duration);
-      if (srt) return { state: 'found', srt, ai: track.lan.startsWith('ai-'), part: page.page, cid: page.cid };
+      if (srt) return { state: 'found', srt, ai: track.lan.startsWith('ai-'), part: page.page, cid: page.cid, ...(title && { title }) };
     } catch { signal.throwIfAborted(); }
   }
-  if (loginRequired || (!credential && checked)) return { state: 'login_required' };
-  return { state: checked ? 'missing' : 'unavailable' };
+  if (loginRequired || (!credential && checked)) return { state: 'login_required', ...(title && { title }) };
+  return { state: checked ? 'missing' : 'unavailable', ...(title && { title }) };
 }

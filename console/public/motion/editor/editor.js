@@ -12,6 +12,8 @@ let project, session, token, selected = null, selectedTrack = null, audio = null
 let time = 0, playing = false, busy = false, frameRequest, originTime = 0, originNow = 0, pending = null, drawJob = null;
 let labelWidth = 160, pixels = 50, laneWidth = 600, zoom = 1, history = [], future = [], saved = true, saveTimer, saveChain = Promise.resolve();
 let audition = null, currentJob = null, audioDirty = true, audioExhausted = false, peaks = new Map();
+const playbackControl = $('playback-rate');
+let playbackRate = Number(playbackControl?.value || 1), savingPlaybackRate = false;
 
 function message(text, error = false) { $('message').textContent = text; $('message').title = text; $('message').classList.toggle('error', error); }
 async function api(url, data) {
@@ -33,6 +35,7 @@ function updateButtons() {
   $('split').disabled = busy || !editable(track) || !clip; $('delete').disabled = busy || !editable(track) || !clip;
   $('apply').disabled = busy || !audioDirty; $('export').disabled = busy || !ready || project?.canExport === false; $('save').disabled = busy || saved;
   $('play').disabled = busy || !ready; $('prev').disabled = !ready; $('next').disabled = !ready;
+  if (playbackControl) playbackControl.disabled = busy || !ready || savingPlaybackRate || playbackControl.dataset.editable !== 'true';
   $('reset').disabled = busy || !project;
   $('toggle-inspector').disabled = !project;
   for (const id of ['viewer-zoom', 'fit-view', 'maximize-view']) $(id).disabled = !project;
@@ -44,6 +47,7 @@ function updateButtons() {
 }
 function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => save().catch(report), 400); }
 async function save() {
+  if (embedded) return;
   clearTimeout(saveTimer);
   const snapshot = clone(session), text = JSON.stringify(snapshot);
   $('save-status').textContent = '保存中…';
@@ -208,9 +212,40 @@ async function seek(value) {
   updateClock(); if (ready) await draw(time);
 }
 function pause() { playing = false; cancelAnimationFrame(frameRequest); audio?.pause(); if (project) updateClock(); }
+function playbackPosition(now) {
+  return audio && !audioExhausted ? audio.currentTime : originTime + (now - originNow) / 1000 * playbackRate;
+}
+function setPlaybackRate(rate) {
+  const now = performance.now();
+  if (playing) time = clamp(playbackPosition(now), 0, project.duration);
+  originTime = time;
+  originNow = now;
+  playbackRate = rate;
+  if (audio) audio.playbackRate = rate;
+  playbackControl.value = String(rate);
+}
+async function savePlaybackRate() {
+  const requestedRate = playbackControl.value;
+  playbackControl.value = String(playbackRate);
+  savingPlaybackRate = true;
+  updateButtons();
+  if (parent !== window) parent.postMessage({type:'mxstudio-playback-rate-saving', saving:true}, '*');
+  try {
+    const response = await fetch('/api/playback-rate?rate=' + encodeURIComponent(requestedRate), {
+      method:'POST', headers:{'X-MXStudio-Playback-Token':playbackControl.dataset.token},
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || '倍速保存失败');
+    setPlaybackRate(result.rate);
+  } finally {
+    savingPlaybackRate = false;
+    updateButtons();
+    if (parent !== window) parent.postMessage({type:'mxstudio-playback-rate-saving', saving:false}, '*');
+  }
+}
 function tick(now) {
   if (!playing) return;
-  time = clamp(audio && !audioExhausted ? audio.currentTime : originTime + (now - originNow) / 1000, 0, project.duration);
+  time = clamp(playbackPosition(now), 0, project.duration);
   const a = clamp(+$('range-start').value || 0, 0, project.duration), b = clamp(+$('range-end').value || project.duration, 0, project.duration);
   if ($('loop').checked && b > a && time >= b) { time = a; originTime = a; originNow = now; if (audio) { audio.currentTime = Math.min(a, audio.duration); audioExhausted = a >= audio.duration; if (!audioExhausted && audio.paused) audio.play().catch(report); } }
   updateClock(); draw(time).catch(error => { pause(); report(error); });
@@ -238,6 +273,8 @@ async function attachAudio(result) {
       next.load();
     });
     audio = next;
+    audio.playbackRate = playbackRate;
+    audio.preservesPitch = true;
     audio.addEventListener('ended', () => {
       if (audio.duration >= project.duration - 1 / project.fps && !$('loop').checked) { seek(project.duration).then(pause).catch(report); }
       else { // Original short tracks retain silence to the end of the picture.
@@ -287,15 +324,21 @@ async function exportVideo() {
   const result = await startJob('export'); return result;
 }
 
+const embedded = document.body.classList.contains('workbench-preview') || new URLSearchParams(location.search).get('workbench') === '1';
 async function init() {
+  if (embedded) {
+    document.body.classList.add('workbench-preview');
+    document.querySelector('.timeline-toolbar').hidden = true;
+  }
   updateButtons();
   const data = await api('/api/project');
-  if (data.progressURL) progressView = setupProgress({ url: data.progressURL, hasProject: !!data.project, revision: data.progressRevision, pause, replay: () => { pause(); return seek(0).then(play); }, isBusy: () => busy || (!!project && !window.__showreelEditor.ready), isSaved: () => saved });
+  if (data.progressURL) progressView = setupProgress({ url: data.progressURL, hasProject: !!data.project, revision: data.progressRevision, pause, replay: () => { pause(); return seek(0).then(play); }, isBusy: () => busy || savingPlaybackRate || (!!project && !window.__showreelEditor.ready), isSaved: () => saved });
   if (!data.project) {
     document.body.classList.add('waiting-project'); $('loading').hidden = true; $('placeholder').hidden = false;
     message('等待阶段成果'); return;
   }
   project = data.project; session = data.session; token = data.token;
+  if (embedded) { project.readOnly = true; project.canExport = false; }
   $('project-name').textContent = project.name === 'project' ? '当前作品' : project.name; document.title = `${project.name} · Motion Studio`;
   $('spec').textContent = `${project.size.replace('x', ' × ')} / ${project.fps} FPS`;
   $('range-end').value = project.duration; $('range-end').max = project.duration; $('range-start').max = project.duration;
@@ -311,6 +354,7 @@ async function init() {
   const deadline = performance.now() + 180000;
   while (true) {
     picture = $('scene').contentWindow;
+    if (picture?.MOTION_ERROR) throw new Error(picture.MOTION_ERROR);
     if (typeof picture?.render === 'function' && picture.READY !== false) break;
     if (performance.now() > deadline) throw new Error('场景载入超时：需要 window.render(t)、DUR 和加载完成的素材');
     await sleep(50);
@@ -320,21 +364,26 @@ async function init() {
   ready = true; $('loading').hidden = true; await seek(0);
   if (project.tracks.length) select(project.tracks[0].id, project.tracks[0].clips[0]?.id);
   for (const track of project.tracks) api(`/api/wave/${track.id}`).then(wave => { peaks.set(track.id, wave); for (const el of document.querySelectorAll('.clip')) if (el.dataset.track === track.id) drawWave(el); }).catch(error => message(`波形未生成：${error.message}`, true));
-  if (data.activeJob?.status === 'running') {
+  if (!embedded && data.activeJob?.status === 'running') {
     message('正在恢复当前任务的进度…');
     try { await startJob(data.activeJob.type, data.activeJob); } catch (error) { report(error); }
   }
-  await applyAudio();
+  if (embedded) {
+    const file = project.originalAudio;
+    const url = file ? new URL(file.split('/').map(encodeURIComponent).join('/'), $('scene-link').href).href : null;
+    await attachAudio({file, url, original:true});
+  } else await applyAudio();
   $('save-status').textContent = '已保存';
   const qualityNotes = (data.quality.grain || data.quality.subframes > 1 || data.quality.dpr > 1) ? '当前导出含额外采样或后期，实时预览未模拟这些导出效果。' : '';
   message([data.restoreWarning, ...project.notes, qualityNotes].filter(Boolean).join(' ') || '就绪');
-  if (project.readOnly) message('制作预览 · 最终版本开放调音与导出');
+  if (project.readOnly && !embedded) message('制作预览');
   window.__showreelEditor.ready = true; updateButtons();
   if(parent!==window)parent.postMessage({source:'xixi-motion',type:'ready'},location.origin);
 }
 
 $('toggle-inspector').onclick = () => { const open = document.querySelector('.inspector').classList.toggle('open'); $('toggle-inspector').setAttribute('aria-expanded', String(open)); };
 $('play').onclick = () => play().catch(report); $('prev').onclick = () => { pause(); seek(time - 1 / project.fps).catch(report); }; $('next').onclick = () => { pause(); seek(time + 1 / project.fps).catch(report); };
+if (playbackControl) playbackControl.onchange = () => savePlaybackRate().catch(report);
 $('save').onclick = () => save().catch(report); $('undo').onclick = undo; $('redo').onclick = redo; $('split').onclick = split;
 $('reset').onclick = () => edit(s => { s.tracks = clone(project.tracks); });
 $('delete').onclick = () => { const { track, clip } = selection(); if (editable(track) && clip) edit(() => { track.clips.splice(track.clips.indexOf(clip), 1); selected = null; }); };
