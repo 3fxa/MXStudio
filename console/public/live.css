@@ -320,7 +320,6 @@
   border: 1px solid #bdc2cc;
   border-radius: 8px;
 }
-.course-editor:focus-within { border-color: var(--purple); }
 #request {
   min-height: 3lh;
   max-height: 14lh;
@@ -333,7 +332,7 @@
   overflow-y: auto;
 }
 #request:focus { outline: none; }
-.course-editor:has(#request:focus-visible) { outline: 2px solid var(--purple); outline-offset: 1px; }
+.course-editor:has(#request:focus-visible) { outline: 2px solid var(--purple); outline-offset: -2px; }
 .course-import {
   position: relative;
   margin-top: 8px;
