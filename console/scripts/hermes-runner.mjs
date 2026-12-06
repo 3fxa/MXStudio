@@ -1,7 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { createInterface } from 'node:readline';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -10,8 +8,8 @@ import { courseTranscriptPath, workflow } from '../public/production-workflow.mj
 import { requireThat, safeFile } from './agent-store.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
-import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
-import { StageRunner, prepareStage, isVideoProductionStage, usesVideoSkill } from './stage-runner.mjs';
+import { hermesRunsConfig, runPluginStage, preparePluginReferences } from './hermes-plugin-runner.mjs';
+import { StageRunner, prepareStage, isVideoProductionStage, usesEditorialReview, usesVideoSkill } from './stage-runner.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
@@ -57,36 +55,6 @@ export class HermesRunner extends StageRunner {
     }
     return {controls, selected};
   }
-  async runTopicTurn(job, prompt, budget, modelSettings) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-topic-review-'));
-    try {
-      if (job.stopped) return;
-      const {command, args} = this.invocation;
-      const child = this.spawnProcess(command, args, {cwd:directory, env:workerEnv(directory, 'workspace'),
-        detached:process.platform !== 'win32', windowsHide:true, stdio:['pipe','pipe','pipe']});
-      job.child = child;
-      const closed = new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', resolve);
-      });
-      closed.catch(() => {});
-      child.stderr.resume();
-      child.stdin.on('error', () => {});
-      child.stdin.end(JSON.stringify({prompt, topic_turn:true, budget, model_settings:modelSettings}));
-      let result, errorCode;
-      for await (const line of createInterface({input:child.stdout, crlfDelay:Infinity})) {
-        if (line.length > 400000) continue;
-        let event;
-        try { event = JSON.parse(line); } catch { continue; }
-        if (event.type === 'result') result = event.text;
-        if (event.type === 'error') errorCode = event.code;
-      }
-      if (await closed !== 0 && !job.stopped) throw Error(workerError(errorCode));
-      return result;
-    } finally {
-      fs.rmSync(directory, {recursive:true, force:true});
-    }
-  }
   launch(task, { skipLogin = false, modelSettings = {} } = {}) {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, topicExamples} = prepared;
@@ -121,8 +89,7 @@ export class HermesRunner extends StageRunner {
         prompt+='\n必须提交的附件：'+JSON.stringify(requiredArtifacts);
         await runPluginStage({config:this.pluginRuns,store:this.store,task,job,prompt,schema,
           permissions:task.stage>=8?'workspace':settings.permissions,requiredArtifacts,
-          deadline, complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot,
-            text => runPluginTopicTurn(this.pluginRuns, text, job, deadline))});
+          deadline, complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot)});
       })().catch(error=>{
         if (!job.stopped) { try { this.store.fail(id,runId,error.message); } catch {} }
       }).finally(()=>{ if (this.jobs.get(id)===job) this.jobs.delete(id); });
@@ -211,9 +178,8 @@ export class HermesRunner extends StageRunner {
           if (Array.isArray(result.artifacts)) {
             result.artifacts = result.artifacts.map(normalizeArtifactPath);
           }
-          const topicTurn = text => this.runTopicTurn(job, text, budget, modelSettings);
-          if (task.stage !== 2) clearTimeout(totalTimer);
-          await this.complete(task,job,result,progress,undefined,topicTurn);
+          clearTimeout(totalTimer);
+          await this.complete(task,job,result,progress);
         } catch (failure) {
           try { this.store.fail(id, runId, failure.message); } catch { /* Stale completion. */ }
         }
@@ -241,7 +207,8 @@ export class HermesRunner extends StageRunner {
     const motionFormats = usesVideoSkill(task) ? task.formats : [];
     if (motionFormats.length) prompt += '\n为所选画幅交付 createScene 场景和 mx-studio v2 清单。可直接写清单，也可调用 save_motion_plan。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。';
     const submit = text => child.stdin.end(JSON.stringify({prompt:text, topic_examples:topicExamples,
-      required_artifacts:requiredArtifacts, motion_formats:motionFormats, video_tools:videoTools, budget, model_settings:modelSettings}));
+      required_artifacts:requiredArtifacts, motion_formats:motionFormats, video_tools:videoTools,
+      editorial_review:usesEditorialReview(task), budget, model_settings:modelSettings}));
     if (courseIntake) {
       progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
       const previousRunId = task.candidates.findLast(candidate => candidate.stage === 1)?.run_id;

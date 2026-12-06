@@ -6,7 +6,7 @@ import { snapshotVoiceInput } from './voice-context.mjs';
 import { courseTranscriptPath, workflow, stagesFor } from '../public/production-workflow.mjs';
 import { safeFile, digest } from './agent-store.mjs';
 import { stopProcess } from './hermes-launch.mjs';
-import { requestedTopicCount, reviewTopics, topicDetailInstruction } from './topic-review.mjs';
+import { requestedTopicCount, topicDetailInstruction } from './topic-selection.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export function stageBudget(stage, env = process.env) {
@@ -32,6 +32,10 @@ export const resultSchema = {
 
 export function usesTopicSkill(task) {
   return task.workflow === workflow && task.stage === 2;
+}
+
+export function usesEditorialReview(task) {
+  return task.workflow === workflow && [2, 4].includes(task.stage);
 }
 
 export function isVideoProductionStage(task) {
@@ -113,7 +117,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。视频链接的字幕由工作台获取，本轮仅使用这些字幕或用户提供的课程原文。不得下载视频、音频或运行语音转录。有链接但缺少字幕和课程原文时，返回 blocked。提出时长、声音和分镜规格供确认。',
-    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。每题聚焦一个能在 3–5 分钟讲清的问题，面向小白或泛技术开发者。choice_details 与标题逐一对应。${topicDetailInstruction}每项只交付标题和说明。summary 写“选题”，content 写简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，说明缺口，choices 和 choice_details 留空。工作台会在生成后独立盲审一轮，有意见时根据意见修改后交付。不要自行调用审查或把草案写到进度。`,
+    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。每题聚焦一个能在 3–5 分钟讲清的问题，面向小白或泛技术开发者。choice_details 与标题逐一对应。${topicDetailInstruction}每项只交付标题和说明。summary 写“选题”，content 写简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，说明缺口，choices 和 choice_details 留空。`,
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '根据本片口播设计视觉方向，为历史任务提供三个可比较的方向和对应的参考图，等待用户选择。',
@@ -157,6 +161,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
   每个确认附件的只读快照位于任务目录 candidates/<candidate_id>/<sha256>，可从工作目录上一级读取；请依据这些确认版本创作。
   已确认的唯一选题：${confirmed.find(item => item.stage === 2)?.choice || "待选"}。完成选题后，所有后续阶段围绕这个题目展开。
   当前阶段交付要求：${production ? instructions[task.stage - 1] : '沿用 docs/workflow.md 的旧任务阶段要求。'}
+  ${usesEditorialReview(task) ? '主 Agent 可按需在当前会话调用子 Agent 工具（Hermes 为 delegate_task）独立审阅，再根据返回的意见自行修改。审阅输入与标准见当前 Skill。' : ''}
   ${transcriptInstructions}
   ${topicInstructions}
   ${courseSubtitles.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(courseSubtitles) : ''}
@@ -318,13 +323,7 @@ export class StageRunner {
     this.bilibiliSession = bilibiliSession;
     this.jobs = new Map();
   }
-  async complete(task, job, result, progress, artifactRoot, runTopicTurn) {
-    let finalTopicTitles;
-    if (usesTopicSkill(task) && result.kind === 'candidate') {
-      result = await reviewTopics(result, {count:requestedTopicCount(task), runTurn:runTopicTurn, job, progress});
-      if (job.stopped) return;
-      if (result.kind === 'candidate') finalTopicTitles = result.choices;
-    }
+  async complete(task, job, result, progress, artifactRoot) {
     const id=task.task_id,runId=task.run_id,runDir=path.join(this.store.directory(id),'runs',runId);
     let serial=0;
     let media;
@@ -355,7 +354,7 @@ export class StageRunner {
     }
     if (!job.stopped) {
       if (result.kind === 'candidate') progress('正在校验并保存候选成果', 'save-candidate');
-      this.store.result(id,runId,result,media,{artifactRoot, finalTopicTitles});
+      this.store.result(id,runId,result,media,{artifactRoot});
     }
   }
   async stop(id) {

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -175,7 +174,7 @@ export class AcpRunner extends StageRunner {
     const {id, runId, workspace, runDir, schema, budget} = prepared;
     const job = {runId, stopped:false, courseAbort:new AbortController()};
     let serial = 0, text = '', accepting = true, lastTextProgress = 0;
-    let submitting = false, topicTurn = false;
+    let submitting = false;
     const calls = new Set();
     const progress = message => {
       if (!job.stopped) {
@@ -184,7 +183,6 @@ export class AcpRunner extends StageRunner {
     };
     const active = sessionId => {
       if (!accepting || job.stopped || !job.sessionId || sessionId !== job.sessionId) throw Error('ACP 会话已结束或不匹配');
-      if (topicTurn) throw Error('独立选题轮次不提供任何工作台工具。');
     };
     const fail = message => {
       if (job.stopped) return;
@@ -239,7 +237,6 @@ export class AcpRunner extends StageRunner {
         if (Date.now() - lastTextProgress > 5000) { progress('Agent 正在返回阶段内容'); lastTextProgress = Date.now(); }
       }
       if (update.sessionUpdate === 'tool_call') {
-        if (topicTurn) return fail('独立选题轮次调用了工具，请重试。');
         calls.add(update.toolCallId);
         if (calls.size > budget.tools) return fail('ACP 当前阶段已达到工具调用预算；草稿已保留。');
       }
@@ -306,34 +303,8 @@ export class AcpRunner extends StageRunner {
         text = fs.readFileSync(file, 'utf8');
       }
       const {result, artifactRoot} = freezeFinalSubmission(text, {schema, workspace, runDir, requiredArtifacts, provider:'ACP'});
-      const runTopicTurn = async input => {
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-acp-topic-'));
-        try {
-          if (job.stopped) return;
-          const previousSession = job.sessionId;
-          const isolated = await connection.agent.request('session/new', {cwd:directory, mcpServers:[]});
-          if (job.stopped) return;
-          if (!isolated.sessionId || isolated.sessionId === previousSession || isolated.sessionId === session.sessionId) {
-            throw Error('ACP 未创建独立选题会话，请重试。');
-          }
-          job.sessionId = isolated.sessionId;
-          await this.configureModel(connection, isolated, modelSettings);
-          if (job.stopped) return;
-          text = '';
-          topicTurn = accepting = true;
-          job.promptDone = connection.agent.request('session/prompt', {
-            sessionId:job.sessionId, prompt:[{type:'text', text:input}],
-          });
-          const turn = await job.promptDone;
-          if (turn.stopReason !== 'end_turn') throw Error('ACP 选题审阅未完成，请重试。');
-          return text;
-        } finally {
-          accepting = false;
-          fs.rmSync(directory, {recursive:true, force:true});
-        }
-      };
-      if (task.stage !== 2) clearTimeout(timer);
-      await this.complete(task, job, result, progress, artifactRoot, runTopicTurn);
+      clearTimeout(timer);
+      await this.complete(task, job, result, progress, artifactRoot);
     })().catch(error => {
       if (!job.stopped) {
         let message = 'ACP 阶段执行失败，请检查 Agent 登录、模型配置和本轮日志。';

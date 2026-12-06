@@ -8,7 +8,7 @@ import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
-import { requestedTopicCount } from './topic-review.mjs';
+import { requestedTopicCount } from './topic-selection.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);
 export function requireThat(condition, message, status = 400) {
@@ -301,7 +301,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media, {artifactRoot, finalTopicTitles} = {}) {
+  result(id, runId, input, media, {artifactRoot} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -324,8 +324,6 @@ export class TaskStore extends EventEmitter {
         requireThat(paragraph, '第 ' + (index + 1) + ' 个选题缺少知识点');
         return paragraph.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
       });
-      requireThat(Array.isArray(finalTopicTitles) && finalTopicTitles.length === choices.length
-        && choices.every((choice, index) => choice === finalTopicTitles[index]), '选题须完成独立标题盲审和必要修改后才能提交');
     }
     requireThat(Array.isArray(artifacts) && artifacts.length <= 30, '文件列表无效');
     const candidateId = randomUUID(), snapshot = path.join(this.directory(id), 'candidates', candidateId);

@@ -78,7 +78,6 @@ try {
     }
     if (stage === 2) {
       assert.equal(candidate.choices.length, 10);
-      assert.ok(task.events.some(event => event.run_id === task.run_id && /正在盲审/.test(event.message || '')));
     }
     if ([6, 7, 8].includes(stage)) {
       const {url} = await api(route + '/motion', {format:'portrait_3_4'});

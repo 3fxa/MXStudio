@@ -50,7 +50,7 @@ const runtimeEntries = [
   ...headMotionEntries,
   ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','topic-selection.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/mxstudio-captions.woff2','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs',
   ].map(name=>'console/scripts/'+name),

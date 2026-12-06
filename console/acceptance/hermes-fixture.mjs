@@ -9,14 +9,9 @@ if (process.argv[2] === '--version') {
   console.log('hermes-agent 0.0.0 (MXStudio acceptance fixture)');
   process.exit(0);
 }
-const {prompt, topic_turn:topicTurn} = JSON.parse(fs.readFileSync(0, 'utf8'));
-if (topicTurn) {
-  const titles = JSON.parse(prompt.split('\n').at(-1));
-  const reviews = titles.map((title, index) => ({index:index+1, plain_language:true, understood_as:'通过夹具检查 '+title, feedback:''}));
-  console.log(JSON.stringify({type:'result', text:JSON.stringify({reviews}), session_id:'acceptance-review'}));
-  process.exit(0);
-}
+const {prompt, editorial_review:editorialReview} = JSON.parse(fs.readFileSync(0, 'utf8'));
 const task = JSON.parse(prompt.split('\n').findLast((line) => line.startsWith('{"task_id":')));
+assert.equal(editorialReview, [2,4].includes(task.stage));
 const caption = '缓存命中时可读取已经保留的数据。\n';
 if ([6, 7].includes(task.stage)) {
   const skill = path.join(process.env.MXSTUDIO_TEST_INSTALL, 'runtime/.agents/skills/mx-studio/SKILL.md');

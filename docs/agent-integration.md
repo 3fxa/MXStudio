@@ -65,7 +65,7 @@ hermes mxstudio check
 工作台未配置 Runs 地址时使用 SDK worker。启用 Runs 后，所有阶段交给已加载 MXStudio 0.3.1 插件的 Hermes API Server；连接或插件失败会明确报错，不自动退回 worker。工作台和 Hermes 服务必须能访问同一份任务数据目录。
 
 1. 在 Hermes API Server 所用配置中设置插件的 `workbench_data_dir`，与工作台设置的 `XIXI_DATA_DIR` 指向同一数据目录。两端使用各自进程看到的绝对路径。
-2. 在 `platform_toolsets.api_server` 只启用 `mxstudio`，关闭此专用配置的工具搜索，让阶段工具直接提供给模型。插件设置放在 `plugins.entries.mxstudio.settings`。例如：
+2. 在 `platform_toolsets.api_server` 启用 `mxstudio` 和 `delegation`，关闭此专用配置的工具搜索，让本地阶段工具和按需委派直接提供给模型。插件设置放在 `plugins.entries.mxstudio.settings`。例如：
 
    ```yaml
    plugins:
@@ -75,7 +75,9 @@ hermes mxstudio check
          settings:
            workbench_data_dir: C:/MXStudio/data
    platform_toolsets:
-     api_server: [mxstudio]
+     api_server: [mxstudio, delegation]
+   delegation:
+     gateway_mode: inline
    memory:
      memory_enabled: false
      user_profile_enabled: false
@@ -96,9 +98,11 @@ hermes mxstudio check
 
 多 profile 的 Hermes 使用宿主网关统一承载；不要直接为 `profiles/` 下的配置重复启动网关。独立服务也可使用 profiles 目录外的专用 `HERMES_HOME`。当前依赖共享任务盘，尚未提供多人账号隔离和无共享盘传输。`full-access` 的命令工具继承服务账号权限，工作目录不是操作系统沙箱。[Hermes API Server 文档](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
 
+选题和口播阶段的主 Agent 可按需通过执行器的原生子 Agent 工具委派独立审阅。Hermes SDK 的审阅会在当前调用内返回。使用 Hermes Runs 时，上面的 `delegation` 工具集提供 `delegate_task`，`gateway_mode: inline` 让审阅意见回到当前轮次。ACP 使用 Agent 自带的委派能力。
+
 ## 视频制作工具与抽帧
 
-第 6、7 步允许 Agent 选择制作 Skill 和工具。Hermes SDK 使用其完整工具集，Hermes 全局禁用设置、工具依赖与各服务的凭据仍生效。ACP 保留 Agent 自己的权限模式，并在这两步接受协议提供的单次许可选项。Hermes Runs 在这两步开放 `mxstudio_run_command`，其他工具来自网关的 `platform_toolsets.api_server` 配置。若该配置只有 `mxstudio`，例如前面的专用配置，需在网关另外启用 `vision` 等所需工具。
+第 6、7 步允许 Agent 选择制作 Skill 和工具。Hermes SDK 使用其完整工具集，Hermes 全局禁用设置、工具依赖与各服务的凭据仍生效。ACP 保留 Agent 自己的权限模式，并在这两步接受协议提供的单次许可选项。Hermes Runs 在这两步开放 `mxstudio_run_command`，其他工具来自网关的 `platform_toolsets.api_server` 配置。如需看图等额外工具，在网关另外启用 `vision` 等对应工具集。
 
 持续场景在提交前可试渲染。在任务工作目录执行 `node <运行时路径>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径> [全片秒数...]`。清单采用仓库的 [场景格式](../console/scripts/motion-format.md)，省略时间时抽取前段、中段和后段。命令返回任务内的 PNG 路径，可交给已配置的视觉工具分析。试渲染的截图不属于正式提交的附件。
 

@@ -346,7 +346,7 @@ test('from course to a downloadable package, with frame and preview approvals', 
           assert.ok(Math.abs(Number(streams.find(stream=>stream.codec_type==='audio').duration) - .5) < .1);
       }
     }
-    approved=store.result(id,run.run_id,input,media,{finalTopicTitles:input.choices}).candidate;
+    approved=store.result(id,run.run_id,input,media).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
     if (stage===7) {
       const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
@@ -761,7 +761,7 @@ test('legacy XHS draft receipts remain readable and cannot start browser automat
 });
 
 
-test('twenty requested topics require matching paragraphs and a complete title review', t => {
+test('twenty requested topics require matching paragraphs', t => {
   const store = new TaskStore(temporary(t));
   let task = store.start(store.create({ request: '请给我 20 个短视频选题' }).task_id);
   task = store.result(task.task_id, task.run_id, candidate());
@@ -778,8 +778,7 @@ test('twenty requested topics require matching paragraphs and a complete title r
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:result.choice_details.slice(0,10) }), /一段对应/);
   const missing = result.choice_details.with(6, '  ');
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:missing }), /第 7 个选题缺少知识点/);
-  assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
-  task = store.result(task.task_id, task.run_id, result, undefined, {finalTopicTitles:choices});
+  task = store.result(task.task_id, task.run_id, result);
   const saved = new TaskStore(store.root).get(task.task_id).candidate;
   assert.deepEqual(saved.choices, choices);
   assert.deepEqual(saved.choice_details, result.choice_details);

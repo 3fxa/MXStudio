@@ -72,6 +72,7 @@ def tool_activity(_call_id, name, arguments):
         "read_file": "正在读取资料", "search_files": "正在查找资料",
         "write_file": "正在写入成果", "patch": "正在修改草稿",
         "save_motion_plan": "正在保存分镜工程", "terminal": "正在运行本机制作工具",
+        "delegate_task": "正在调用审核子 Agent",
         "synthesize_narration": "Hermes 正在合成确认稿配音", "bind_narration": "Hermes 正在绑定配音和字幕",
     }
     target = (arguments.get("path") if isinstance(arguments, dict) else "") or ""
@@ -98,7 +99,7 @@ def tool_finished(_call_id, name, _arguments, result):
         emit("status", message=f"本机制作工具{outcome} · 退出码 {code}")
         return
     failed = bool(data.get("error")) or data.get("status") in {"error", "blocked"}
-    label = "本机制作工具" if name == "terminal" else "文件工具"
+    label = {"terminal": "本机制作工具", "delegate_task": "审核子 Agent"}.get(name, "文件工具")
     if failed:
         suffix = f" · 退出码 {code}" if type(code) is int else ""
         emit("status", message=label + "返回错误" + suffix)
@@ -326,8 +327,8 @@ def main():
     load_hermes_dotenv(hermes_home=home, project_env=repository / ".env")
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     chat = request.get("chat", False)
-    topic_turn = request.get("topic_turn", False)
-    video_tools = request.get("video_tools") is True and not (chat or topic_turn)
+    video_tools = request.get("video_tools") is True and not chat
+    editorial_review = request.get("editorial_review") is True and not chat
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
@@ -350,7 +351,7 @@ def main():
     if not request.get("prompt"):
         raise ValueError("缺少本轮提示词。")
 
-    toolsets = ["file"]
+    toolsets = ["file", "delegation"] if editorial_review else ["file"]
     edit_message = request.get("edit_message") if local_url and chat and request.get("edit_requested") else None
     draft_file = Path.cwd() / "workbench.txt"
     structured_edit = bool(edit_message and draft_file.is_file() and draft_file.stat().st_size <= 8000)
@@ -382,7 +383,7 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
-    if video_tools:
+    if video_tools or editorial_review:
         from agent.skill_utils import parse_config_string_list
         arguments["disabled_toolsets"] = parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets"))
     reason = reasoning_config(config, model, selected.get("effort"))
@@ -416,18 +417,25 @@ def main():
                   "required": ["content", "summary"], "additionalProperties": False}
         arguments.update(max_tokens=8192, request_overrides={"extra_body": {"response_format": {
             "type": "json_schema", "json_schema": {"name": "workspace_edit", "strict": True, "schema": schema}}}})
-    agent = AIAgent(
-        model=model, enabled_toolsets=None if video_tools else [] if structured_edit or topic_turn else toolsets,
-        cwd=cwd, quiet_mode=True,
-        skip_context_files=True, skip_memory=True, skip_background_review=True,
-        session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
-        tool_start_callback=tool_activity if not chat else None,
-        tool_complete_callback=tool_finished if not chat else None,
-        tool_gen_callback=(lambda _name: emit("status", message="正在生成工具调用参数")) if not chat else None,
-        stream_delta_callback=on_delta,
-        reasoning_callback=on_model_output if not chat else None,
-        **arguments,
-    )
+    delegation_scope = contextlib.nullcontext()
+    if editorial_review:
+        # The worker exits after the author submits its result. Join optional
+        # delegations inside the call so the author receives the review.
+        from tools.delegate_tool_config import gateway_delegation_inline_scope
+        delegation_scope = gateway_delegation_inline_scope(True)
+    with delegation_scope:
+        agent = AIAgent(
+            model=model, enabled_toolsets=None if video_tools else [] if structured_edit else toolsets,
+            cwd=cwd, quiet_mode=True,
+            skip_context_files=True, skip_memory=True, skip_background_review=True,
+            session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
+            tool_start_callback=tool_activity if not chat else None,
+            tool_complete_callback=tool_finished if not chat else None,
+            tool_gen_callback=(lambda _name: emit("status", message="正在生成工具调用参数")) if not chat else None,
+            stream_delta_callback=on_delta,
+            reasoning_callback=on_model_output if not chat else None,
+            **arguments,
+        )
     try:
         if not chat:
             try:
@@ -449,13 +457,13 @@ def main():
             if not chat:
                 reset_response()
                 emit("status", message="正在准备模型输入" if not attempt else "正在让模型补齐交付")
-            result = agent.run_conversation(prompt, system_message=None if topic_turn else host_context, conversation_history=history)
+            result = agent.run_conversation(prompt, system_message=host_context, conversation_history=history)
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
                 if str(result.get("turn_exit_reason", "")).startswith(("max_iterations_reached", "budget_exhausted")):
                     raise IterationLimitReached("Hermes 达到本轮迭代上限")
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
-            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
+            problem = None if chat else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
             if structured_edit:
                 edit = json.loads(result["final_response"])
                 if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):

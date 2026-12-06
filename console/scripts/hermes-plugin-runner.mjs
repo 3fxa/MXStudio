@@ -1,11 +1,10 @@
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { stageBudget, readSubmission, freezeFinalSubmission, stageReferenceFiles,
-  isVideoProductionStage, usesVideoSkill, frameReviewInstruction } from './stage-runner.mjs';
+  isVideoProductionStage, usesEditorialReview, usesVideoSkill, frameReviewInstruction } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
 // Copy only approved bytes and project reference text into this run's read-only input area.
@@ -74,7 +73,8 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
     '\n已有配音工具的实际入口（供命令工具运行）：'+path.join(repositoryRoot,'production/voice-sync/scripts/workbench.py')+
     '\n本轮通过 Hermes Runs 原生插件执行。'+
     (videoTools ? '可调用网关已开放的所有工具。通用文件、素材和视觉工具使用宿主机任务目录：'+
-      JSON.stringify(store.workspace(task.task_id))+'。' : '只使用 mxstudio_* 工具。')+
+      JSON.stringify(store.workspace(task.task_id))+'。' : usesEditorialReview(task)
+      ? '需要独立审阅时可调用 delegate_task；提交候选用 mxstudio_submit。' : '只使用 mxstudio_* 工具。')+
     '用 mxstudio_read_file 读取确认资料和当前文件，用 mxstudio_write_file 保存草稿；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
     '工程已有时按反馈修改，并保留用户已确认的制作决定。mxstudio_run_command 接收程序参数数组，命令工作目录是本轮任务目录，python 指安装的 Hermes Python。\n'+
     (frameReview ? frameReview+'\n' : '')+
@@ -131,29 +131,6 @@ async function startRuns(config, request, key) {
   return accepted.run_id;
 }
 
-export async function runPluginTopicTurn(config, prompt, job, deadline) {
-  const sessionId = 'mxstudio-blind-' + randomUUID();
-  let route, ended = false;
-  try {
-    if (job.stopped) return;
-    if (Date.now() >= deadline) throw Error('选题盲审达到阶段时限，请重试。');
-    route = '/runs/' + await startRuns(config, {session_id:sessionId, input:prompt}, sessionId);
-    while (!job.stopped && Date.now() < deadline) {
-      const status = await callRuns(config, route);
-      if (job.stopped) return;
-      if (status.status === 'completed') {
-        ended = true;
-        return status.output;
-      }
-      if (!['running', 'queued'].includes(status.status)) throw Error('Hermes 选题审阅未完成，请重试。');
-      await delay(500);
-    }
-    if (!job.stopped) throw Error('选题盲审达到阶段时限，请重试。');
-  } finally {
-    if (route && !ended) await callRuns(config, route + '/stop', {}).catch(() => {});
-  }
-}
-
 export async function runPluginStage({ config, store, task, job, prompt, schema, permissions, requiredArtifacts, complete, deadline = Date.now() + stageBudget(task.stage).milliseconds }) {
   const { task_id:id, run_id:runId } = task;
   const root = path.dirname(store.root);
@@ -167,7 +144,7 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
   fs.mkdirSync(runDir, { recursive:true, mode:0o700 });
   fs.mkdirSync(bindingDir, { recursive:true, mode:0o700 });
   fs.writeFileSync(binding, JSON.stringify({ schema_version:1, task_id:id, stage:task.stage, revision:task.revision,
-    video_tools:isVideoProductionStage(task),
+    video_tools:isVideoProductionStage(task), editorial_review:usesEditorialReview(task),
     deadline:deadline/1000, schema, permissions, formats:task.formats, video_flow:task.video_flow, required_artifacts:requiredArtifacts }), { flag:'wx', mode:0o600 });
   let route, ended = false;
   try {
@@ -185,7 +162,7 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
       ['tool.completed', 'Hermes 已完成一次工具调用'],
     ]);
     let sequence = 0, offset=0, requests=0, toolCalls=0;
-    const labels={mxstudio_read_file:'读取文件',mxstudio_write_file:'保存文件',mxstudio_submit:'提交成果',mxstudio_run_command:'执行命令'};
+    const labels={mxstudio_read_file:'读取文件',mxstudio_write_file:'保存文件',mxstudio_submit:'提交成果',mxstudio_run_command:'执行命令',delegate_task:'调用审核子 Agent'};
     const collect = () => {
       const file=path.join(runDir,'plugin-progress.jsonl');
       if (!fs.existsSync(file)) return;

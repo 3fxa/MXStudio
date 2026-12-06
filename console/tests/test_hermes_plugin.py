@@ -183,9 +183,14 @@ class StreamingMetadata(unittest.TestCase):
             telemetry.register_telemetry(ctx, create_task)
         before = hooks['pre_tool_call']
         self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
+        self.assertEqual(before('delegate_task', {}, session_id='mxstudio-test')['action'], 'block')
+        info['editorial_review'] = True
+        self.assertIsNone(before('delegate_task', {}, session_id='mxstudio-test'))
+        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
         info['video_tools'] = True
         self.assertIsNone(before('vision_analyze', {}, session_id='mxstudio-test'))
-        task.event.assert_called_once_with('tool_started', tool='vision_analyze')
+        self.assertEqual([entry.kwargs['tool'] for entry in task.event.call_args_list],
+                         ['delegate_task', 'vision_analyze'])
         create_task.side_effect = ValueError('stale')
         self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
 
