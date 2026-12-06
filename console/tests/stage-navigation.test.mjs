@@ -399,8 +399,17 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
   const firstTitle = list.locator('.topic-card-title').first();
   const firstDetail = list.locator('.topic-card-detail').first();
+  const typography = element => {
+    const {fontSize, lineHeight} = getComputedStyle(element);
+    return {fontSize, lineHeight};
+  };
+  const readingTypography = await content.evaluate(typography);
+  assert.deepEqual(await firstTitle.evaluate(typography), readingTypography);
+  assert.deepEqual(await firstDetail.evaluate(typography), readingTypography);
   assert.ok((await firstTitle.boundingBox()).x < (await firstDetail.boundingBox()).x);
   await page.setViewportSize({width:420,height:850});
+  assert.deepEqual(await firstTitle.evaluate(typography), readingTypography);
+  assert.deepEqual(await firstDetail.evaluate(typography), readingTypography);
   assert.equal((await list.locator('.topic-card').first().boundingBox()).y, (await workspace.boundingBox()).y);
   assert.equal((await firstTitle.boundingBox()).x, (await firstDetail.boundingBox()).x);
   assert.ok((await firstTitle.boundingBox()).y < (await firstDetail.boundingBox()).y);
