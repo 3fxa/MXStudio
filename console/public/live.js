@@ -473,13 +473,13 @@ function showCandidate(candidate, canApprove) {
   $('#approve-button').textContent = candidate.stage <= 4 ? '下一步' : task.workflow === workflow ? ({
     5:'确认风格，生成关键帧', 6:task.video_flow === 'mx-studio-short-preview' ? '确认短段，制作视频' : '确认关键帧，制作视频', 7:'进入整片预览', 8:showsPublishingMaterials() ? '确认预览，生成发布材料' : '确认预览，生成材料包', 9:'确认收件，完成任务'
   })[candidate.stage] : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
-  $('#choices').classList.toggle('topic-choices', Boolean(topicDetails));
+  $('#choices').classList.toggle('topic-choices', isTopic);
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'radio'; input.name = 'choice'; input.value = choice; input.required = canApprove;
     input.disabled = !canApprove;
     input.checked = selectedChoice ? selectedChoice === choice : i === 0;
-    if (topicDetails) {
+    if (isTopic) {
       const row = document.createElement('div');
       row.className = 'topic-card';
       const title = document.createElement('strong');
@@ -489,12 +489,17 @@ function showCandidate(candidate, canApprove) {
       const detail = document.createElement('span');
       detail.id = `topic-detail-${i}`;
       detail.className = 'topic-card-detail';
-      const fullText = topicDetails[i].trim().replace(/^(?:知识点(?:说明)?|说明)\s*[：:]\s*/, '');
+      const description = topicDetails?.[i];
+      const fullText = typeof description === 'string'
+        ? description.trim().replace(/^(?:知识点(?:说明)?|说明)\s*[：:]\s*/, '') : '';
       const preview = topicPreview(fullText);
       detail.textContent = preview;
       input.setAttribute('aria-labelledby', title.id);
-      input.setAttribute('aria-describedby', detail.id);
-      label.append(input, title, detail);
+      label.append(input, title);
+      if (fullText) {
+        input.setAttribute('aria-describedby', detail.id);
+        label.append(detail);
+      }
       row.append(label);
       if (fullText !== preview) {
         const button = document.createElement('button');

@@ -9,6 +9,7 @@
   --font-small: 12px;
   --font-ui: 13px;
   --font-reading: 14px;
+  --reading-line-height: 1.75;
   --font-item-title: 16px;
   --font-section-title: 18px;
   --font-page-title: 22px;
@@ -411,7 +412,7 @@
 }
 .candidate-markdown, .live .topic-card > label {
   font-size: var(--font-reading);
-  line-height: 1.75;
+  line-height: var(--reading-line-height);
 }
 .candidate-markdown {
   max-inline-size: 44em;

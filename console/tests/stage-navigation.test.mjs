@@ -175,6 +175,19 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
+  const typography = element => {
+    const {fontSize, lineHeight} = getComputedStyle(element);
+    return {fontSize, lineHeight};
+  };
+  const checkSharedTopicTypography = async () => {
+    const style = await page.addStyleTag({content:'.live { --font-reading: 18px; --reading-line-height: 1.5; }'});
+    const title = page.locator('#choices .topic-card-title').first();
+    const details = page.locator('#choices .topic-card-detail');
+    assert.deepEqual(await title.evaluate(typography), {fontSize:'18px', lineHeight:'27px'});
+    if (await details.count()) assert.deepEqual(await details.first().evaluate(typography), await title.evaluate(typography));
+    assert.deepEqual(await content.evaluate(typography), await title.evaluate(typography));
+    await style.evaluate(element => element.remove());
+  };
   const approval = page.locator('#approve-button');
   const next = page.getByRole('button', {name:'下一步', exact:true});
   await page.getByRole('heading', {name:'课程大纲'}).waitFor();
@@ -226,6 +239,9 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.getByText('编辑草稿 / 与 Hermes 对话').isVisible(),false);
   assert.equal(await page.getByText('执行动态').isVisible(),false);
   assert.equal(await page.locator('#choices').getByText('选题二').isVisible(),true);
+  assert.deepEqual(await page.locator('#choices .topic-card-title').allTextContents(), ['选题一','选题二']);
+  assert.equal(await page.locator('#choices .topic-card-detail').count(), 0);
+  await checkSharedTopicTypography();
   assert.equal(await page.locator('#choices input[value="选题二"]').isChecked(),true);
   assert.equal(await page.locator('#choices input[value="选题一"]').isDisabled(),true);
   assert.equal(await approval.isVisible(), false);
@@ -313,6 +329,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.ok((await next.boundingBox()).y > (await page.locator('#feedback').boundingBox()).y);
   await next.click();
   assert.equal(await page.locator('#choices .topic-card').count(), 10);
+  await checkSharedTopicTypography();
   assert.equal(await courseSource.isVisible(), false);
   assert.ok((await page.locator('#choices').boundingBox()).y < (await feedback.boundingBox()).y);
   assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
@@ -408,10 +425,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.doesNotMatch(await list.textContent(), /反直觉爆点|第二课/);
   const firstTitle = list.locator('.topic-card-title').first();
   const firstDetail = list.locator('.topic-card-detail').first();
-  const typography = element => {
-    const {fontSize, lineHeight} = getComputedStyle(element);
-    return {fontSize, lineHeight};
-  };
+  await checkSharedTopicTypography();
   const readingTypography = await content.evaluate(typography);
   assert.deepEqual(await firstTitle.evaluate(typography), readingTypography);
   assert.deepEqual(await firstDetail.evaluate(typography), readingTypography);
