@@ -353,6 +353,15 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button', {name:'进入整片预览'}).click();
   await page.getByRole('button', {name:'确认预览，生成材料包'}).click();
   assert.equal(await courseSource.isVisible(), false);
+  const demoPublicationPanel = page.getByRole('region', {name:'小红书发布材料'});
+  await demoPublicationPanel.getByRole('button', {name:'复制标题'}).click();
+  await demoPublicationPanel.getByRole('status').getByText('已复制标题').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '大模型怎么记住你刚才说的话？');
+  await demoPublicationPanel.getByRole('button', {name:'复制正文'}).click();
+  await demoPublicationPanel.getByRole('status').getByText('已复制正文').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+    '从一个简单的接龙例子，看懂 KV Cache 怎样用显存换取更少的重复计算。');
+  assert.ok(!requests.some(request => request.path.startsWith('/api/tasks/demo/')));
   assert.ok((await page.locator('#artifacts').boundingBox()).y < (await feedback.boundingBox()).y);
   assert.ok((await approval.boundingBox()).y > (await feedback.boundingBox()).y);
   const demoDownload = page.waitForEvent('download');

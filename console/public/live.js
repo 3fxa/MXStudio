@@ -1,6 +1,7 @@
 import { courseTranscriptPath, maxTaskRequestLength, stagesFor, taskRequestLimitMessage, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
-import { demoCandidates, demoStyles } from './demo-data.mjs';
+import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
+import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
 import { bindModelSettings } from './agent-model-settings.mjs';
 import { marked } from './third-party/marked/marked.esm.js';
@@ -347,68 +348,22 @@ async function downloadArtifact(file, loadArtifact) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function publicationRow(label, value, actionLabel) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'publication-row';
-  row.setAttribute('aria-label', `${actionLabel}${label}`);
-  const title = document.createElement('strong');
-  title.textContent = label;
-  const text = document.createElement('span');
-  text.className = 'publication-value';
-  text.textContent = value;
-  const labelAction = document.createElement('span');
-  labelAction.className = 'publication-action';
-  labelAction.textContent = actionLabel;
-  row.append(title, text, labelAction);
-  return {row, text, labelAction};
-}
-
-function copyPublicationRow(label, value, status, scroll = false) {
-  const {row, text, labelAction} = publicationRow(label, value, '复制');
-  text.id = `publication-value-${label}`;
-  text.classList.toggle('publication-text', scroll);
-  row.setAttribute('aria-describedby', text.id);
-  let resetLabel;
-  row.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      if (!row.isConnected) return;
-      labelAction.textContent = '已复制';
-      status.textContent = `已复制${label}`;
-      clearTimeout(resetLabel);
-      resetLabel = setTimeout(() => { labelAction.textContent = '复制'; }, 1800);
-    } catch {
-      if (!row.isConnected) return;
-      const selection = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      status.textContent = `已选中${label}，请按复制快捷键。`;
-    }
-  };
-  return row;
-}
-
 function renderPublishingMaterials(candidate) {
   const panel = $('#publishing-materials');
+  const status = publicationStatus();
+  if (demo) {
+    panel.replaceChildren(publicationCopyCard(demoPublication, status), status);
+    return;
+  }
   const {task_id:id} = task;
   const {candidate_id:candidateId} = candidate;
-  const status = document.createElement('p');
-  status.className = 'publication-status';
-  status.setAttribute('role', 'status');
   status.textContent = '正在载入发布材料…';
   panel.replaceChildren(status);
 
   request(`/api/tasks/${id}/publishing-materials/${candidateId}`).then(materials => {
     if (status.parentElement !== panel) return;
-    const {title, content, raw_copy:rawCopy, cover, video} = materials;
-    const copyCard = document.createElement('div');
-    copyCard.className = 'publication-copy';
-    if (title) copyCard.append(copyPublicationRow('标题', title, status));
-    if (content) copyCard.append(copyPublicationRow('正文', content, status, true));
-    if ((!title || !content) && rawCopy) copyCard.append(copyPublicationRow('文案原文', rawCopy, status, true));
+    const {cover, video} = materials;
+    const copyCard = publicationCopyCard(materials, status);
 
     const media = document.createElement('div');
     media.className = 'publication-media';
@@ -482,17 +437,18 @@ function showCandidate(candidate, canApprove) {
   }
   const isTopic = candidate.stage === 2;
   const manualPublication = candidate.stage === 9 && showsPublishingMaterials();
-  $('#publishing-materials').hidden = !manualPublication;
-  if (manualPublication) renderPublishingMaterials(candidate);
+  const showPublication = manualPublication || (demo && candidate.stage === 9);
+  $('#publishing-materials').hidden = !showPublication;
+  if (showPublication) renderPublishingMaterials(candidate);
   const researchPlan = candidate.stage === 3 && candidate.artifacts.find(file => file.path === 'research-plan.md');
   const summary = $('#candidate-summary');
   summary.hidden = isTopic;
   summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : researchPlan ? '研究计划' : candidate.summary;
   const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
-  $('#candidate-reading').hidden = Boolean(topicDetails) || manualPublication;
+  $('#candidate-reading').hidden = Boolean(topicDetails) || showPublication;
   const content = $('#candidate-content');
-  if (topicDetails || manualPublication) {
+  if (topicDetails || showPublication) {
     content.replaceChildren();
     content.hidden = true;
   } else if (researchPlan) {
