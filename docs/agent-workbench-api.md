@@ -23,7 +23,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 ## 协议
 
-所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌仅存在服务内存和当前端口的浏览器 localStorage，URL片段读入后清除。接口不启用跨域访问。
+所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌和最近使用的端口保存在工作台数据目录的 `connection-preferences.json`，在支持 POSIX 文件权限的系统上仅当前用户可读写。重启复用令牌，浏览器按地址和端口保存在 localStorage，URL 片段读入后清除。接口不启用跨域访问。
 
 | 方法与路径 | 功能 |
 | --- | --- |

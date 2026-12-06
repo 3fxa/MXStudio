@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -67,6 +68,74 @@ test('a second launch reuses the authenticated workbench and its existing task l
   assert.equal(await second.done, 0);
   const { tasks } = await (await fetch(endpoint, { headers })).json();
   assert.deepEqual(tasks.map(task => task.task_id), [taskId]);
+});
+
+test('the launcher keeps the token and prefers the last port after a restart', { timeout:20000 }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-restart-'));
+  const launcher = path.resolve(import.meta.dirname, '../../.agents/skills/mxstudio/scripts/start.mjs');
+  const env = { ...process.env, MXSTUDIO_RUNNER:'hermes', XIXI_DATA_DIR:root, XIXI_LEGACY_PORT:'0' };
+  delete env.XIXI_PORT;
+  const stop = async (child, done) => {
+    if (child.connected) child.disconnect();
+    await done;
+  };
+  const children = [];
+  const occupied = net.createServer(socket => socket.destroy());
+  t.after(async () => {
+    await Promise.all(children.map(({ child, done }) => stop(child, done)));
+    if (occupied.listening) await new Promise(resolve => occupied.close(resolve));
+    fs.rmSync(root, { recursive:true, force:true });
+  });
+  function start(args, data = root) {
+    const child = spawn(process.execPath, [launcher, ...args], {
+      env:{ ...env, XIXI_DATA_DIR:data }, stdio:['ignore','pipe','pipe','ipc'], windowsHide:true,
+    });
+    const done = once(child, 'exit');
+    children.push({ child, done });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    async function address() {
+      const link = await new Promise((resolve, reject) => {
+        child.stdout.on('data', () => {
+          const match = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}/);
+          if (match) resolve(match[0]);
+        });
+        done.then(() => reject(Error(stderr || 'Workbench closed before providing its link')), reject);
+      });
+      return new URL(link);
+    }
+    return { address, stop:() => stop(child, done), done, error:() => stderr };
+  }
+  const first = start(['--port', '0']);
+  const link = await first.address();
+  await first.stop();
+  assert.equal(fs.existsSync(path.join(root, 'server.json')), false);
+  const preferences = path.join(root, 'connection-preferences.json');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(preferences).mode & 0o777, 0o600);
+
+  const second = start([]);
+  assert.equal((await second.address()).href, link.href);
+  const endpoint = new URL('/api/agent/connection', link);
+  assert.equal((await fetch(endpoint)).status, 401);
+  const headers = { 'X-Workbench-Token':link.hash.slice('#token='.length) };
+  assert.equal((await fetch(endpoint, { headers })).status, 200);
+  await second.stop();
+
+  occupied.listen(Number(link.port), '127.0.0.1');
+  await once(occupied, 'listening');
+  const fixed = start(['--port', link.port]);
+  assert.equal((await fixed.done)[0], 1);
+  assert.match(fixed.error(), /EADDRINUSE/);
+  assert.equal(JSON.parse(fs.readFileSync(preferences, 'utf8')).port, Number(link.port));
+
+  const fallback = start(['--port', '0']);
+  const alternative = await fallback.address();
+  assert.notEqual(alternative.port, link.port);
+  assert.equal(alternative.hash, link.hash);
+  await fallback.stop();
+  assert.equal((await start([]).address()).href, alternative.href);
+  assert.notEqual((await start(['--port', '0'], path.join(root, 'separate')).address()).hash, link.hash);
 });
 
 test('one workbench selects an executor, scopes its models and resolves existing task links', { timeout:20000 }, async t => {
