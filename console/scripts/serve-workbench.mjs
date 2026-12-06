@@ -12,6 +12,7 @@ import { createAgentApi } from "./agent-api.mjs";
 import { acpConfig } from "./acp-runner.mjs";
 import { validPathComponent, workbenchProfiles } from "./runtime-paths.mjs";
 import { connectionUrl, publishConnection, runningConnection } from "./workbench-connection.mjs";
+import { playTaskAttention } from "./task-attention-sound.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
@@ -30,9 +31,11 @@ const agents = new Map();
 for (const profile of configured) {
   const { data, executor, provider, acpConfig } = profile;
   try {
-    agents.set(executor, createAgentApi({
+    const agent = createAgentApi({
       root:data, repositoryRoot, uiToken, provider, acpConfig, executor, executors,
-    }));
+    });
+    agent.store.on('attention', () => { void playTaskAttention().catch(() => {}); });
+    agents.set(executor, agent);
   } catch (error) {
     await Promise.all([...agents.values()].map(agent => agent.close()));
     if (error.code !== 'WORKBENCH_IN_USE') throw error;

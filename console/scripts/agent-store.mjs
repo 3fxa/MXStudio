@@ -218,6 +218,8 @@ export class TaskStore extends EventEmitter {
     const event = this.event(task, type, data);
     this.write(task);
     this.emit(id, event);
+    if (!task.provenance?.bootstrap && (type === 'candidate' || type === 'failed'))
+      this.emit('attention', event);
     return task;
   }
   create(input, { taskId = randomUUID(), provenance = null } = {}) {

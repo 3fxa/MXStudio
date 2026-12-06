@@ -25,6 +25,35 @@ function temporary(t) {
   t.after(() => fs.rmSync(root, { recursive:true, force:true })); return root;
 }
 
+test('attention is emitted once per real candidate or blocked run', t => {
+  const store = new TaskStore(temporary(t));
+  const notifications = [];
+  store.on('attention', event => {
+    const saved = store.get(event.task_id);
+    notifications.push([event.type, saved.status, event.run_id]);
+  });
+
+  const run = store.start(store.create({request:'课程原文'}).task_id);
+  store.progress(run.task_id,run.run_id,{message:'正在整理',client_event_id:'progress'});
+  assert.deepEqual(notifications, []);
+  const result = candidate();
+  const ready = store.result(run.task_id,run.run_id,result);
+  store.result(run.task_id,run.run_id,result);
+  assert.deepEqual(notifications, [['candidate','waiting',run.run_id]]);
+
+  store.answer(run.task_id,ready.candidate);
+  const next = store.start(run.task_id);
+  store.fail(next.task_id,next.run_id,'需要扫码','bilibili_login_required');
+  assert.throws(() => store.fail(next.task_id,next.run_id,'迟到的失败回报'), /已结束或版本已过期/);
+  assert.deepEqual(notifications, [['candidate','waiting',run.run_id],['failed','failed',next.run_id]]);
+
+  const retry = store.start(next.task_id);
+  store.cancel(retry.task_id,retry);
+  const bootstrap = store.start(store.create({request:'示例'}, {provenance:{bootstrap:true}}).task_id);
+  store.result(bootstrap.task_id,bootstrap.run_id,candidate());
+  assert.equal(notifications.length,2);
+});
+
 test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
   assert.equal(courseUrl('直接提供原文'),null);
