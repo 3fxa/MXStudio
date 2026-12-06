@@ -308,11 +308,12 @@
 #review-footer {
   flex: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
   gap: 8px;
   padding-block-start: 12px;
 }
-#approve-controls { justify-content: flex-end; }
-#review-footer #approve-controls { margin: 0; }
 #course-text summary { cursor: pointer; }
 #create-form > label, .output-options legend { color: var(--ink); font-size: var(--font-ui); font-weight: 600; }
 .course-editor {
@@ -586,12 +587,6 @@
 }
 
 .live-main:has(#video-workspace:not([hidden])) { padding-block-start: 12px; }
-@container workspace (min-width: 56rem) {
-  #task-panel:has(#video-workspace:not([hidden])) #review-footer {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-}
 
 .feedback-composer {
   display: grid;

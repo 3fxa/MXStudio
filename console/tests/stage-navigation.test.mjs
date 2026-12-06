@@ -189,7 +189,14 @@ test('previous stages can be browsed without approving or losing the current sta
     await style.evaluate(element => element.remove());
   };
   const approval = page.locator('#approve-button');
-  const next = page.getByRole('button', {name:'下一步', exact:true});
+  const next = page.getByRole('button', {name:'Next', exact:true});
+  const checkNextPosition = async () => {
+    const button = await next.boundingBox();
+    const input = await page.locator('.feedback-composer').boundingBox();
+    assert.ok(button.x >= input.x + input.width);
+    assert.ok(Math.abs(button.y + button.height / 2 - (input.y + input.height / 2)) <= 1);
+    assert.ok(button.x + button.width <= page.viewportSize().width);
+  };
   await page.getByRole('heading', {name:'课程大纲'}).waitFor();
   assert.equal(await content.isVisible(),true);
   assert.equal(await content.locator('li').textContent(), '缓存命中的判断');
@@ -326,13 +333,14 @@ test('previous stages can be browsed without approving or losing the current sta
     const bounds = button.getBoundingClientRect();
     return bounds.width > 0 && bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
   })));
-  assert.ok((await next.boundingBox()).y > (await page.locator('#feedback').boundingBox()).y);
+  await checkNextPosition();
   await next.click();
   assert.equal(await page.locator('#choices .topic-card').count(), 10);
   await checkSharedTopicTypography();
   assert.equal(await courseSource.isVisible(), false);
   assert.ok((await page.locator('#choices').boundingBox()).y < (await feedback.boundingBox()).y);
-  assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
+  await page.setViewportSize({width:420,height:850});
+  await checkNextPosition();
   await next.click();
   assert.equal(await feedback.isVisible(), true);
   assert.equal(await content.locator('ol > li').count(), 5);
@@ -344,7 +352,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal((await content.boundingBox()).width, (await page.locator('#candidate-reading').boundingBox()).width);
   assert.equal(await courseSource.isVisible(), false);
   assert.ok((await content.boundingBox()).y < (await feedback.boundingBox()).y);
-  assert.ok((await next.boundingBox()).y > (await feedback.boundingBox()).y);
+  await checkNextPosition();
   await next.click();
   assert.equal(await page.locator('#motion-frame').isVisible(), true);
   assert.equal(await page.getByRole('navigation', {name:'视频制作进度'}).count(), 0);
@@ -354,9 +362,7 @@ test('previous stages can be browsed without approving or losing the current sta
   const workspaceWidth = (await page.locator('#video-workspace').boundingBox()).width;
   assert.ok(previewBounds.width > workspaceWidth * 0.9);
   assert.ok(previewBounds.y + previewBounds.height >= (await footer.boundingBox()).y - 1);
-  const videoApprove = await approval.boundingBox();
-  const videoFeedback = await feedback.boundingBox();
-  assert.ok(videoApprove.x >= videoFeedback.x + videoFeedback.width);
+  await checkNextPosition();
   assert.equal(await page.getByText('制作说明', {exact:true}).count(), 0);
   const demoEditor = page.frameLocator('#motion-frame');
   await demoEditor.locator('.timeline-toolbar[hidden]').waitFor({state:'attached'});
@@ -364,11 +370,11 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await footer.locator('#approve-button').isVisible(), true);
   assert.equal(await courseSource.isVisible(), false);
   assert.ok((await footer.boundingBox()).y + (await footer.boundingBox()).height <= (await page.viewportSize()).height);
-  assert.equal(await page.getByRole('button', {name:'确认风格，生成关键帧'}).count(), 0);
+  assert.equal(await next.count(), 1);
   assert.equal(await page.locator('#keyframes figure').count(), 0);
-  await page.getByRole('button', {name:'确认短段，制作视频'}).click();
-  await page.getByRole('button', {name:'进入整片预览'}).click();
-  await page.getByRole('button', {name:'确认预览，生成材料包'}).click();
+  await next.click();
+  await next.click();
+  await next.click();
   assert.equal(await courseSource.isVisible(), false);
   const demoPublicationPanel = page.getByRole('region', {name:'小红书发布材料'});
   await demoPublicationPanel.getByRole('button', {name:'复制标题'}).click();
@@ -380,7 +386,7 @@ test('previous stages can be browsed without approving or losing the current sta
     '从一个简单的接龙例子，看懂 KV Cache 怎样用显存换取更少的重复计算。');
   assert.ok(!requests.some(request => request.path.startsWith('/api/tasks/demo/')));
   assert.ok((await page.locator('#artifacts').boundingBox()).y < (await feedback.boundingBox()).y);
-  assert.ok((await approval.boundingBox()).y > (await feedback.boundingBox()).y);
+  await checkNextPosition();
   const demoDownload = page.waitForEvent('download');
   await page.getByRole('button', {name:'下载完整材料包 ZIP'}).click();
   assert.equal((await demoDownload).suggestedFilename(), 'MXStudio.zip');
@@ -514,7 +520,7 @@ test('previous stages can be browsed without approving or losing the current sta
 
   Object.assign(task, {stage:8, candidate:candidate(8,'整片已生成'), status:'waiting'});
   await page.reload();
-  await page.getByRole('button', {name:'确认预览，生成材料包'}).waitFor();
+  await next.waitFor();
   assert.equal(await page.locator('#motion-frame').isVisible(), true);
   assert.equal(await feedback.locator('details, select').count(), 0);
   await feedbackInput.fill('把 12 秒时的字幕留久一点');
@@ -527,10 +533,9 @@ test('previous stages can be browsed without approving or losing the current sta
   task.platforms = ['xhs'];
   const review = task.candidate;
   await page.reload();
-  const prepareMaterials = page.getByRole('button', {name:'确认预览，生成发布材料'});
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST'),
-    prepareMaterials.click(),
+    next.click(),
   ]);
   assert.deepEqual(requests.findLast(request => request.path.endsWith('/approve')).body, {
     candidate_id:review.candidate_id, sha256:review.sha256, choice:'',
@@ -568,7 +573,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.locator('#candidate-reading').isVisible(), false);
   assert.equal(await page.locator('#keyframes img').count(), 0);
   assert.equal(await page.getByRole('button', {name:'下载完整材料包 ZIP'}).count(), 0);
-  assert.equal(await page.getByRole('button', {name:'确认收件，完成任务'}).isVisible(), true);
+  await checkNextPosition();
 
   const coverRow = publicationPanel.getByRole('button', {name:'打开封面所在文件夹'});
   const videoRow = publicationPanel.getByRole('button', {name:'打开视频所在文件夹'});

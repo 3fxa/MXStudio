@@ -432,7 +432,7 @@ function showCandidate(candidate, canApprove) {
   showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null);
   if (!candidate) {
     $('#approve-form').hidden = true;
-    $('#approve-controls').hidden = true;
+    $('#approve-button').hidden = true;
     return;
   }
   const isTopic = candidate.stage === 2;
@@ -469,10 +469,7 @@ function showCandidate(candidate, canApprove) {
   }
   const selectedChoice = demo ? demoChoices.get(candidate.stage) : task.decisions.find(d => d.candidate_id === candidate.candidate_id)?.choice;
   $('#approve-form').hidden = !canApprove && !candidate.choices.length;
-  $('#approve-controls').hidden = !canApprove;
-  $('#approve-button').textContent = candidate.stage <= 4 ? '下一步' : task.workflow === workflow ? ({
-    5:'确认风格，生成关键帧', 6:task.video_flow === 'mx-studio-short-preview' ? '确认短段，制作视频' : '确认关键帧，制作视频', 7:'进入整片预览', 8:showsPublishingMaterials() ? '确认预览，生成发布材料' : '确认预览，生成材料包', 9:'确认收件，完成任务'
-  })[candidate.stage] : candidate.draft_receipt ? '完成草稿交接' : '确认并继续';
+  $('#approve-button').hidden = !canApprove;
   $('#choices').classList.toggle('topic-choices', isTopic);
   $('#choices').replaceChildren(...candidate.choices.map((choice, i) => {
     const label = document.createElement('label'), input = document.createElement('input');
