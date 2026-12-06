@@ -57,7 +57,7 @@ export function readMotionPlan(workspace, format, relative, submitted) {
   for (const name of dependencies) {
     check(typeof name === 'string' && /^[\w./-]+$/.test(name) && !name.split('/').some(p => !p || p === '.' || p === '..')
       && !name.startsWith('/') && !/\.(?:html?|mjs|cjs|exe|py)$/i.test(name), '工程依赖须使用安全的相对资源路径');
-    check(submitted.includes(name), '请在 artifacts 同时提交工程依赖：' + name);
+    if (submitted !== null) check(submitted.includes(name), '请在 artifacts 同时提交工程依赖：' + name);
     const dependency = safeFile(workspace, name);
     check(fs.statSync(dependency).size <= 64 * 1024 * 1024, '工程依赖超过64MB');
   }

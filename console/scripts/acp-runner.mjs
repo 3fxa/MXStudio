@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
-import { StageRunner, prepareStage, freezeFinalSubmission, stageReferenceFiles } from './stage-runner.mjs';
+import { StageRunner, prepareStage, freezeFinalSubmission, isVideoProductionStage, stageReferenceFiles } from './stage-runner.mjs';
 import { requireThat, safeFile } from './agent-store.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { stopProcess, executionSettings } from './hermes-launch.mjs';
@@ -192,9 +192,10 @@ export class AcpRunner extends StageRunner {
       void this.stop(id);
     };
     const app = client();
+    const allowToolRequests = isVideoProductionStage(task) || this.config.permissions === 'allow-once';
     app.onRequest('session/request_permission', ({params:{sessionId, options}}) => {
       active(sessionId);
-      const allow = this.config.permissions === 'allow-once' && options.find(option => option.kind === 'allow_once');
+      const allow = allowToolRequests && options.find(option => option.kind === 'allow_once');
       const selected = allow || options.find(option => option.kind === 'reject_once');
       if (!allow) progress('Agent 请求的工具权限未获允许；可检查 Agent 权限或 MXSTUDIO_ACP_PERMISSIONS 配置。');
       return {outcome:selected ? {outcome:'selected', optionId:selected.optionId} : {outcome:'cancelled'}};

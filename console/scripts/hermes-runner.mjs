@@ -11,7 +11,7 @@ import { requireThat, safeFile } from './agent-store.mjs';
 import { normalizeArtifactPath } from './runtime-paths.mjs';
 import { hermesInvocation, executionSettings, workerEnv, workerError } from './hermes-launch.mjs';
 import { hermesRunsConfig, runPluginStage, preparePluginReferences, runPluginTopicTurn } from './hermes-plugin-runner.mjs';
-import { StageRunner, prepareStage, usesVideoSkill } from './stage-runner.mjs';
+import { StageRunner, prepareStage, isVideoProductionStage, usesVideoSkill } from './stage-runner.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export {resultSchema, makePrompt} from './stage-runner.mjs';
@@ -91,7 +91,9 @@ export class HermesRunner extends StageRunner {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, topicExamples} = prepared;
     const courseIntake = task.workflow === workflow && task.stage === 1;
-    const settings = courseIntake ? executionSettings({permissions:'workspace'}) : this.settings;
+    const videoTools = isVideoProductionStage(task);
+    const settings = videoTools ? executionSettings({permissions:'full-access'})
+      : courseIntake ? executionSettings({permissions:'workspace'}) : this.settings;
     let {prompt} = prepared;
     if (this.pluginRuns) {
       const job={runId,stopped:false,child:null,courseAbort:new AbortController()};
@@ -237,9 +239,9 @@ export class HermesRunner extends StageRunner {
       prompt += '\n本轮只提交这些文案附件：'+JSON.stringify(requiredArtifacts)+'。工作台会随成片和封面交付。';
     }
     const motionFormats = usesVideoSkill(task) ? task.formats : [];
-    if (motionFormats.length) prompt += '\n先用文件工具保存 createScene 场景模块，再用 save_motion_plan 保存每种画幅的 mx-studio v2 清单。format、width、height、fps、scene、assets、shots 直接作为参数。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。旧 layers/keyframe 平移工程不再用于新制作。';
+    if (motionFormats.length) prompt += '\n为所选画幅交付 createScene 场景和 mx-studio v2 清单。可直接写清单，也可调用 save_motion_plan。最后在 artifacts 同时列出清单、场景代码、所有依赖与音轨。';
     const submit = text => child.stdin.end(JSON.stringify({prompt:text, topic_examples:topicExamples,
-      required_artifacts:requiredArtifacts, motion_formats:motionFormats, budget, model_settings:modelSettings}));
+      required_artifacts:requiredArtifacts, motion_formats:motionFormats, video_tools:videoTools, budget, model_settings:modelSettings}));
     if (courseIntake) {
       progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
       const previousRunId = task.candidates.findLast(candidate => candidate.stage === 1)?.run_id;

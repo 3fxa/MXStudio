@@ -327,6 +327,7 @@ def main():
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     chat = request.get("chat", False)
     topic_turn = request.get("topic_turn", False)
+    video_tools = request.get("video_tools") is True and not (chat or topic_turn)
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
@@ -362,7 +363,7 @@ def main():
             from hermes_voice import register_voice_tools
             register_voice_tools(run_id, request["motion_formats"], emit)
         toolsets.append("mxstudio_motion")
-    if not chat and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
+    if not chat and not video_tools and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
         toolsets.append("terminal")
     cwd = str(Path.cwd())
     # Set the guards before tool initialization. Each worker owns a single cwd.
@@ -381,6 +382,9 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
+    if video_tools:
+        from agent.skill_utils import parse_config_string_list
+        arguments["disabled_toolsets"] = parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets"))
     reason = reasoning_config(config, model, selected.get("effort"))
     if reason is not None:
         arguments["reasoning_config"] = reason
@@ -413,7 +417,8 @@ def main():
         arguments.update(max_tokens=8192, request_overrides={"extra_body": {"response_format": {
             "type": "json_schema", "json_schema": {"name": "workspace_edit", "strict": True, "schema": schema}}}})
     agent = AIAgent(
-        model=model, enabled_toolsets=[] if structured_edit or topic_turn else toolsets, cwd=cwd, quiet_mode=True,
+        model=model, enabled_toolsets=None if video_tools else [] if structured_edit or topic_turn else toolsets,
+        cwd=cwd, quiet_mode=True,
         skip_context_files=True, skip_memory=True, skip_background_review=True,
         session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
         tool_start_callback=tool_activity if not chat else None,

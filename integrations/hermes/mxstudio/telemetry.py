@@ -1,4 +1,4 @@
-"""Metadata-only observer for installed Hermes streaming and lifecycle hooks."""
+"""Run-scoped Hermes tool access and metadata-only streaming observation."""
 import functools
 import json
 import time
@@ -79,7 +79,7 @@ def register_telemetry(ctx, task_class):
             return
         try:
             task = task_class(ctx, session_id)
-            if not tool_name.startswith("mxstudio_"):
+            if not (task.info.get("video_tools") is True or tool_name.startswith("mxstudio_")):
                 raise ValueError("本轮只使用工作台绑定工具")
             task.event("tool_started", tool=tool_name)
         except (OSError, ValueError, KeyError, TypeError):

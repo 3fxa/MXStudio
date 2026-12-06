@@ -172,6 +172,23 @@ class FileTransactions(unittest.TestCase):
         self.assertTrue(self.task.submit(result)['submitted'])
 
 class StreamingMetadata(unittest.TestCase):
+    def test_other_tools_are_allowed_only_for_active_video_runs(self):
+        hooks = {}
+        info = {}
+        task = SimpleNamespace(info=info, event=Mock())
+        telemetry = module('telemetry')
+        ctx = SimpleNamespace(register_hook=hooks.__setitem__)
+        with patch.object(telemetry, 'install_stream_metrics'):
+            create_task = Mock(return_value=task)
+            telemetry.register_telemetry(ctx, create_task)
+        before = hooks['pre_tool_call']
+        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
+        info['video_tools'] = True
+        self.assertIsNone(before('vision_analyze', {}, session_id='mxstudio-test'))
+        task.event.assert_called_once_with('tool_started', tool='vision_analyze')
+        create_task.side_effect = ValueError('stale')
+        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
+
     def test_real_chunk_counts_do_not_include_content(self):
         class Stream:
             def _count_chunk(self,diag,chunk): diag['chunks']=diag.get('chunks',0)+1
@@ -183,7 +200,7 @@ class StreamingMetadata(unittest.TestCase):
             chunk=SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(tool_calls=[
                 SimpleNamespace(function=SimpleNamespace(arguments='SECRET 命令'))]))])
             stream._count_chunk(diag,chunk)
-            diag['mxstudio_reported_at']=0
+            diag['mxstudio_reported_at']=time.monotonic()-3
             stream._count_chunk(diag,chunk)
         self.assertEqual(events[-1][1]['chunks'],2)
         self.assertEqual(events[-1][1]['argument_bytes'],len('SECRET 命令'.encode())*2)

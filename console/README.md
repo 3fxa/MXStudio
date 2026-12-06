@@ -4,6 +4,8 @@
 
 启动器默认使用受限文件工具。可通过 `--permissions workspace` 或 `--permissions full-access` 选择执行权限，亦可设置 `MXSTUDIO_HERMES_PERMISSIONS`。工作台会显示当前权限模式，每次运行的模式记录在任务的 `execution.json`。
 
+第 6、7 步视频制作使用执行器可用的完整工具集，可在提交前用 `render-draft-frames.mjs` 试渲染，并调用视觉工具检查画面。接入方式见 [Agent 接入指南](../docs/agent-integration.md#视频制作工具与抽帧)。
+
 从课程输入、选题到视频制作与材料包的网页工作台。Hermes 与 Codex 使用同一个 `mx-studio` 视频制作 Skill。控制台内嵌 Motion Showreel 的预览框，可查看当前制作阶段和逐镜成果。
 
 ## 启动

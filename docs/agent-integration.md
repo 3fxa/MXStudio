@@ -96,6 +96,12 @@ hermes mxstudio check
 
 多 profile 的 Hermes 使用宿主网关统一承载；不要直接为 `profiles/` 下的配置重复启动网关。独立服务也可使用 profiles 目录外的专用 `HERMES_HOME`。当前依赖共享任务盘，尚未提供多人账号隔离和无共享盘传输。`full-access` 的命令工具继承服务账号权限，工作目录不是操作系统沙箱。[Hermes API Server 文档](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
 
+## 视频制作工具与抽帧
+
+第 6、7 步允许 Agent 选择制作 Skill 和工具。Hermes SDK 使用其完整工具集，Hermes 全局禁用设置、工具依赖与各服务的凭据仍生效。ACP 保留 Agent 自己的权限模式，并在这两步接受协议提供的单次许可选项。Hermes Runs 在这两步开放 `mxstudio_run_command`，其他工具来自网关的 `platform_toolsets.api_server` 配置。若该配置只有 `mxstudio`，例如前面的专用配置，需在网关另外启用 `vision` 等所需工具。
+
+持续场景在提交前可试渲染。在任务工作目录执行 `node <运行时路径>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径> [全片秒数...]`。清单采用仓库的 [场景格式](../console/scripts/motion-format.md)，省略时间时抽取前段、中段和后段。命令返回任务内的 PNG 路径，可交给已配置的视觉工具分析。试渲染的截图不属于正式提交的附件。
+
 ## 任务和人工确认如何流转
 
 1. 用户从工作台创建任务并启动当前阶段。服务记录 `task_id`、阶段、`revision`，为本次运行分配新的 `run_id`。

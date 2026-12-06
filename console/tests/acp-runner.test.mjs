@@ -165,13 +165,20 @@ test('ACP supports terminal JSON without a result file and scopes client file ac
   }
 });
 
-test('ACP permission choices reject by default and never select allow-always', async t => {
-  for (const permissions of ['deny','allow-once']) {
-    const {store,runner,task} = setup(t,'permission',4,permissions);
+test('ACP grants one-time tool requests in video production with stage-specific defaults', async t => {
+  for (const [stage,permissions,expected] of [[4,'deny','no'],[4,'allow-once','yes'],[6,'deny','yes']]) {
+    const {store,runner,task} = setup(t,'permission',stage === 6 ? 4 : stage,permissions);
+    if (stage === 6) {
+      const narration = store.start(task.task_id,{provider:'acp'});
+      fs.writeFileSync(path.join(store.workspace(task.task_id),'narration.md'),'测试口播。');
+      const {candidate} = store.result(task.task_id,narration.run_id,{kind:'candidate',summary:'口播',
+        content:'测试口播。',choices:[],artifacts:['narration.md']});
+      assert.equal(store.answer(task.task_id,candidate).task.stage,6);
+    }
     await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
     assert.equal(store.get(task.task_id).status,'waiting',store.get(task.task_id).error);
     const permission = JSON.parse(fs.readFileSync(path.join(store.workspace(task.task_id),'permission.json')));
-    assert.equal(permission.outcome.optionId,permissions === 'deny' ? 'no' : 'yes');
+    assert.equal(permission.outcome.optionId,expected);
   }
 });
 

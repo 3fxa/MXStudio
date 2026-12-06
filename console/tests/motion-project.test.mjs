@@ -38,6 +38,20 @@ test('new production accepts only scene manifests and submitted dependency snaps
   assert.throws(() => read({...plan, shots:[{...plan.shots[0], captions:[[0,2,'越界']]}]}), /字幕/);
 });
 
+test('draft frames use the real scene renderer before artifact submission', t => {
+  const {folder, plan} = fixture(t);
+  const manifest = 'portrait_3_4.json';
+  fs.writeFileSync(path.join(folder, manifest), JSON.stringify(plan));
+  const script = fileURLToPath(new URL('../scripts/render-draft-frames.mjs', import.meta.url));
+  const result = JSON.parse(execFileSync(process.execPath, [script, 'portrait_3_4', manifest, '0.25', '1.5'], {cwd:folder, encoding:'utf8'}));
+  assert.deepEqual(result.frames.map(frame => frame.time_seconds), [0.25,1.5]);
+  const [first, second] = result.frames.map(frame => fs.readFileSync(path.join(folder, frame.path)));
+  assert.equal(first.subarray(1,4).toString(), 'PNG');
+  assert.equal(second.subarray(1,4).toString(), 'PNG');
+  assert.notDeepEqual(first, second);
+  assert.equal(fs.existsSync(path.join(folder, path.dirname(result.frames[0].path), 'project')), false);
+});
+
 test('scene preview freezes assets, preserves the global clock and isolates the editor', async t => {
   const {folder, plan} = fixture(t), project = path.join(folder, 'project');
   const longCaption = '共享内存是线程块内的工作台，Global Memory 是容量更大的远处仓库。'.repeat(3);
