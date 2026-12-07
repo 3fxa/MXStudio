@@ -184,13 +184,51 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.equal(fs.readFileSync(copiedSubtitles, 'utf8'), raw);
   const copiedTranscript = path.join(forkDirectory, 'candidates', current.candidate_id, current.artifacts[0].sha256);
   assert.equal(fs.readFileSync(copiedTranscript, 'utf8'), markdown);
-  assert.ok(makePrompt(fork, repositoryRoot, store.workspace(fork.task_id), [copiedSubtitles]).includes(copiedTranscript));
+  const forkPrompt = makePrompt(fork, repositoryRoot, store.workspace(fork.task_id), [copiedSubtitles]);
+  assert.ok(forkPrompt.includes(copiedTranscript));
+  assert.ok(!forkPrompt.includes(copiedSubtitles));
   fs.writeFileSync(copiedSubtitles, '分叉字幕');
   assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
   assert.deepEqual(store.get(id), next);
 
   const imported = store.start(store.create({ request: raw }).task_id);
   assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
+});
+
+test('confirmed transcripts replace inline subtitles while preserving user directions', t => {
+  const store = new TaskStore(temporary(t));
+  const directions = '制作一条 60 秒竖屏视频。';
+  const audience = '面向初学者。';
+  const subtitle = '课堂演示：生成 20 个选题。';
+  const srt = '1\r\n00:00:01,000 --> 00:00:03,000\r\n' + subtitle
+    + '\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n第二段原字幕';
+  const vtt = 'WEBVTT\n\nNOTE 原字幕备注\n\ncue-1\n00:01.000 --> 00:03.000 align:start\n' + subtitle
+    + '\n\n00:03.000 --> 00:05.000\n第二段原字幕';
+  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 10], ['lecture.srt\n' + srt, 3]]) {
+    const brief = topicCount === 10 ? directions : '生成 3 个选题。\n' + directions;
+    const request = [brief, subtitles, audience].join('\n\n');
+    const intake = store.start(store.create({request}).task_id);
+    const id = intake.task_id;
+    const workspace = store.workspace(id);
+    assert.ok(makePrompt(intake, repositoryRoot, workspace).includes(subtitle));
+    const transcript = courseTranscriptPath(intake.run_id);
+    const file = path.join(workspace, transcript);
+    fs.mkdirSync(path.dirname(file), {recursive:true});
+    fs.writeFileSync(file, '已整理的课程正文。\n');
+    const {candidate: approved} = store.result(id, intake.run_id, {...candidate(), artifacts:[transcript]});
+    store.answer(id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+    const started = store.start(id);
+    assert.equal(started.topic_count, topicCount);
+    for (const stage of [2, 4, 9]) {
+      const prompt = makePrompt({...started, stage}, repositoryRoot, workspace);
+      const data = JSON.parse(prompt.split('\n').at(-1).replace(/^任务资料：/, ''));
+      assert.equal(data.request, brief + '\n\n' + audience);
+      assert.doesNotMatch(prompt, /第二段原字幕|cue-1|原字幕备注/);
+    }
+    assert.equal(store.get(id).request, request);
+    store.feedback(id, {run_id:started.run_id, revision:started.revision, target_stage:1, message:'修订逐字稿'});
+    assert.ok(makePrompt(store.start(id), repositoryRoot, workspace).includes(subtitle));
+  }
 });
 
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {

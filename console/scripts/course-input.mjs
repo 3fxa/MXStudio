@@ -2,9 +2,48 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
+import { courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
+
+const subtitleTiming = /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m;
+const webVttHeader = /^\uFEFF?WEBVTT(?:[ \t][^\n]*)?$/m;
+const subtitleFilename = /(?:^|\n)[^\n]+\.(?:srt|vtt|txt|md)[ \t]*$/i;
 
 export function hasSubtitleCues(text) {
-  return /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m.test(text);
+  return subtitleTiming.test(text);
+}
+
+export function approvedCourseTranscript(task) {
+  if (task.workflow !== workflow) return;
+  const decision = task.decisions?.find(item => item.stage === 1);
+  if (!decision) return;
+  const candidate = task.candidates?.find(item => item.stage === 1
+    && item.candidate_id === decision.candidate_id && item.sha256 === decision.sha256);
+  const artifact = candidate?.artifacts?.find(file => file.path === courseTranscriptPath(candidate.run_id));
+  if (artifact) return { candidate, artifact };
+}
+
+export function courseRequestForStage(task) {
+  const request = task.request || '';
+  if (task.stage <= 1 || !hasSubtitleCues(request) || !approvedCourseTranscript(task)) return request;
+
+  let webVtt = false;
+  const blocks = request.replace(/\r\n?/g, '\n').split(/\n(?:[ \t]*\n)+/);
+  return blocks.map(block => {
+    const header = block.search(webVttHeader);
+    if (header >= 0) {
+      webVtt = true;
+      return block.slice(0, header).trimEnd().replace(subtitleFilename, '');
+    }
+    if (webVtt && /^(?:NOTE(?:[ \t][^\n]*)?|STYLE|REGION)(?:\n|$)/.test(block)) return '';
+    const timing = block.search(subtitleTiming);
+    if (timing < 0) {
+      webVtt = false;
+      return block;
+    }
+    const leading = block.slice(0, timing).split('\n').slice(0, -1);
+    if (/^\s*\d+\s*$/.test(leading.at(-1) || '') || (webVtt && leading.length === 1)) leading.pop();
+    return leading.join('\n').trimEnd().replace(subtitleFilename, '');
+  }).map(block => block.trim()).filter(Boolean).join('\n\n');
 }
 
 export function courseSubtitleFiles(runDirectory) {

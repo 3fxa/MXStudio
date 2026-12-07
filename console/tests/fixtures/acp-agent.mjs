@@ -47,7 +47,8 @@ async function handle(message) {
   } else if (message.method === 'session/prompt') {
     promptId = message.id;
     const prompt = message.params.prompt[0].text;
-    const stage = Number(prompt.match(/只执行第 (\d) 步/)[1]);
+    const topicRequest = prompt.match(/^返回 (\d+) 个不同的选题标题，放入 choices；/m);
+    const stage = topicRequest ? 2 : Number(prompt.match(/只执行第 (\d) 步/)[1]);
     const base = {sessionId};
     notify({sessionUpdate:'tool_call',toolCallId:'one',title:'Do not relay secret command',kind:'edit',status:'in_progress'});
     if (mode === 'crash') process.exit(4);
@@ -70,8 +71,7 @@ async function handle(message) {
     }
     if (stage === 2) {
       if (sessions !== 1) throw Error('选题应由主 Agent 在同一轮交付');
-      if (!prompt.includes('按需在当前会话调用子 Agent 工具')) throw Error('未告知按需审核能力');
-      const count = Number(prompt.match(/恰好 (\d+) 个不同的标题/)[1]);
+      const count = Number(topicRequest[1]);
       result.choices = Array.from({length:count}, (_, index) => '标题 '+(index+1));
       result.choice_details = result.choices.map(() => '解释课程中的原理。用一个例子说明它如何发挥作用。');
       if (mode === 'topic-revision') result.choices[0] = '改写后更具体的标题';

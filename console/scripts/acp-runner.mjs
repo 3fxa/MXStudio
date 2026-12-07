@@ -7,7 +7,7 @@ import { StageRunner, prepareStage, freezeFinalSubmission, isVideoProductionStag
 import { requireThat, safeFile } from './agent-store.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { stopProcess, executionSettings } from './hermes-launch.mjs';
-import { readCourse } from './course-input.mjs';
+import { approvedCourseTranscript, readCourse } from './course-input.mjs';
 import { workflow, courseTranscriptPath } from '../public/production-workflow.mjs';
 
 export function acpConfig(env = process.env) {
@@ -199,6 +199,7 @@ export class AcpRunner extends StageRunner {
       return {outcome:selected ? {outcome:'selected', optionId:selected.optionId} : {outcome:'cancelled'}};
     });
     const taskDir = this.store.directory(id);
+    const hasApprovedTranscript = task.stage > 1 && approvedCourseTranscript(task);
     const allowedFiles = new Map();
     const allow = (root, name) => allowedFiles.set(path.resolve(root,name), () => safeFile(root,name));
     for (const name of stageReferenceFiles(task)) allow(this.repositoryRoot, name);
@@ -211,7 +212,7 @@ export class AcpRunner extends StageRunner {
       const candidate = task.candidates.find(c => c.candidate_id === decision.candidate_id && c.sha256 === decision.sha256);
       if (!candidate) continue;
       for (const artifact of candidate.artifacts) allow(taskDir, 'candidates/'+candidate.candidate_id+'/'+artifact.sha256);
-      if (decision.stage === 1 && fs.existsSync(path.join(taskDir,'runs',candidate.run_id,'course'))) allowSubtitles(candidate.run_id);
+      if (decision.stage === 1 && !hasApprovedTranscript && fs.existsSync(path.join(taskDir,'runs',candidate.run_id,'course'))) allowSubtitles(candidate.run_id);
     }
     app.onRequest('fs/read_text_file', ({params:{sessionId, path:file, line, limit}}) => {
       active(sessionId);

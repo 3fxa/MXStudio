@@ -12,6 +12,7 @@ import { AcpRunner, acpConfig } from '../scripts/acp-runner.mjs';
 import { TaskStore } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { agentModelSettings } from '../scripts/agent-model-settings.mjs';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
@@ -134,9 +135,19 @@ test('ACP handshake, file callbacks, progress and immutable narration work throu
 });
 
 test('ACP publishes main Agent topics directly and preserves requested counts', async t => {
-  const {store,runner,task} = setup(t,'topic-revision',2);
-  task.request = '课程专有正文';
+  const {store,runner,task} = setup(t,'topic-revision',1);
+  task.request = '课程选题\n\n1\n00:00:01,000 --> 00:00:03,000\n字幕中说生成 15 个选题。';
   store.write(task);
+  const intake = store.start(task.task_id,{provider:'acp'});
+  const transcript = courseTranscriptPath(intake.run_id);
+  const file = path.join(store.workspace(task.task_id),transcript);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,'课程专有正文\n');
+  const {candidate} = store.result(task.task_id,intake.run_id,{
+    kind:'candidate',summary:'课程资料',content:'课程大纲',choices:[],artifacts:[transcript]
+  });
+  store.answer(task.task_id,{candidate_id:candidate.candidate_id,sha256:candidate.sha256});
+
   await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
   const current = store.get(task.task_id);
   assert.equal(current.status,'waiting',current.error);
@@ -144,6 +155,9 @@ test('ACP publishes main Agent topics directly and preserves requested counts', 
   assert.equal(current.candidate.choices[0],'改写后更具体的标题');
   assert.equal(current.candidate.choices[1],'标题 2');
   assert.ok(!current.events.some(event => event.message?.includes('正在盲审')));
+  const prompt = fs.readFileSync(path.join(store.directory(task.task_id),'runs',current.run_id,'prompt.txt'),'utf8');
+  assert.doesNotMatch(prompt,/字幕中说|00:00:01,000/);
+  assert.ok(prompt.includes(candidate.artifacts[0].sha256));
   store.feedback(task.task_id, {target_stage:2, run_id:current.run_id, revision:current.revision, message:'我需要 20 个'});
   await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
   const revised = store.get(task.task_id);

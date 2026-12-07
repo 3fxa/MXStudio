@@ -51,14 +51,31 @@ test('native intake exposes acquired subtitles and uses a new relative transcrip
   const store = new TaskStore(path.join(root,'tasks'));
   const task = store.start(store.create({request:'从带时间字幕制作课程视频。'}).task_id);
   const {prompt, runDir, workspace} = prepareStage(task,store,repositoryRoot);
-  const subtitles = path.join(runDir,'course','captions.vtt');
+  const subtitles = path.join(runDir,'course','course.zh.vtt');
   fs.mkdirSync(path.dirname(subtitles),{recursive:true});
   fs.writeFileSync(subtitles,'WEBVTT');
   const native = preparePluginReferences(store,task,repositoryRoot,prompt+'\n'+JSON.stringify([subtitles]));
-  assert.ok(native.includes(workspace));
-  assert.ok(native.includes('reference/course/captions.vtt'));
-  assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
-  assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
+  assert.ok(native.includes(JSON.stringify(workspace)));
+  assert.ok(native.includes('reference/course/course.zh.vtt'));
+  const transcriptPath = courseTranscriptPath(task.run_id);
+  assert.ok(native.includes(JSON.stringify({path:transcriptPath,content:'在此填入逐字稿正文',expected_sha256:null})));
+  assert.equal(fs.readFileSync(path.join(runDir,'references/course/course.zh.vtt'),'utf8'),'WEBVTT');
+
+  const transcript = path.join(workspace, transcriptPath);
+  fs.mkdirSync(path.dirname(transcript), {recursive:true});
+  fs.writeFileSync(transcript, '已确认的逐字稿。\n');
+  const {candidate} = store.result(task.task_id, task.run_id, {
+    kind:'candidate', summary:'课程资料', content:'等待确认', choices:[], artifacts:[transcriptPath]
+  });
+  store.answer(task.task_id, {candidate_id:candidate.candidate_id, sha256:candidate.sha256});
+  const next = store.start(task.task_id);
+  const stage = prepareStage(next, store, repositoryRoot);
+  const nextNative = preparePluginReferences(store, next, repositoryRoot, stage.prompt);
+  assert.ok(nextNative.includes(transcriptPath));
+  assert.ok(!fs.existsSync(path.join(stage.runDir,'references/course')));
+  assert.doesNotMatch(nextNative, /course\.zh\.vtt/);
+  const nextTranscript = path.join(stage.runDir,'references/candidates',candidate.candidate_id,candidate.artifacts[0].sha256);
+  assert.equal(fs.readFileSync(nextTranscript,'utf8'),'已确认的逐字稿。\n');
 });
 
 test('topic run records the exact Skill and dispatched prompt', t => {
