@@ -12,14 +12,13 @@ function verifyRouting(repositoryRoot) {
   for (let stage = 1; stage <= 9; stage++) {
     const task = { workflow: 'codex-materials-v1', stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
-    assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
       const skill = path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md');
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
-      assert.match(prompt, /恰好 10 个.*choice_details/);
-      assert.match(prompt, /choice_details 与标题逐一对应。每题说明约 30～50 字/);
-      assert.match(prompt, /优先用一句话.*必要时用第二句.*省略.*「知识点：」「说明：」/);
+      assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
+      assert.doesNotMatch(prompt, /3–5 分钟|30～50 字|推荐顺序/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
@@ -37,6 +36,7 @@ function verifyRouting(repositoryRoot) {
     }
     if (stage === 8) {
       assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
+      assert.match(prompt,/合并为一次工具调用/);
       assert.ok(!prompt.includes(path.join(repositoryRoot,'.agents/skills/script-to-video/SKILL.md')));
     }
   }
@@ -48,6 +48,15 @@ function verifyRouting(repositoryRoot) {
       const prompt = makePrompt(task, repositoryRoot, '/workspace');
       assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
       assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+      if (stage === 6) {
+        assert.match(prompt, /完成短段工程后立即提交/);
+        assert.match(prompt, /不自行截图、渲染草稿帧、调用视觉工具/);
+        assert.doesNotMatch(prompt, /render-draft-frames\.mjs/);
+      } else {
+        assert.match(prompt, /render-draft-frames\.mjs/);
+        assert.match(prompt, /最多三次看图工具调用/);
+        assert.match(prompt, /不逐帧扫描/);
+      }
       assert.ok(!prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }

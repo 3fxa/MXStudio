@@ -1,7 +1,18 @@
-"""Metadata-only observer for installed Hermes streaming and lifecycle hooks."""
+"""Run-scoped Hermes tool access and metadata-only streaming observation."""
 import functools
 import json
 import time
+
+try:
+    from .trace import append_trace
+except ImportError:
+    # The SDK worker loads telemetry directly from its file path.
+    import importlib.util
+    from pathlib import Path
+    _spec = importlib.util.spec_from_file_location('mxstudio_plugin_trace', Path(__file__).with_name('trace.py'))
+    _module = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_module)
+    append_trace = _module.append_trace
 
 
 def install_stream_metrics(callback):
@@ -59,12 +70,21 @@ def register_telemetry(ctx, task_class):
 
     install_stream_metrics(chunk)
 
-    def request(session_id=None, api_call_count=0, **_):
+    def save_trace(task, kind, **data):
+        try:
+            append_trace(task.run / "trace.jsonl", kind, **data)
+        except (OSError, ValueError, TypeError) as error:
+            task.event("trace_error", error=type(error).__name__)
+
+    def request(session_id=None, api_call_count=0, **info):
         if task := task_for(session_id):
+            save_trace(task, "model_request", session_id=session_id, api_call_count=api_call_count, **info)
             task.event("model_request", count=api_call_count)
 
-    def completed(session_id=None, api_duration=None, first_chunk_at=None, started_at=None, usage=None, **_):
+    def completed(session_id=None, api_duration=None, first_chunk_at=None, started_at=None, usage=None, **info):
         if task := task_for(session_id):
+            info.pop("assistant_message", None)
+            save_trace(task, "model_response", session_id=session_id, api_duration=api_duration, first_chunk_at=first_chunk_at, started_at=started_at, usage=usage, **info)
             metrics = {}
             if isinstance(api_duration, (int, float)):
                 metrics["seconds"] = round(api_duration, 2)
@@ -79,14 +99,14 @@ def register_telemetry(ctx, task_class):
             return
         try:
             task = task_class(ctx, session_id)
-            if not tool_name.startswith("mxstudio_"):
-                raise ValueError("本轮只使用工作台绑定工具")
+            save_trace(task, "tool_start", name=tool_name, arguments=args)
             task.event("tool_started", tool=tool_name)
         except (OSError, ValueError, KeyError, TypeError):
             return {"action": "block", "message": "工作台本轮已关闭或不允许此工具。"}
 
     def after(tool_name, args, result, session_id=None, duration_ms=0, **_):
         if task := task_for(session_id):
+            save_trace(task, "tool_end", name=tool_name, arguments=args, result=result, duration_ms=duration_ms)
             try:
                 data = json.loads(result) if isinstance(result, str) else result
             except (ValueError, TypeError):
@@ -99,6 +119,10 @@ def register_telemetry(ctx, task_class):
                 metrics["error"] = bool(data.get("error"))
             task.event("tool_completed", **metrics)
 
-    for name, callback in (("pre_api_request", request), ("post_api_request", completed),
+    def failed(session_id=None, **info):
+        if task := task_for(session_id):
+            save_trace(task, "model_error", session_id=session_id, **info)
+
+    for name, callback in (("pre_api_request", request), ("post_api_request", completed), ("api_request_error", failed),
                            ("pre_tool_call", before), ("post_tool_call", after)):
         ctx.register_hook(name, callback)

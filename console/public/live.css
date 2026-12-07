@@ -9,6 +9,7 @@
   --font-small: 12px;
   --font-ui: 13px;
   --font-reading: 14px;
+  --reading-line-height: 1.75;
   --font-item-title: 16px;
   --font-section-title: 18px;
   --font-page-title: 22px;
@@ -307,11 +308,12 @@
 #review-footer {
   flex: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
   gap: 8px;
   padding-block-start: 12px;
 }
-#approve-controls { justify-content: flex-end; }
-#review-footer #approve-controls { margin: 0; }
 #course-text summary { cursor: pointer; }
 #create-form > label, .output-options legend { color: var(--ink); font-size: var(--font-ui); font-weight: 600; }
 .course-editor {
@@ -320,7 +322,6 @@
   border: 1px solid #bdc2cc;
   border-radius: 8px;
 }
-.course-editor:focus-within { border-color: var(--purple); }
 #request {
   min-height: 3lh;
   max-height: 14lh;
@@ -333,7 +334,7 @@
   overflow-y: auto;
 }
 #request:focus { outline: none; }
-.course-editor:has(#request:focus-visible) { outline: 2px solid var(--purple); outline-offset: 1px; }
+.course-editor:has(#request:focus-visible) { outline: 2px solid var(--purple); outline-offset: -2px; }
 .course-import {
   position: relative;
   margin-top: 8px;
@@ -410,11 +411,13 @@
   font-weight: 600;
   line-height: 1.5;
 }
+.candidate-markdown, .live .topic-card > label {
+  font-size: var(--font-reading);
+  line-height: var(--reading-line-height);
+}
 .candidate-markdown {
   max-inline-size: 44em;
   margin: 16px 0 24px;
-  font-size: var(--font-reading);
-  line-height: 1.75;
   overflow-wrap: anywhere;
 }
 .stage-review:not(.course-review) #candidate-content { max-inline-size: none; }
@@ -527,8 +530,8 @@
 .topic-card:has(input:checked) { background: var(--pale); border-inline-start-color: var(--purple); }
 .topic-card:has(input:focus-visible) { outline: 2px solid var(--purple); outline-offset: -2px; }
 .live .topic-card input { width: 16px; height: 16px; margin-block-start: 4px; }
-.topic-card-title { font-size: var(--font-item-title); font-weight: 600; line-height: 1.5; }
-.topic-card-detail { grid-column: 2; color: var(--muted); font-size: var(--font-reading); line-height: 1.6; }
+.topic-card-title { font-weight: 600; }
+.topic-card-detail { grid-column: 2; color: var(--muted); }
 .topic-card-expand {
   align-self: start;
   min-height: 40px;
@@ -584,12 +587,6 @@
 }
 
 .live-main:has(#video-workspace:not([hidden])) { padding-block-start: 12px; }
-@container workspace (min-width: 56rem) {
-  #task-panel:has(#video-workspace:not([hidden])) #review-footer {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-}
 
 .feedback-composer {
   display: grid;
@@ -655,3 +652,7 @@
   margin: 0;
 }
 #run-operation { font-weight: 600; }
+
+#run-draft { margin-top: 14px; border-top: 1px solid #e8e6f1; padding-top: 12px; }
+#run-draft .run-draft-label { color: #777288; font-size: 13px; margin-bottom: 8px; }
+#run-draft-text { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #555267; line-height: 1.6; }

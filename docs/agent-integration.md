@@ -4,6 +4,10 @@
 
 ## 当前可用范围
 
+Hermes SDK 的各阶段及工作台对话使用 Hermes 可用的工具集，并遵循 Hermes 全局禁用项、依赖和服务凭据。记忆、上下文文件与历史工具遵循 Hermes 本身的配置；工作台任务资料和本任务对话仍会传入。文件工具的写入根目录是当前任务，终端和其他工具遵循 Hermes 自身权限，不能视为操作系统沙箱。启用外部工具不代表授权发布或推进阶段。
+
+Hermes Runs 的工具集、记忆和上下文由网关配置管理。每轮使用独立的工作台会话；已有记忆和历史是否可用由网关配置决定。
+
 - 工作台默认使用 Hermes SDK，可选择 Hermes Runs 或标准 ACP 阶段执行器。它按阶段启动进程，传入任务、已确认内容和反馈，再收集进展及结构化结果。
 - 本机服务保留聊天 API，使用 Hermes SDK 并按任务保存会话号和消息；它与逐阶段执行器是两条独立链路，当前网页通过「提出修改」提交返修意见。
 - 本机提供执行进度和结果的 HTTP 接口，以及给工作台界面使用的任务、确认、反馈和事件接口。只监听本机。启用 Hermes Runs 时，九个阶段均使用原生插件。
@@ -65,7 +69,7 @@ hermes mxstudio check
 工作台未配置 Runs 地址时使用 SDK worker。启用 Runs 后，所有阶段交给已加载 MXStudio 0.3.1 插件的 Hermes API Server；连接或插件失败会明确报错，不自动退回 worker。工作台和 Hermes 服务必须能访问同一份任务数据目录。
 
 1. 在 Hermes API Server 所用配置中设置插件的 `workbench_data_dir`，与工作台设置的 `XIXI_DATA_DIR` 指向同一数据目录。两端使用各自进程看到的绝对路径。
-2. 在 `platform_toolsets.api_server` 只启用 `mxstudio`，关闭此专用配置的工具搜索，让阶段工具直接提供给模型。插件设置放在 `plugins.entries.mxstudio.settings`。例如：
+2. 在 `platform_toolsets.api_server` 启用 Hermes CLI 工具集与 `mxstudio`；可按本机配置增加其他工具或 MCP。插件设置放在 `plugins.entries.mxstudio.settings`。例如：
 
    ```yaml
    plugins:
@@ -75,10 +79,9 @@ hermes mxstudio check
          settings:
            workbench_data_dir: C:/MXStudio/data
    platform_toolsets:
-     api_server: [mxstudio]
-   memory:
-     memory_enabled: false
-     user_profile_enabled: false
+     api_server: [hermes-cli, mxstudio]
+   delegation:
+     gateway_mode: inline
    tools:
      tool_search:
        enabled: "off"
@@ -90,11 +93,19 @@ hermes mxstudio check
 
 插件提供任务绑定的读取、写入、命令和 `mxstudio_submit`。最终文本可直接通过 submit 的 `files` 一次保存并提交，省去保存后的重复检查与模型往返；附件齐全、覆盖哈希匹配才开始落盘。覆盖文件必须匹配完整读取返回的 SHA-256；旧稿保存在本轮 `drafts/`。提交复制附件并写入哈希清单，最后原子写入 `submission/result.json`。工作台看到提交即关闭工具绑定、停止该模型 run，从冻结文件校验和渲染，不等待模型继续输出结束语。若原生 Runs 已完成并返回合法的阶段 JSON，工作台也会关闭工具绑定、验证完整结构与必要附件、冻结文件后进入相同校验路径；普通结束语或仅有草稿不会被当成提交。这仍是原生 Runs 通道，不回退 SDK。第 7 步采用 `mx-studio` v2 连续场景，需一起提交清单、场景JS、所有自定义依赖和音轨，见 [场景格式](../console/scripts/motion-format.md)。工作台注入新版曦曦大头库和字幕，场景在隔离的浏览器帧里执行；旧 SVG 分层工程仅保留历史快照回放。
 
-第 8 步只收到已确认的口播和制作候选，核对工程结构、音轨版本与时间轴；第 9 步只收到选题、口播和审阅结论，编写平台文案。这两步禁用命令工具，不再装载制作阶段的依赖与指南，预览和导出由工作台执行。模型的工程检查不代替人工观看、试听或最终批准；画面修改通过返修回到制作阶段。
+第 8 步核对已确认的工程，口播和时间轴；第 9 步根据已确认材料编写平台文案。两步可按需使用网关开放的工具，预览和导出由工作台执行。模型的工程检查不代替人工观看、试听或最终批准；画面修改通过返修回到制作阶段。
 
 模型阶段默认 10 分钟，第 1、4 步 15 分钟，第 7 步制作 20 分钟（为高推理强度生成完整场景保留时间）；第 7 步默认最多 60 次模型请求和 120 次工具调用，其他阶段分别为 20 次和 40 次，由工作台轮询检查。活动不会重置总时限。用 `MXSTUDIO_STAGE_TIMEOUT_MS`、`MXSTUDIO_STAGE_MODEL_CALLS`、`MXSTUDIO_STAGE_TOOL_CALLS` 显式调整。渲染另设 20 分钟上限。超限、取消和失败保留草稿，不能自动批准或进入下一阶段。
 
 多 profile 的 Hermes 使用宿主网关统一承载；不要直接为 `profiles/` 下的配置重复启动网关。独立服务也可使用 profiles 目录外的专用 `HERMES_HOME`。当前依赖共享任务盘，尚未提供多人账号隔离和无共享盘传输。`full-access` 的命令工具继承服务账号权限，工作目录不是操作系统沙箱。[Hermes API Server 文档](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
+
+选题和口播阶段的主 Agent 可按需通过执行器的原生子 Agent 工具委派独立审阅。Hermes SDK 的审阅会在当前调用内返回。使用 Hermes Runs 时，上面的 `delegation` 工具集提供 `delegate_task`，`gateway_mode: inline` 让审阅意见回到当前轮次。ACP 使用 Agent 自带的委派能力。
+
+## 视频制作工具与抽帧
+
+所有阶段可按需选择执行器提供的工具和 Skill。Hermes 全局禁用设置、工具依赖与各服务的凭据仍生效。ACP 保留 Agent 自己的权限模式。Hermes Runs 的工具来自网关的 `platform_toolsets.api_server` 配置，`mxstudio_run_command` 在所有阶段可用。
+
+持续场景在提交前可试渲染。在任务工作目录执行 `node <运行时路径>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径> [全片秒数...]`。清单采用仓库的 [场景格式](../console/scripts/motion-format.md)，省略时间时抽取前段、中段和后段。命令返回任务内的 PNG 路径，可交给已配置的视觉工具分析。试渲染的截图不属于正式提交的附件。
 
 ## 任务和人工确认如何流转
 

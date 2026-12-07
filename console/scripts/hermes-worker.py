@@ -11,6 +11,24 @@ from urllib.parse import urlparse
 
 events = sys.stdout
 event_lock = Lock()
+trace_lock = Lock()
+
+
+def trace(kind, **data):
+    target = os.environ.get('XIXI_TRACE_FILE')
+    if not target:
+        return
+    try:
+        import importlib.util
+        source = Path(__file__).resolve().parents[2] / 'integrations/hermes/mxstudio/trace.py'
+        spec = importlib.util.spec_from_file_location('mxstudio_trace', source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with trace_lock:
+            module.append_trace(target, kind, **data)
+    except Exception as error:
+        emit('status', message='本轮详细记录写入失败：' + type(error).__name__)
+
 
 
 def emit(kind, **data):
@@ -66,12 +84,14 @@ def install_windows_file_tracking():
 
 
 def tool_activity(_call_id, name, arguments):
+    trace('tool_start', call_id=_call_id, name=name, arguments=arguments)
     emit('budget', counter='tool')
     # Show operation and known artifact categories, never tool arguments or results.
     actions = {
         "read_file": "正在读取资料", "search_files": "正在查找资料",
         "write_file": "正在写入成果", "patch": "正在修改草稿",
         "save_motion_plan": "正在保存分镜工程", "terminal": "正在运行本机制作工具",
+        "delegate_task": "正在调用审核子 Agent",
         "synthesize_narration": "Hermes 正在合成确认稿配音", "bind_narration": "Hermes 正在绑定配音和字幕",
     }
     target = (arguments.get("path") if isinstance(arguments, dict) else "") or ""
@@ -84,6 +104,7 @@ def tool_activity(_call_id, name, arguments):
 
 
 def tool_finished(_call_id, name, _arguments, result):
+    trace('tool_end', call_id=_call_id, name=name, arguments=_arguments, result=result)
     # Results can contain credentials or full documents. Report only outcome metadata.
     try:
         data = json.loads(result) if isinstance(result, str) else result
@@ -98,7 +119,7 @@ def tool_finished(_call_id, name, _arguments, result):
         emit("status", message=f"本机制作工具{outcome} · 退出码 {code}")
         return
     failed = bool(data.get("error")) or data.get("status") in {"error", "blocked"}
-    label = "本机制作工具" if name == "terminal" else "文件工具"
+    label = {"terminal": "本机制作工具", "delegate_task": "审核子 Agent"}.get(name, "文件工具")
     if failed:
         suffix = f" · 退出码 {code}" if type(code) is int else ""
         emit("status", message=label + "返回错误" + suffix)
@@ -108,15 +129,18 @@ def observe_model_requests(agent, on_start):
     from hermes_cli.plugins import PluginContext, discover_plugins, get_plugin_manager
     from hermes_cli.plugins_manifest import PluginManifest
 
-    def started(session_id=None, retry_count=0, **_):
+    def started(session_id=None, retry_count=0, **info):
         if session_id == agent.session_id:
+            trace('model_request', session_id=session_id, retry_count=retry_count, **info)
             on_start()
             emit('budget', counter='request')
             emit("status", message=f"正在重试模型请求 · 第 {retry_count} 次重试" if retry_count else "正在请求模型，等待响应")
 
-    def completed(session_id=None, api_duration=None, started_at=None, first_chunk_at=None, usage=None, **_):
+    def completed(session_id=None, api_duration=None, started_at=None, first_chunk_at=None, usage=None, **info):
         if session_id != agent.session_id:
             return
+        info.pop('assistant_message', None)
+        trace('model_response', session_id=session_id, api_duration=api_duration, started_at=started_at, first_chunk_at=first_chunk_at, usage=usage, **info)
         metrics = []
         if isinstance(api_duration, (float, int)) and api_duration >= 0:
             metrics.append(f"耗时 {api_duration:.1f} 秒")
@@ -128,8 +152,9 @@ def observe_model_requests(agent, on_start):
                     metrics.append(f"{label} {usage[key]:,} tokens")
         emit("status", message="模型响应完成" + "".join(f" · {item}" for item in metrics))
 
-    def failed(session_id=None, status_code=None, retryable=False, **_):
+    def failed(session_id=None, status_code=None, retryable=False, **info):
         if session_id == agent.session_id:
+            trace('model_error', session_id=session_id, status_code=status_code, retryable=retryable, **info)
             code = f" · HTTP {status_code}" if isinstance(status_code, int) and 100 <= status_code < 600 else ""
             emit("status", message=("模型请求遇到可重试错误" if retryable else "模型请求失败") + code)
 
@@ -326,7 +351,8 @@ def main():
     load_hermes_dotenv(hermes_home=home, project_env=repository / ".env")
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     chat = request.get("chat", False)
-    topic_turn = request.get("topic_turn", False)
+    video_tools = request.get("video_tools") is True and not chat
+    editorial_review = request.get("editorial_review") is True and not chat
     if not chat:
         emit("status", message="正在读取 Hermes 模型配置")
     config = load_config()
@@ -349,10 +375,6 @@ def main():
     if not request.get("prompt"):
         raise ValueError("缺少本轮提示词。")
 
-    toolsets = ["file"]
-    edit_message = request.get("edit_message") if local_url and chat and request.get("edit_requested") else None
-    draft_file = Path.cwd() / "workbench.txt"
-    structured_edit = bool(edit_message and draft_file.is_file() and draft_file.stat().st_size <= 8000)
     if not chat and request.get("motion_formats"):
         from uuid import UUID
         run_id = str(UUID(os.environ["XIXI_RUN_ID"]))
@@ -361,9 +383,6 @@ def main():
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             from hermes_voice import register_voice_tools
             register_voice_tools(run_id, request["motion_formats"], emit)
-        toolsets.append("mxstudio_motion")
-    if not chat and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
-        toolsets.append("terminal")
     cwd = str(Path.cwd())
     # Set the guards before tool initialization. Each worker owns a single cwd.
     os.environ["TERMINAL_CWD"] = cwd
@@ -371,8 +390,9 @@ def main():
     # The SDK normally recommends its global scratch directory, which is outside
     # this task's write guard. Supply the host contract at the same system level.
     host_context = (
-        "本轮由 MXStudio 工作台调度。只完成提示词指定的当前阶段，提交候选后结束；"
-        "完整任务中的后续阶段由工作台另行调度。\n"
+        ("本轮由 MXStudio 工作台调度对话。" if chat else
+         "本轮由 MXStudio 工作台调度。只完成提示词指定的当前阶段，提交候选后结束；完整任务中的后续阶段由工作台另行调度。")
+        + "只有用户明确要求时才向飞书或 GitLink 写入；发布由用户决定。\n"
         f"本轮工作目录及唯一可写根目录：{cwd}\n"
         f"本轮临时文件目录：{Path(cwd) / '_tmp'}。这覆盖 Hermes 默认的全局 scratch 建议；"
         "临时脚本、探针和中间文件也必须使用此目录内的绝对路径。"
@@ -381,6 +401,8 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
+    from agent.skill_utils import parse_config_string_list
+    arguments["disabled_toolsets"] = parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets"))
     reason = reasoning_config(config, model, selected.get("effort"))
     if reason is not None:
         arguments["reasoning_config"] = reason
@@ -405,24 +427,28 @@ def main():
         if chat and not request.get("edit_requested"):
             emit("text", text=text)
         else:
+            if isinstance(text, str) and text:
+                emit("draft", text=text)
             on_model_output(text)
 
-    if structured_edit:
-        schema = {"type": "object", "properties": {"content": {"type": "string"}, "summary": {"type": "string"}},
-                  "required": ["content", "summary"], "additionalProperties": False}
-        arguments.update(max_tokens=8192, request_overrides={"extra_body": {"response_format": {
-            "type": "json_schema", "json_schema": {"name": "workspace_edit", "strict": True, "schema": schema}}}})
-    agent = AIAgent(
-        model=model, enabled_toolsets=[] if structured_edit or topic_turn else toolsets, cwd=cwd, quiet_mode=True,
-        skip_context_files=True, skip_memory=True, skip_background_review=True,
-        session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
-        tool_start_callback=tool_activity if not chat else None,
-        tool_complete_callback=tool_finished if not chat else None,
-        tool_gen_callback=(lambda _name: emit("status", message="正在生成工具调用参数")) if not chat else None,
-        stream_delta_callback=on_delta,
-        reasoning_callback=on_model_output if not chat else None,
-        **arguments,
-    )
+    delegation_scope = contextlib.nullcontext()
+    if editorial_review:
+        # The worker exits after the author submits its result. Join optional
+        # delegations inside the call so the author receives the review.
+        from tools.delegate_tool_config import gateway_delegation_inline_scope
+        delegation_scope = gateway_delegation_inline_scope(True)
+    with delegation_scope:
+        agent = AIAgent(
+            model=model, enabled_toolsets=None,
+            cwd=cwd, quiet_mode=True,
+            session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
+            tool_start_callback=tool_activity if not chat else None,
+            tool_complete_callback=tool_finished if not chat else None,
+            tool_gen_callback=(lambda _name: emit("status", message="正在生成工具调用参数")) if not chat else None,
+            stream_delta_callback=on_delta,
+            reasoning_callback=on_model_output if not chat else None,
+            **arguments,
+        )
     try:
         if not chat:
             try:
@@ -434,30 +460,19 @@ def main():
         work_file = Path(cwd) / "workbench.txt"
         initial_text = work_file.read_bytes() if chat and work_file.is_file() else None
         updated = {}
-        if structured_edit:
-            prompt = ("你是 MXStudio 文本编辑器。根据用户指示编辑当前草稿。content 字段只包含编辑后的完整原文，"
-                      "保留用户没有要求改动的文字和换行。summary 字段用一句话说明改动。工作台负责写入与撤销。"
-                      "以本条提供的当前文件为准。\n" + json.dumps(
-                          {"当前文件": initial_text.decode("utf-8"), "用户指示": edit_message}, ensure_ascii=False))
         history = request.get("history") or []
         for attempt in range(3):
             if not chat:
                 reset_response()
                 emit("status", message="正在准备模型输入" if not attempt else "正在让模型补齐交付")
-            result = agent.run_conversation(prompt, system_message=None if topic_turn else host_context, conversation_history=history)
+            result = agent.run_conversation(prompt, system_message=host_context, conversation_history=history)
             if (result.get("failed") or result.get("partial") or result.get("interrupted")
                     or result.get("completed") is False or not result.get("final_response")):
                 if str(result.get("turn_exit_reason", "")).startswith(("max_iterations_reached", "budget_exhausted")):
                     raise IterationLimitReached("Hermes 达到本轮迭代上限")
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
-            problem = None if chat or topic_turn else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
-            if structured_edit:
-                edit = json.loads(result["final_response"])
-                if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):
-                    raise ValueError("本机模型未返回可保存的完整草稿。")
-                updated["edited_text"] = edit["content"]
-                result["final_response"] = edit["summary"]
-            if (not structured_edit and chat and request.get("edit_requested") and initial_text is not None
+            problem = None if chat else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
+            if (chat and request.get("edit_requested") and initial_text is not None
                     and work_file.is_file() and work_file.read_bytes() == initial_text
                     and re.search(r"已(?:经)?(?:将|把|在|完成|添加|修改|编辑|追加|替换|更新|删除)|\b(?:updated|appended|replaced|edited)\b",
                                   result["final_response"], re.I)):

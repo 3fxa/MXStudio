@@ -11,15 +11,24 @@ import { readRepositoryFile, repositoryIndex } from "./repository-files.mjs";
 import { createAgentApi } from "./agent-api.mjs";
 import { acpConfig } from "./acp-runner.mjs";
 import { validPathComponent, workbenchProfiles } from "./runtime-paths.mjs";
-import { connectionUrl, publishConnection, runningConnection } from "./workbench-connection.mjs";
+import { connectionUrl, loadConnectionPreferences, publishConnection, runningConnection, saveConnectionPreferences } from "./workbench-connection.mjs";
+import { playTaskAttention } from "./task-attention-sound.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
 const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
 const { primary, profiles } = workbenchProfiles();
 const primaryPaths = profiles.find(profile => profile.executor === primary);
+// Combined workbenches share one connection even if the primary executor changes.
+const connectionData = profiles[0].data;
+const savedConnection = loadConnectionPreferences(connectionData);
+const requestedPort = process.env.XIXI_PORT ? Number(process.env.XIXI_PORT) : null;
+if (requestedPort !== null && (!Number.isInteger(requestedPort) || requestedPort < 0 || requestedPort > 65535))
+  throw Error('端口应为0–65535');
+const autoPort = requestedPort === null || requestedPort === 0;
+let preferredPort = autoPort ? savedConnection.port ?? requestedPort ?? 4173 : requestedPort;
 useHermesMediaTools();
-const uiToken = randomBytes(32).toString('hex');
+const uiToken = savedConnection.token ?? randomBytes(32).toString('hex');
 const configured = profiles.map(profile => ({
   ...profile, acpConfig:profile.provider === 'acp' ? acpConfig(profile.config) : undefined,
 }));
@@ -30,9 +39,11 @@ const agents = new Map();
 for (const profile of configured) {
   const { data, executor, provider, acpConfig } = profile;
   try {
-    agents.set(executor, createAgentApi({
+    const agent = createAgentApi({
       root:data, repositoryRoot, uiToken, provider, acpConfig, executor, executors,
-    }));
+    });
+    agent.store.on('attention', () => { void playTaskAttention().catch(() => {}); });
+    agents.set(executor, agent);
   } catch (error) {
     await Promise.all([...agents.values()].map(agent => agent.close()));
     if (error.code !== 'WORKBENCH_IN_USE') throw error;
@@ -286,7 +297,6 @@ const server = http.createServer(async (req, res) => {
     else res.destroy();
   }
 });
-const port = Number(process.env.XIXI_PORT || 4173);
 const removeConnections = [];
 let oldEntry;
 function redirectOldEntry(port, destination) {
@@ -303,16 +313,23 @@ function redirectOldEntry(port, destination) {
   server.listen(port,'127.0.0.1');
   return server;
 }
-server.once('error', async error => {
+server.on('error', async error => {
+  if (!server.listening && autoPort && preferredPort && error.code === 'EADDRINUSE') {
+    console.log(`端口 ${preferredPort} 已被占用，正在选择空闲端口。`);
+    preferredPort = 0;
+    server.listen(0, '127.0.0.1');
+    return;
+  }
   console.error(`工作台启动失败：${error.message}`);
-  removeConnections.forEach(remove => remove());
-  await Promise.all([...agents.values()].map(agent => agent.close()));
-  process.exitCode = 1;
+  await close(1);
 });
-server.listen(port, "127.0.0.1", () => {
+server.once('listening', () => {
   const port = server.address().port;
-  try { for (const profile of profiles) removeConnections.push(publishConnection(profile, port, uiToken)); }
-  catch (error) { server.emit('error', error); server.close(); return; }
+  try {
+    saveConnectionPreferences(connectionData, {port, token:uiToken});
+    for (const profile of profiles) removeConnections.push(publishConnection(profile, port, uiToken));
+  }
+  catch (error) { server.emit('error', error); return; }
   for (const agent of agents.values()) agent.runner.baseUrl = `http://127.0.0.1:${port}`;
   const legacyPort = Number(process.env.XIXI_LEGACY_PORT || 0);
   if (Number.isInteger(legacyPort) && legacyPort > 0 && legacyPort <= 65535 && legacyPort !== port)
@@ -323,7 +340,7 @@ server.listen(port, "127.0.0.1", () => {
   );
 });
 let closing = false;
-async function close() {
+async function close(exitCode) {
   if (closing) return;
   closing = true;
   removeConnections.forEach(remove => remove());
@@ -332,7 +349,8 @@ async function close() {
   oldEntry?.closeAllConnections();
   oldEntry?.close();
   server.closeAllConnections();
-  server.close(() => process.exit(0));
+  server.close(() => process.exit(exitCode));
 }
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, close);
-if (typeof process.send === 'function') process.once('disconnect', close);
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => close(0));
+if (typeof process.send === 'function') process.once('disconnect', () => close(0));
+server.listen(preferredPort, '127.0.0.1');

@@ -47,17 +47,20 @@ class FinalMotionHandoffTests(unittest.TestCase):
                     'content': 'done', 'choices': [], 'artifacts': ['motion/portrait.json']})}
 
         agent = Mock(session_id='fixture', run_conversation=Mock(side_effect=generate))
+        create_agent = Mock(return_value=agent)
         modules = {
             'hermes_bootstrap': SimpleNamespace(),
             'hermes_constants': SimpleNamespace(parse_reasoning_effort=lambda _: None),
-            'hermes_cli.config': SimpleNamespace(load_config=lambda: {'model': {'default': 'fixture'}}),
+            'hermes_cli.config': SimpleNamespace(load_config=lambda: {'model': {'default': 'fixture'},
+                                                                   'agent': {'disabled_toolsets': ['cronjob']}}),
             'hermes_cli.env_loader': SimpleNamespace(load_hermes_dotenv=lambda **kwargs: None),
             'hermes_cli.runtime_provider': SimpleNamespace(resolve_runtime_provider=lambda **kwargs: {}),
-            'run_agent': SimpleNamespace(AIAgent=lambda **kwargs: agent),
+            'agent.skill_utils': SimpleNamespace(parse_config_string_list=lambda items: items),
+            'run_agent': SimpleNamespace(AIAgent=create_agent),
             'tools.file_tools': SimpleNamespace(_handle_write_file=write_file),
             'tools.registry': SimpleNamespace(registry=SimpleNamespace(register=register), tool_error=str),
         }
-        request = {'prompt': 'Prepare a final film', 'motion_formats': ['portrait']}
+        request = {'prompt': 'Prepare a final film', 'motion_formats': ['portrait'], 'video_tools': True}
         events = io.StringIO()
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
             environment = {'HERMES_HOME': directory, 'MXSTUDIO_HERMES_LOCAL_URL': '',
@@ -76,6 +79,10 @@ class FinalMotionHandoffTests(unittest.TestCase):
             final = json.loads(Path(manifest['artifacts'][0]).read_text(encoding='utf-8'))
             self.assertEqual(final['audio'], 'voice.wav')
             self.assertEqual(final['shots'][0]['captions'], [[0, 1, '已对齐字幕']])
+            self.assertIsNone(create_agent.call_args.kwargs['enabled_toolsets'])
+            self.assertEqual(create_agent.call_args.kwargs['disabled_toolsets'], ['cronjob'])
+            self.assertNotIn('skip_memory', create_agent.call_args.kwargs)
+            self.assertNotIn('skip_context_files', create_agent.call_args.kwargs)
             agent.close.assert_called_once()
 
 
@@ -134,3 +141,23 @@ class WindowsFileTrackingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class TraceLogTests(unittest.TestCase):
+    def test_records_calls_redacts_secrets_and_reasoning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'trace.jsonl'
+            fake = 'sk-or-v1-' + 'a' * 40
+            with patch.dict(os.environ, {'XIXI_TRACE_FILE': str(target)}), patch.object(worker, 'events', io.StringIO()):
+                worker.trace('model_request', request={'messages': [{'role': 'user', 'content': '课程原文'}], 'api_key': fake})
+                worker.tool_activity('call-1', 'terminal', {'command': 'echo hello', 'authorization': 'Bearer '+fake})
+                worker.tool_finished('call-1', 'terminal', {}, json.dumps({'exit_code': 0, 'output': 'saved', 'api_key': fake}))
+                worker.trace('model_response', response={'content': '答复', 'reasoning_content': '秘密推理'})
+            raw = target.read_text(encoding='utf-8')
+            rows = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual([r['type'] for r in rows], ['model_request', 'tool_start', 'tool_end', 'model_response'])
+            self.assertEqual(rows[0]['request']['messages'][0]['content'], '课程原文')
+            self.assertEqual(rows[1]['arguments']['command'], 'echo hello')
+            self.assertEqual(rows[2]['result']['output'], 'saved')
+            self.assertNotIn(fake, raw)
+            self.assertNotIn('秘密推理', raw)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)

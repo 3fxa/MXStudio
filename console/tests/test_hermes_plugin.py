@@ -172,6 +172,27 @@ class FileTransactions(unittest.TestCase):
         self.assertTrue(self.task.submit(result)['submitted'])
 
 class StreamingMetadata(unittest.TestCase):
+    def test_tools_are_allowed_for_active_runs(self):
+        hooks = {}
+        info = {}
+        task = SimpleNamespace(info=info, event=Mock(), run=Path(tempfile.gettempdir()))
+        telemetry = module('telemetry')
+        ctx = SimpleNamespace(register_hook=hooks.__setitem__)
+        with patch.object(telemetry, 'install_stream_metrics'), patch.object(telemetry, 'append_trace'):
+            create_task = Mock(return_value=task)
+            telemetry.register_telemetry(ctx, create_task)
+        before = hooks['pre_tool_call']
+        for stage in range(1, 10):
+            info['stage'] = stage
+            self.assertIsNone(before('vision_analyze', {}, session_id='mxstudio-test'))
+        self.assertIsNone(before('delegate_task', {}, session_id='mxstudio-test'))
+        self.assertIsNone(before('memory', {}, session_id='mxstudio-test'))
+        self.assertIsNone(before('session_search', {}, session_id='mxstudio-test'))
+        self.assertEqual([entry.kwargs['tool'] for entry in task.event.call_args_list],
+                         ['vision_analyze'] * 9 + ['delegate_task', 'memory', 'session_search'])
+        create_task.side_effect = ValueError('stale')
+        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
+
     def test_real_chunk_counts_do_not_include_content(self):
         class Stream:
             def _count_chunk(self,diag,chunk): diag['chunks']=diag.get('chunks',0)+1
@@ -183,7 +204,7 @@ class StreamingMetadata(unittest.TestCase):
             chunk=SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(tool_calls=[
                 SimpleNamespace(function=SimpleNamespace(arguments='SECRET 命令'))]))])
             stream._count_chunk(diag,chunk)
-            diag['mxstudio_reported_at']=0
+            diag['mxstudio_reported_at']=time.monotonic()-3
             stream._count_chunk(diag,chunk)
         self.assertEqual(events[-1][1]['chunks'],2)
         self.assertEqual(events[-1][1]['argument_bytes'],len('SECRET 命令'.encode())*2)

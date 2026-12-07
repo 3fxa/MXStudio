@@ -1,9 +1,11 @@
+import { fetchBilibili } from './bilibili-fetch.mjs';
+
 const api = 'https://api.bilibili.com';
 
 async function read(url, signal, { fetch, referer, credential }, binary = false) {
   const response = await fetch(url, {
     redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    signal,
     headers: {
       'User-Agent': 'Mozilla/5.0',
       Referer: referer,
@@ -78,7 +80,7 @@ function subtitleText(body, duration) {
   return lines.join('\n\n') + '\n';
 }
 
-export async function readBilibiliSubtitles(url, signal, { credential, fetch = globalThis.fetch } = {}) {
+export async function readBilibiliSubtitles(url, signal, { credential, fetch = fetchBilibili } = {}) {
   const pageUrl = new URL(url);
   const id = pageUrl.pathname.split('/')[2];
   const options = { fetch, referer: url };

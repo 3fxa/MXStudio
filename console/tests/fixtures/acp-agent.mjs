@@ -47,27 +47,6 @@ async function handle(message) {
   } else if (message.method === 'session/prompt') {
     promptId = message.id;
     const prompt = message.params.prompt[0].text;
-    if (sessions > 1) {
-      const payload = JSON.parse(prompt.split('\n').at(-1));
-      if (mode === 'topic-revision' && !Array.isArray(payload)) {
-        if (!prompt.includes('主 Agent') || payload.edit.length !== 1 || payload.edit[0].index !== 1)
-          throw Error('unexpected topic edit');
-        notify({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({
-          revisions:[{index:1,title:'改写后更具体的标题',detail:'说明要讲的具体机制。'}],
-        })}});
-        send({id:message.id, result:{stopReason:'end_turn'}});
-        return;
-      }
-      const titles = payload;
-      if (prompt.includes('课程专有正文') || titles.length !== result.choices.length) throw Error('blind review received unexpected context');
-      const reviews = titles.map((title, index) => {
-        const pass = mode !== 'topic-revision' || index > 0;
-        return {index:index+1, plain_language:pass, understood_as:'复述 '+title, feedback:pass ? '' : '标题不够具体'};
-      });
-      notify({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({reviews})}});
-      send({id:message.id, result:{stopReason:'end_turn'}});
-      return;
-    }
     const stage = Number(prompt.match(/只执行第 (\d) 步/)[1]);
     const base = {sessionId};
     notify({sessionUpdate:'tool_call',toolCallId:'one',title:'Do not relay secret command',kind:'edit',status:'in_progress'});
@@ -90,11 +69,15 @@ async function handle(message) {
       fs.writeFileSync('permission.json', JSON.stringify(permission));
     }
     if (stage === 2) {
+      if (sessions !== 1) throw Error('选题应由主 Agent 在同一轮交付');
+      if (!prompt.includes('按需在当前会话调用子 Agent 工具')) throw Error('未告知按需审核能力');
       const count = Number(prompt.match(/恰好 (\d+) 个不同的标题/)[1]);
       result.choices = Array.from({length:count}, (_, index) => '标题 '+(index+1));
       result.choice_details = result.choices.map(() => '解释课程中的原理。用一个例子说明它如何发挥作用。');
+      if (mode === 'topic-revision') result.choices[0] = '改写后更具体的标题';
     }
     if (stage === 4) {
+      if (!prompt.includes('按需在当前会话调用子 Agent 工具')) throw Error('未告知按需审核能力');
       await request('fs/write_text_file', {...base,path:path.resolve('narration.md'),content:'# 口播稿\n我们用缓存命中解释这个机制。\n'});
       const read = await request('fs/read_text_file', {...base,path:path.resolve('narration.md'),line:2,limit:1});
       if (!read.content.includes('缓存命中')) throw Error('line read failed');

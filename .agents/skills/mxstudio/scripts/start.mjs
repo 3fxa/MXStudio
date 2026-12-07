@@ -5,10 +5,10 @@ import { consoleRoot, server, requireRuntime, checkEnvironment, prepare } from '
 import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
-let port = process.env.XIXI_PORT || '4173', open = false, check = false, setup = false;
+let port = process.env.XIXI_PORT || undefined, open = false, check = false, setup = false;
 let permissions = process.env.MXSTUDIO_HERMES_PERMISSIONS || 'workspace';
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--port') port = args[++i];
+  if (args[i] === '--port') port = args[++i] ?? '';
   else if (args[i] === '--open') open = true;
   else if (args[i] === '--check') check = true;
   else if (args[i] === '--setup') setup = true;
@@ -18,7 +18,7 @@ for (let i = 0; i < args.length; i++) {
   }
   else throw Error(`未知参数 ${args[i]}`);
 }
-if (!/^\d+$/.test(port || '') || Number(port) > 65535) throw Error('端口应为0–65535');
+if (port !== undefined && (!/^\d+$/.test(port) || Number(port) > 65535)) throw Error('端口应为0–65535');
 requireRuntime();
 const { executionSettings, useHermesMediaTools } = await import(pathToFileURL(path.join(consoleRoot, 'scripts/hermes-launch.mjs')));
 const execution = executionSettings({ permissions });
@@ -36,7 +36,8 @@ if (check || (setup && !open)) {
   }
   process.exit(report.ready ? 0 : 1);
 }
-const env = { ...process.env, XIXI_PORT:port, MXSTUDIO_HERMES_PERMISSIONS:permissions };
+const env = { ...process.env, MXSTUDIO_HERMES_PERMISSIONS:permissions };
+if (port !== undefined) env.XIXI_PORT = port;
 if (env.MXSTUDIO_ACP_COMMAND && /[\\/]/.test(env.MXSTUDIO_ACP_COMMAND)) env.MXSTUDIO_ACP_COMMAND = path.resolve(env.MXSTUDIO_ACP_COMMAND);
 if (env.XIXI_DATA_DIR) env.XIXI_DATA_DIR = path.resolve(env.XIXI_DATA_DIR);
 if (env.MXSTUDIO_HERMES_WORKER && (/[\\/]/.test(env.MXSTUDIO_HERMES_WORKER) || /\.[cm]?js$/i.test(env.MXSTUDIO_HERMES_WORKER))) {

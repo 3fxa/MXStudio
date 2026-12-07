@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
+import { fetchBilibili } from './bilibili-fetch.mjs';
 
 const passport = 'https://passport.bilibili.com';
 const scanPages = new Set([
@@ -18,7 +19,7 @@ export class BilibiliSession {
   #now;
   #qr;
 
-  constructor(root, { fetch = globalThis.fetch, now = Date.now } = {}) {
+  constructor(root, { fetch = fetchBilibili, now = Date.now } = {}) {
     this.#file = path.join(root, 'bilibili-session.json');
     this.#keyFile = path.join(root, 'bilibili-session.key');
     this.#fetch = fetch;
@@ -100,7 +101,7 @@ export class BilibiliSession {
   async #passport(action, query = '') {
     try {
       const response = await this.#fetch(passport + '/x/passport-login/web/qrcode/' + action + query, {
-        redirect: 'error', signal: AbortSignal.timeout(8000),
+        redirect: 'error',
         headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.bilibili.com/' },
       });
       if (response.ok) {

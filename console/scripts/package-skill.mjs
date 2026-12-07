@@ -48,18 +48,19 @@ const runtimeEntries = [
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
   ...headMotionEntries,
-  ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
+  ...['__init__.py','plugin.yaml','task.py','telemetry.py','trace.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','topic-review.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
+    'acp-runner.mjs','stage-runner.mjs','topic-selection.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/mxstudio-captions.woff2','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
-    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs',
+    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs',
+    'task-attention-sound.mjs','assets/task-attention.wav',
   ].map(name=>'console/scripts/'+name),
   ...[
     'acp-runner.test.mjs','fixtures/acp-agent.mjs','agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'agent-model-settings.mjs','app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','styles.css',
+    'agent-model-settings.mjs','app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','publication-copy.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
     'third-party/hermes-agent/logo.png','third-party/hermes-agent/LICENSE','third-party/openai-codex/logo.png',
@@ -81,7 +82,7 @@ function copy(base, name, destination) {
 }
 try {
   for (const name of skillEntries) copy(source,name,staging);
-  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py']) {
+  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py','trace.py']) {
     copy(path.join(root,'integrations/hermes/mxstudio'),name,path.join(staging,'hermes-plugin/mxstudio'));
   }
   const runtime = path.join(staging,'runtime');

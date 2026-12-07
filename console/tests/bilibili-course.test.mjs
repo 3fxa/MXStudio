@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createAgentApi } from '../scripts/agent-api.mjs';
+import { createBilibiliFetch, macProxy, windowsProxy } from '../scripts/bilibili-fetch.mjs';
 import { BilibiliSession } from '../scripts/bilibili-session.mjs';
 import { readBilibiliSubtitles } from '../scripts/bilibili-subtitles.mjs';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
@@ -17,6 +18,58 @@ const bytes = (field, content) => {
   assert.ok(buffer.length < 128);
   return Buffer.concat([Buffer.from([field * 8 + 2, buffer.length]), buffer]);
 };
+
+test('reads enabled HTTPS proxy settings and host exceptions on macOS and Windows', () => {
+  assert.deepEqual(macProxy(`<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.example.org
+    1 : localhost
+  }
+  HTTPSEnable : 1
+  HTTPSPort : 1088
+  HTTPSProxy : ::1
+}`), {url:'http://[::1]:1088/', noProxy:'*.example.org,localhost'});
+  assert.equal(macProxy('HTTPSEnable : 0\nHTTPSPort : 1088\nHTTPSProxy : localhost'), undefined);
+  assert.deepEqual(windowsProxy(`
+  ProxyEnable    REG_DWORD    0x1
+  ProxyServer    REG_SZ    http=127.0.0.1:80;https=127.0.0.1:1088
+  ProxyOverride    REG_SZ    <local>;*.example.org`), {url:'http://127.0.0.1:1088/', noProxy:'<local>,*.example.org'});
+  assert.equal(windowsProxy('ProxyEnable    REG_DWORD    0x0\nProxyServer    REG_SZ    localhost:1088'), undefined);
+});
+
+test('Bilibili requests prefer a direct connection and retry connection failures through the proxy', async () => {
+  const target = 'https://api.bilibili.com/x/web-interface/view';
+  const connectionReset = new TypeError('fetch failed', {cause:Object.assign(Error(), {code:'ECONNRESET'})});
+  const headers = {Cookie:'SESSDATA=fixture'};
+  const calls = [];
+  let lookupCount = 0;
+  let directResult = new Response(null, {status:403});
+  const get = createBilibiliFetch({
+    proxySettings: async () => { lookupCount++; return {url:'http://127.0.0.1:1088/'}; },
+    request: async (url, options) => {
+      calls.push({url, ...options});
+      if (options.dispatcher.constructor.name !== 'Agent') return new Response('subtitles');
+      if (directResult instanceof Error) throw directResult;
+      return directResult;
+    },
+  });
+  assert.equal((await get(target, {headers})).status, 403);
+  assert.equal(lookupCount, 0);
+  directResult = connectionReset;
+  assert.equal(await (await get(target, {headers})).text(), 'subtitles');
+  assert.equal(lookupCount, 1);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].dispatcher, calls[1].dispatcher);
+  assert.notEqual(calls[1].dispatcher, calls[2].dispatcher);
+  assert.notEqual(calls[1].signal, calls[2].signal);
+  assert.equal(calls[2].url.href, target);
+  assert.deepEqual(calls[2].headers, headers);
+  assert.equal(calls[2].redirect, 'error');
+  await assert.rejects(get(target, {signal:AbortSignal.abort()}), {name:'AbortError'});
+  await assert.rejects(get('https://bilibili.com.example.org/'), /无效的 B 站请求地址/);
+  assert.equal(lookupCount, 1);
+  await calls[2].dispatcher.close();
+});
 
 test('automatically encrypts existing sessions and keeps them usable after restart', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-bilibili-migration-'));

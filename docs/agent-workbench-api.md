@@ -23,7 +23,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 ## 协议
 
-所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌仅存在服务内存和当前端口的浏览器 localStorage，URL片段读入后清除。接口不启用跨域访问。
+所有自有JSON包含 `schema_version: 1`，字段为 snake_case。服务只监听127.0.0.1，检查Host/Origin。界面请求须携带 `X-Workbench-Token`；写操作为JSON。令牌和最近使用的端口保存在工作台数据目录的 `connection-preferences.json`，在支持 POSIX 文件权限的系统上仅当前用户可读写。重启复用令牌，浏览器按地址和端口保存在 localStorage，URL 片段读入后清除。接口不启用跨域访问。
 
 | 方法与路径 | 功能 |
 | --- | --- |
@@ -57,7 +57,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / landscape / square，多选。新任务保存 `workflow: codex-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
-界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步按 mx-studio Skill 提交可播放短段工程，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
+界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步制作代表短段后直接提交工程供用户确认视觉风格，Agent 不自行截图、看图或播放检查；工作台仍做必要的文件校验和预览渲染，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
 
 小红书材料页读取当前或已交付的第 9 步候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希，调用方无需传入文件系统路径。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
 
@@ -89,7 +89,9 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 `hermes-runner.mjs` 以任务目录启动独立的 `hermes-worker.py`。工作进程使用 Hermes 的 AIAgent 调用模型与工具，通过 stdin 接收提示词，stdout 返回进度、结果、模型名和会话号。阶段结果须通过字段与附件校验。
 
-工作台从任务事件流读取进展，界面显示用户当前需要了解的处理状态。任务事件可包含 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具事件记录类别、耗时及终端退出码；退出码 1 不直接解释为失败。流式数据块每约 2 秒汇总数量和工具参数字节数，不转发参数、命令、工具输出、文件正文或凭据。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
+工作台从任务事件流读取进展，界面显示用户当前需要了解的处理状态。任务事件可包含 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具事件记录类别、耗时及终端退出码；退出码 1 不直接解释为失败。Hermes SDK 与 ACP 的答复正文以未确认草稿形式显示在当前任务中，内容按进度事件保存在本机任务记录；生成中的 JSON 可能不完整，最终以校验后的候选为准。思考内容、工具参数、命令和工具输出不作为草稿转发。Hermes Runs 插件仍仅报告工具及流式活动状态。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
+
+Hermes SDK 与 Runs 插件在每轮 `runs/<run_id>/trace.jsonl` 记录模型请求、响应、失败和工具调用的参数、结果与时间。记录仅供本机诊断，不显示在普通进度流；文件权限为 0600。凭据和内部推理字段会脱敏，单条长字符串及超大事件会标明截断，Hermes 的供应商响应摘要也可能已截断；工具回调收到的是 Hermes 的展示参数，可能已经脱敏。日志含课程、命令及文件内容，应与任务数据同等保护。ACP 协议不保证暴露 Agent 内部每次模型请求，本记录不覆盖 ACP 内部调用。旧任务不会自动补齐。
 
 Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台收到后立即停止模型、校验文件并接手渲染。每轮保留 transport、网关 run ID、预算与提交哈希清单。总时限和调用预算不因持续输出而重置；取消、超限和失败保留工作目录及已保存的旧稿。配置及共享盘边界见 [Agent 接入指南](agent-integration.md)。
 
@@ -99,9 +101,9 @@ Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台�
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，课程输入阶段的 Hermes 只使用文件工具整理资料。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，生成、盲审与保存均按此数量校验。每批仅审阅一轮，使用独立会话且只把标题交给审阅者。整批通过时直接保存。有意见时由主 Agent 修改对应题目，再校验题数、标题及知识点后保存。历史候选仍可查看。资料不足时可以返回 `blocked`。
+正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，课程输入阶段的 Hermes 只使用文件工具整理资料。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
-第 4 步用 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。插件执行口播时接收已确认逐字稿的正文。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。第 7 步从已确认短段的附件快照接续制作。
+第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。插件执行口播时接收已确认逐字稿的正文。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。第 7 步从已确认短段的附件快照接续制作。
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 

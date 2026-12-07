@@ -25,6 +25,35 @@ function temporary(t) {
   t.after(() => fs.rmSync(root, { recursive:true, force:true })); return root;
 }
 
+test('attention is emitted once per real candidate or blocked run', t => {
+  const store = new TaskStore(temporary(t));
+  const notifications = [];
+  store.on('attention', event => {
+    const saved = store.get(event.task_id);
+    notifications.push([event.type, saved.status, event.run_id]);
+  });
+
+  const run = store.start(store.create({request:'课程原文'}).task_id);
+  store.progress(run.task_id,run.run_id,{message:'正在整理',client_event_id:'progress'});
+  assert.deepEqual(notifications, []);
+  const result = candidate();
+  const ready = store.result(run.task_id,run.run_id,result);
+  store.result(run.task_id,run.run_id,result);
+  assert.deepEqual(notifications, [['candidate','waiting',run.run_id]]);
+
+  store.answer(run.task_id,ready.candidate);
+  const next = store.start(run.task_id);
+  store.fail(next.task_id,next.run_id,'需要扫码','bilibili_login_required');
+  assert.throws(() => store.fail(next.task_id,next.run_id,'迟到的失败回报'), /已结束或版本已过期/);
+  assert.deepEqual(notifications, [['candidate','waiting',run.run_id],['failed','failed',next.run_id]]);
+
+  const retry = store.start(next.task_id);
+  store.cancel(retry.task_id,retry);
+  const bootstrap = store.start(store.create({request:'示例'}, {provenance:{bootstrap:true}}).task_id);
+  store.result(bootstrap.task_id,bootstrap.run_id,candidate());
+  assert.equal(notifications.length,2);
+});
+
 test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
   assert.equal(courseUrl('直接提供原文'),null);
@@ -346,7 +375,7 @@ test('from course to a downloadable package, with frame and preview approvals', 
           assert.ok(Math.abs(Number(streams.find(stream=>stream.codec_type==='audio').duration) - .5) < .1);
       }
     }
-    approved=store.result(id,run.run_id,input,media,{finalTopicTitles:input.choices}).candidate;
+    approved=store.result(id,run.run_id,input,media).candidate;
     if (stage===6) assert.deepEqual(approved.artifacts.filter(file=>/\.png$/.test(file.path)).map(file=>file.path), ['keyframe-01.png','last.png']);
     if (stage===7) {
       const renderedAudio=path.join(store.directory(id),'preview',run.run_id,'portrait','.showreel-progress/revisions',media.revisions.portrait,'project/audio/final.wav');
@@ -674,6 +703,7 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
     console.log(JSON.stringify({type:'activity'}));
     console.log(JSON.stringify({type:'status',message:'正在读取资料 · 课程逐字稿'}));
     console.log(JSON.stringify({type:'heartbeat'}));
+    console.log(JSON.stringify({type:'draft',text:'正在输出候选内容'}));
     console.log(JSON.stringify({type:'result',text:JSON.stringify(${JSON.stringify(candidate())}),session_id:'fixture'}));
   `);
   fs.chmodSync(fixture,0o755);
@@ -692,6 +722,7 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
   const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
   assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
   assert.ok(messages.includes('模型持续返回输出'));
+  assert.ok(messages.includes('实时草稿：正在输出候选内容'));
   assert.equal(messages.at(-1),'正在校验并保存候选成果');
   const research = store.create({request:'research fixture'});
   research.stage = 3;
@@ -761,7 +792,7 @@ test('legacy XHS draft receipts remain readable and cannot start browser automat
 });
 
 
-test('twenty requested topics require matching paragraphs and a complete title review', t => {
+test('twenty requested topics require matching paragraphs', t => {
   const store = new TaskStore(temporary(t));
   let task = store.start(store.create({ request: '请给我 20 个短视频选题' }).task_id);
   task = store.result(task.task_id, task.run_id, candidate());
@@ -778,8 +809,7 @@ test('twenty requested topics require matching paragraphs and a complete title r
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:result.choice_details.slice(0,10) }), /一段对应/);
   const missing = result.choice_details.with(6, '  ');
   assert.throws(() => store.result(task.task_id, task.run_id, { ...result, choice_details:missing }), /第 7 个选题缺少知识点/);
-  assert.throws(() => store.result(task.task_id, task.run_id, result), /标题盲审/);
-  task = store.result(task.task_id, task.run_id, result, undefined, {finalTopicTitles:choices});
+  task = store.result(task.task_id, task.run_id, result);
   const saved = new TaskStore(store.root).get(task.task_id).candidate;
   assert.deepEqual(saved.choices, choices);
   assert.deepEqual(saved.choice_details, result.choice_details);

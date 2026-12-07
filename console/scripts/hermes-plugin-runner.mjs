@@ -1,10 +1,10 @@
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
-import { stageBudget, readSubmission, freezeFinalSubmission, stageReferenceFiles } from './stage-runner.mjs';
+import { stageBudget, readSubmission, freezeFinalSubmission, stageReferenceFiles,
+  isVideoProductionStage, usesEditorialReview, usesVideoSkill, frameReviewInstruction } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
 
 // Copy only approved bytes and project reference text into this run's read-only input area.
@@ -50,6 +50,8 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       replacePath(file, 'reference/'+alias);
     }
   }
+  const frameReview = usesVideoSkill(task) ? frameReviewInstruction(repositoryRoot) : '';
+  if (frameReview) prompt = prompt.replace(frameReview, '');
   replacePath(store.workspace(task.task_id), '.');
   replacePath(repositoryRoot, 'reference/repository');
   prompt = prompt.replace('用可用的文件工具创建它，并核对实际路径后再返回', '将正文放入 mxstudio_submit.files，连同阶段结果一次保存并提交');
@@ -60,18 +62,21 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       + JSON.stringify({path:transcript,content:'在此填入逐字稿正文',expected_sha256:null})
       + '。只替换 content，expected_sha256 固定为 JSON null。无需读取将要新建的文件。\n\n' + prompt;
   }
-  if (task.stage===7 && task.video_flow !== 'mx-studio-short-preview') prompt+='\n本通道的文件工具只理解文本，PNG/JPG用于用户审核，不能当成可读取的场景代码。按确认候选的画面说明、对应SVG源码和用户的明确视觉规格制作；不要读取图片猜内容，不要扫描像素、OCR、列目录找库或探查字体/图像依赖。已有设计信息足够就直接写场景；必要构图信息确实缺失时返回blocked说明缺口。';
+  const videoTools = isVideoProductionStage(task);
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
     '。模型只读取下面reference/索引中的确认工程，不读取workspace外的preview目录，不把浏览器HTML当作文本工具的输入。';
-  if (task.stage===8) prompt+='\n第8步不提供终端权限，也不要求额外读取制作Skill。只用文件工具读取确认版工程，核对画幅、镜头数、总时长、字幕范围、voice_sync及音轨清单；这些证据足够时立即提交600字以内的复核说明，artifacts可为空。说明人工观看试听的范围，不能把尚未人工试听当作程序阻塞。不得重复探查依赖或制作截图。';
-  if (task.stage===9) prompt+='\n第9步只制作平台标题与正文，不提供终端权限，不重新核对工程、字体、配音或视频，也不再读取制作Skill。所选题目、原片时间、课程链接、确认口播和审片结论已给出。只需读取确认口播，按目标平台写 copy-<platform>.md，然后立即 mxstudio_submit 提交这些文案文件。已经存在的文案应先完整读取取得sha256。工作台负责成片、封面和平台文案的交付。';
+  if (task.stage===8) prompt+='\n第8步核对确认版工程的画幅、镜头数、总时长、字幕范围、voice_sync及音轨清单；说明人工观看试听的范围，不能把尚未人工试听当作程序阻塞。';
+  if (task.stage===9) prompt+='\n第9步根据确认口播和审片结论，按目标平台写 copy-<platform>.md 并提交。工作台负责成片、封面和平台文案的交付。';
   return prompt + '\n确认附件的读取索引：'+JSON.stringify(index)+
     '\n可读取的项目参考文件：'+JSON.stringify(names.map(name=>'reference/repository/'+name))+
     '\n已有配音工具的实际入口（供命令工具运行）：'+path.join(repositoryRoot,'production/voice-sync/scripts/workbench.py')+
-    '\n本轮通过 Hermes Runs 原生插件执行。只使用 mxstudio_* 工具。read_file/write_file 分别对应 mxstudio_read_file/mxstudio_write_file；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
-    '工程已有时直接读取并完成当前修改，保留已确认的时长、配音、字幕与风格。不要重新探查依赖或重复验证无关文件。需要运行程序用 mxstudio_run_command 的 argv 数组；本机系统为 '+process.platform+'，命令工作目录就是本轮工作目录，python 指安装的 Hermes Python，无需查找解释器。\n'+
-    '最终文本文件优先直接放入 mxstudio_submit({result:阶段JSON,files:[{path,content,expected_sha256}]})，一次保存并提交；新文件的expected_sha256为null，覆盖仍须完整读取取得哈希。已保存附件只列入result.artifacts，不必重复放files。这就是收尾，写好后不要再读回、运行自检或探查依赖；工作台负责结构校验与真实渲染，有问题会返回可返修的具体错误。若工具或资料阻塞，提交 kind=blocked 的具体原因。';
+    '\n本轮通过 Hermes Runs 原生插件执行，可按需调用网关已开放的工具。通用文件、素材和视觉工具使用宿主机任务目录：'+
+    JSON.stringify(store.workspace(task.task_id))+'。只有用户明确要求时才向飞书或 GitLink 写入。'+
+    '用 mxstudio_read_file 读取确认资料和当前文件，用 mxstudio_write_file 保存草稿；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
+    '工程已有时按反馈修改，并保留用户已确认的制作决定。mxstudio_run_command 接收程序参数数组，命令工作目录是本轮任务目录，python 指安装的 Hermes Python。\n'+
+    (frameReview ? frameReview+'\n' : '')+
+    '最终文本文件优先通过 mxstudio_submit({result:阶段JSON,files:[{path,content,expected_sha256}]}) 一次保存并提交。已保存附件只列入result.artifacts。工作台负责校验和渲染确认候选。若工具或资料阻塞，提交 kind=blocked 的具体原因。';
 }
 
 export function hermesRunsConfig(env = process.env, dataDirectory) {
@@ -124,29 +129,6 @@ async function startRuns(config, request, key) {
   return accepted.run_id;
 }
 
-export async function runPluginTopicTurn(config, prompt, job, deadline) {
-  const sessionId = 'mxstudio-blind-' + randomUUID();
-  let route, ended = false;
-  try {
-    if (job.stopped) return;
-    if (Date.now() >= deadline) throw Error('选题盲审达到阶段时限，请重试。');
-    route = '/runs/' + await startRuns(config, {session_id:sessionId, input:prompt}, sessionId);
-    while (!job.stopped && Date.now() < deadline) {
-      const status = await callRuns(config, route);
-      if (job.stopped) return;
-      if (status.status === 'completed') {
-        ended = true;
-        return status.output;
-      }
-      if (!['running', 'queued'].includes(status.status)) throw Error('Hermes 选题审阅未完成，请重试。');
-      await delay(500);
-    }
-    if (!job.stopped) throw Error('选题盲审达到阶段时限，请重试。');
-  } finally {
-    if (route && !ended) await callRuns(config, route + '/stop', {}).catch(() => {});
-  }
-}
-
 export async function runPluginStage({ config, store, task, job, prompt, schema, permissions, requiredArtifacts, complete, deadline = Date.now() + stageBudget(task.stage).milliseconds }) {
   const { task_id:id, run_id:runId } = task;
   const root = path.dirname(store.root);
@@ -159,7 +141,8 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
 
   fs.mkdirSync(runDir, { recursive:true, mode:0o700 });
   fs.mkdirSync(bindingDir, { recursive:true, mode:0o700 });
-  fs.writeFileSync(binding, JSON.stringify({ task_id:id, stage:task.stage, revision:task.revision,
+  fs.writeFileSync(binding, JSON.stringify({ schema_version:1, task_id:id, stage:task.stage, revision:task.revision,
+    video_tools:isVideoProductionStage(task), editorial_review:usesEditorialReview(task),
     deadline:deadline/1000, schema, permissions, formats:task.formats, video_flow:task.video_flow, required_artifacts:requiredArtifacts }), { flag:'wx', mode:0o600 });
   let route, ended = false;
   try {
@@ -177,7 +160,7 @@ export async function runPluginStage({ config, store, task, job, prompt, schema,
       ['tool.completed', 'Hermes 已完成一次工具调用'],
     ]);
     let sequence = 0, offset=0, requests=0, toolCalls=0;
-    const labels={mxstudio_read_file:'读取文件',mxstudio_write_file:'保存文件',mxstudio_submit:'提交成果',mxstudio_run_command:'执行命令'};
+    const labels={mxstudio_read_file:'读取文件',mxstudio_write_file:'保存文件',mxstudio_submit:'提交成果',mxstudio_run_command:'执行命令',delegate_task:'调用审核子 Agent'};
     const collect = () => {
       const file=path.join(runDir,'plugin-progress.jsonl');
       if (!fs.existsSync(file)) return;

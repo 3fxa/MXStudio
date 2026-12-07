@@ -133,7 +133,7 @@ test('ACP handshake, file callbacks, progress and immutable narration work throu
   assert.equal(next.decisions[0].candidate_id,candidate.candidate_id);
 });
 
-test('ACP audits topics once, applies the main agent revision and publishes the candidate', async t => {
+test('ACP publishes main Agent topics directly and preserves requested counts', async t => {
   const {store,runner,task} = setup(t,'topic-revision',2);
   task.request = '课程专有正文';
   store.write(task);
@@ -143,14 +143,14 @@ test('ACP audits topics once, applies the main agent revision and publishes the 
   assert.equal(current.candidate.choices.length,10);
   assert.equal(current.candidate.choices[0],'改写后更具体的标题');
   assert.equal(current.candidate.choices[1],'标题 2');
-  assert.equal(current.events.filter(event => event.message?.includes('正在盲审 10 个')).length,1);
+  assert.ok(!current.events.some(event => event.message?.includes('正在盲审')));
   store.feedback(task.task_id, {target_stage:2, run_id:current.run_id, revision:current.revision, message:'我需要 20 个'});
   await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
   const revised = store.get(task.task_id);
   assert.equal(revised.status,'waiting',revised.error);
   assert.equal(revised.candidate.choices.length,20);
   assert.equal(revised.candidate.choice_details.length,20);
-  assert.equal(revised.events.filter(event => event.run_id === revised.run_id && event.message?.includes('正在盲审 20 个')).length,1);
+  assert.equal(revised.candidate.choices[0],'改写后更具体的标题');
 });
 
 test('ACP supports terminal JSON without a result file and scopes client file access', async t => {
@@ -165,13 +165,20 @@ test('ACP supports terminal JSON without a result file and scopes client file ac
   }
 });
 
-test('ACP permission choices reject by default and never select allow-always', async t => {
-  for (const permissions of ['deny','allow-once']) {
-    const {store,runner,task} = setup(t,'permission',4,permissions);
+test('ACP grants one-time tool requests in video production with stage-specific defaults', async t => {
+  for (const [stage,permissions,expected] of [[4,'deny','no'],[4,'allow-once','yes'],[6,'deny','yes']]) {
+    const {store,runner,task} = setup(t,'permission',stage === 6 ? 4 : stage,permissions);
+    if (stage === 6) {
+      const narration = store.start(task.task_id,{provider:'acp'});
+      fs.writeFileSync(path.join(store.workspace(task.task_id),'narration.md'),'测试口播。');
+      const {candidate} = store.result(task.task_id,narration.run_id,{kind:'candidate',summary:'口播',
+        content:'测试口播。',choices:[],artifacts:['narration.md']});
+      assert.equal(store.answer(task.task_id,candidate).task.stage,6);
+    }
     await runner.launch(store.start(task.task_id,{provider:'acp'})).done;
     assert.equal(store.get(task.task_id).status,'waiting',store.get(task.task_id).error);
     const permission = JSON.parse(fs.readFileSync(path.join(store.workspace(task.task_id),'permission.json')));
-    assert.equal(permission.outcome.optionId,permissions === 'deny' ? 'no' : 'yes');
+    assert.equal(permission.outcome.optionId,expected);
   }
 });
 

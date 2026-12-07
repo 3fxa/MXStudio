@@ -10,9 +10,9 @@ import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { workerEnv } from '../scripts/hermes-launch.mjs';
 import { HermesRunner, resultSchema } from '../scripts/hermes-runner.mjs';
 import { hermesRunsConfig, freezeFinalSubmission } from '../scripts/hermes-plugin-runner.mjs';
-import { preparePluginReferences, runPluginTopicTurn } from '../scripts/hermes-plugin-runner.mjs';
+import { preparePluginReferences } from '../scripts/hermes-plugin-runner.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
-import { prepareStage } from '../scripts/stage-runner.mjs';
+import { prepareStage, recordTopicPrompt } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -55,10 +55,26 @@ test('native intake exposes acquired subtitles and uses a new relative transcrip
   fs.mkdirSync(path.dirname(subtitles),{recursive:true});
   fs.writeFileSync(subtitles,'WEBVTT');
   const native = preparePluginReferences(store,task,repositoryRoot,prompt+'\n'+JSON.stringify([subtitles]));
-  assert.ok(!native.includes(workspace));
+  assert.ok(native.includes(workspace));
   assert.ok(native.includes('reference/course/captions.vtt'));
   assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
   assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
+});
+
+test('topic run records the exact Skill and dispatched prompt', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-topic-audit-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const store = new TaskStore(path.join(root, 'tasks'));
+  const task = store.start(store.create({request:'课程'}).task_id);
+  task.stage = 2;
+  const prepared = prepareStage(task, store, repositoryRoot);
+  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
+  assert.ok(prepared.prompt.includes(skill));
+  const dispatched = prepared.prompt + '\n执行器附加格式';
+  recordTopicPrompt(task, prepared.runDir, dispatched);
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
+  assert.doesNotMatch(dispatched, /3–5 分钟|30～50 字|推荐顺序/);
 });
 
 test('Hermes plugin transport uses a scoped handoff and preserves workbench approval and cancellation', async t => {
@@ -138,6 +154,7 @@ test('Hermes plugin transport uses a scoped handoff and preserves workbench appr
   assert.equal(starts[0].idempotencyKey, first.run_id);
   assert.equal(starts[0].data.session_id, 'mxstudio-' + first.run_id);
   assert.match(starts[0].data.input, /mxstudio_submit/);
+  assert.match(starts[0].data.input, /可按需调用网关已开放的工具/);
   const reference=path.join(store.directory(first.task_id),'runs',first.run_id,'references/candidates',courseCandidate.candidate_id,courseCandidate.artifacts[0].sha256);
   assert.match(fs.readFileSync(reference,'utf8'), /缓存预算为 48 MiB/);
   assert.doesNotMatch(starts[0].data.input, /未确认改稿/);
@@ -189,42 +206,4 @@ test('Hermes plugin transport uses a scoped handoff and preserves workbench appr
   const snapshot = path.join(store.directory(created.task_id), 'candidates', courseCandidate.candidate_id, courseCandidate.artifacts[0].sha256);
   fs.writeFileSync(snapshot, '被改坏的确认快照');
   assert.throws(() => preparePluginReferences(store, created, repositoryRoot, '保存口播'), /已确认资料内容发生变化/);
-});
-
-
-test('native topic turns open independent unbound sessions and stop on cancellation', async t => {
-  const runs = new Map(), sessions = [];
-  const gateway = http.createServer(async (req, res) => {
-    function reply(data) { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(data)); }
-    if (req.url === '/v1/runs' && req.method === 'POST') {
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      const request = JSON.parse(body);
-      const run = 'run_' + String(sessions.length + 1).padStart(32, '0');
-      sessions.push(request.session_id);
-      runs.set('/v1/runs/' + run, request.input);
-      return reply({run_id:run});
-    }
-    if (req.url.endsWith('/stop')) {
-      runs.delete(req.url.slice(0,-5));
-      return reply({status:'stopping'});
-    }
-    const input = runs.get(req.url);
-    return reply(input === '等待取消' ? {status:'running'} : {status:'completed', output:input});
-  });
-  gateway.listen(0, '127.0.0.1');
-  await once(gateway,'listening');
-  t.after(() => new Promise(resolve => gateway.close(resolve)));
-  const config = {url:'http://127.0.0.1:'+gateway.address().port+'/v1',key:'fixture'};
-  const job = {stopped:false}, deadline = Date.now()+5000;
-  assert.equal(await runPluginTopicTurn(config,'只提供标题',job,deadline),'只提供标题');
-  assert.equal(await runPluginTopicTurn(config,'只提供新标题',job,deadline),'只提供新标题');
-  const request = once(gateway,'request');
-  const cancelled = runPluginTopicTurn(config,'等待取消',job,deadline);
-  await request;
-  job.stopped = true;
-  assert.equal(await cancelled,undefined);
-  assert.equal(runs.size,2);
-  assert.equal(new Set(sessions).size,3);
-  assert.ok(sessions.every(id => id.startsWith('mxstudio-blind-')));
 });

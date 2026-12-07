@@ -8,7 +8,7 @@ import { SceneRenderer } from '../scripts/scene-renderer.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readMotionPlan, createMotionProject, createSceneEditor} from '../scripts/motion-project.mjs';
+import {readMotionPlan, createMotionProject, createSceneEditor, adaptWorkbenchEditor} from '../scripts/motion-project.mjs';
 import {createEditorServer} from '../../vendor/skills/motion-showreel/scripts/editor.mjs';
 import {loadChromium, launch} from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
 
@@ -36,6 +36,20 @@ test('new production accepts only scene manifests and submitted dependency snaps
   assert.throws(() => read({...plan, scene:'../escape.js'}), /相对资源/);
   assert.throws(() => read({...plan, width:368}), /画幅/);
   assert.throws(() => read({...plan, shots:[{...plan.shots[0], captions:[[0,2,'越界']]}]}), /字幕/);
+});
+
+test('draft frames use the real scene renderer before artifact submission', t => {
+  const {folder, plan} = fixture(t);
+  const manifest = 'portrait_3_4.json';
+  fs.writeFileSync(path.join(folder, manifest), JSON.stringify(plan));
+  const script = fileURLToPath(new URL('../scripts/render-draft-frames.mjs', import.meta.url));
+  const result = JSON.parse(execFileSync(process.execPath, [script, 'portrait_3_4', manifest, '0.25', '1.5'], {cwd:folder, encoding:'utf8'}));
+  assert.deepEqual(result.frames.map(frame => frame.time_seconds), [0.25,1.5]);
+  const [first, second] = result.frames.map(frame => fs.readFileSync(path.join(folder, frame.path)));
+  assert.equal(first.subarray(1,4).toString(), 'PNG');
+  assert.equal(second.subarray(1,4).toString(), 'PNG');
+  assert.notDeepEqual(first, second);
+  assert.equal(fs.existsSync(path.join(folder, path.dirname(result.frames[0].path), 'project')), false);
 });
 
 test('scene preview freezes assets, preserves the global clock and isolates the editor', async t => {
@@ -163,8 +177,10 @@ test('published sample plays and seeks its frozen WAV in the read-only preview',
   const original = fs.readFileSync(wav);
   fs.unlinkSync(wav);
   let rate = 1;
-  const app = await createSceneEditor(createEditorServer, preview, {allowExport:false, readOnly:true,
-    playbackSettings(next) { if (next !== undefined) rate = next; return {rate,editable:true}; }});
+  const playbackSettings = next => { if (next !== undefined) rate = next; return {rate,editable:true}; };
+  const app = await createSceneEditor(createEditorServer, preview, {allowExport:false, readOnly:true, playbackSettings});
+  // The workbench wraps the progress server as well as its child editor.
+  adaptWorkbenchEditor(app.server, ['/', '/progress'], playbackSettings);
   t.after(() => app.close());
   const chromium = await loadChromium(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const browser = await launch(chromium);
@@ -172,7 +188,7 @@ test('published sample plays and seeks its frozen WAV in the read-only preview',
   const page = await browser.newPage();
   const posts = [];
   page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()); });
-  await page.goto(app.url);
+  await page.goto(new URL('/progress', app.url).href);
   await page.waitForFunction(() => window.__showreelEditor?.ready);
   const source = await page.evaluate(() => window.__showreelEditor.audio.currentSrc);
   assert.deepEqual(Buffer.from(await (await fetch(source)).arrayBuffer()), original);
