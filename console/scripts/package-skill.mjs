@@ -48,7 +48,7 @@ const runtimeEntries = [
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
   ...headMotionEntries,
-  ...['__init__.py','plugin.yaml','task.py','telemetry.py'].map(name=>'integrations/hermes/mxstudio/'+name),
+  ...['__init__.py','plugin.yaml','task.py','telemetry.py','trace.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
     'acp-runner.mjs','stage-runner.mjs','topic-selection.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/mxstudio-captions.woff2','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
@@ -82,7 +82,7 @@ function copy(base, name, destination) {
 }
 try {
   for (const name of skillEntries) copy(source,name,staging);
-  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py']) {
+  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py','trace.py']) {
     copy(path.join(root,'integrations/hermes/mxstudio'),name,path.join(staging,'hermes-plugin/mxstudio'));
   }
   const runtime = path.join(staging,'runtime');

@@ -139,3 +139,23 @@ class WindowsFileTrackingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class TraceLogTests(unittest.TestCase):
+    def test_records_calls_redacts_secrets_and_reasoning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'trace.jsonl'
+            fake = 'sk-or-v1-' + 'a' * 40
+            with patch.dict(os.environ, {'XIXI_TRACE_FILE': str(target)}), patch.object(worker, 'events', io.StringIO()):
+                worker.trace('model_request', request={'messages': [{'role': 'user', 'content': '课程原文'}], 'api_key': fake})
+                worker.tool_activity('call-1', 'terminal', {'command': 'echo hello', 'authorization': 'Bearer '+fake})
+                worker.tool_finished('call-1', 'terminal', {}, json.dumps({'exit_code': 0, 'output': 'saved', 'api_key': fake}))
+                worker.trace('model_response', response={'content': '答复', 'reasoning_content': '秘密推理'})
+            raw = target.read_text(encoding='utf-8')
+            rows = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual([r['type'] for r in rows], ['model_request', 'tool_start', 'tool_end', 'model_response'])
+            self.assertEqual(rows[0]['request']['messages'][0]['content'], '课程原文')
+            self.assertEqual(rows[1]['arguments']['command'], 'echo hello')
+            self.assertEqual(rows[2]['result']['output'], 'saved')
+            self.assertNotIn(fake, raw)
+            self.assertNotIn('秘密推理', raw)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)

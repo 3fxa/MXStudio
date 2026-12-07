@@ -91,6 +91,8 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 
 工作台从任务事件流读取进展，界面显示用户当前需要了解的处理状态。任务事件可包含 SDK 提供的耗时、首流式响应和 token 用量，缺少字段时省略。工具事件记录类别、耗时及终端退出码；退出码 1 不直接解释为失败。Hermes SDK 与 ACP 的答复正文以未确认草稿形式显示在当前任务中，内容按进度事件保存在本机任务记录；生成中的 JSON 可能不完整，最终以校验后的候选为准。思考内容、工具参数、命令和工具输出不作为草稿转发。Hermes Runs 插件仍仅报告工具及流式活动状态。流式计数适配 Hermes 0.23.5 的 `_StreamingCall._count_chunk`，属于需要随 SDK 升级回归的兼容接口；不修改安装文件。
 
+Hermes SDK 与 Runs 插件在每轮 `runs/<run_id>/trace.jsonl` 记录模型请求、响应、失败和工具调用的参数、结果与时间。记录仅供本机诊断，不显示在普通进度流；文件权限为 0600。凭据和内部推理字段会脱敏，单条长字符串及超大事件会标明截断，Hermes 的供应商响应摘要也可能已截断；工具回调收到的是 Hermes 的展示参数，可能已经脱敏。日志含课程、命令及文件内容，应与任务数据同等保护。ACP 协议不保证暴露 Agent 内部每次模型请求，本记录不覆盖 ACP 内部调用。旧任务不会自动补齐。
+
 Runs 插件以 `mxstudio_submit` 提交并冻结当前阶段附件，工作台收到后立即停止模型、校验文件并接手渲染。每轮保留 transport、网关 run ID、预算与提交哈希清单。总时限和调用预算不因持续输出而重置；取消、超限和失败保留工作目录及已保存的旧稿。配置及共享盘边界见 [Agent 接入指南](agent-integration.md)。
 
 进展转发通用工具运行提示，不转发推理、原始命令输出或环境。也支持 workspace/agent-progress.jsonl：每行 `{"client_event_id":"唯一ID","message":"真实进度"}`。Hermes的最终JSON格式：

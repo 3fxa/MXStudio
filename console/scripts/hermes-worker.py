@@ -11,6 +11,24 @@ from urllib.parse import urlparse
 
 events = sys.stdout
 event_lock = Lock()
+trace_lock = Lock()
+
+
+def trace(kind, **data):
+    target = os.environ.get('XIXI_TRACE_FILE')
+    if not target:
+        return
+    try:
+        import importlib.util
+        source = Path(__file__).resolve().parents[2] / 'integrations/hermes/mxstudio/trace.py'
+        spec = importlib.util.spec_from_file_location('mxstudio_trace', source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with trace_lock:
+            module.append_trace(target, kind, **data)
+    except Exception as error:
+        emit('status', message='本轮详细记录写入失败：' + type(error).__name__)
+
 
 
 def emit(kind, **data):
@@ -66,6 +84,7 @@ def install_windows_file_tracking():
 
 
 def tool_activity(_call_id, name, arguments):
+    trace('tool_start', call_id=_call_id, name=name, arguments=arguments)
     emit('budget', counter='tool')
     # Show operation and known artifact categories, never tool arguments or results.
     actions = {
@@ -85,6 +104,7 @@ def tool_activity(_call_id, name, arguments):
 
 
 def tool_finished(_call_id, name, _arguments, result):
+    trace('tool_end', call_id=_call_id, name=name, arguments=_arguments, result=result)
     # Results can contain credentials or full documents. Report only outcome metadata.
     try:
         data = json.loads(result) if isinstance(result, str) else result
@@ -109,15 +129,18 @@ def observe_model_requests(agent, on_start):
     from hermes_cli.plugins import PluginContext, discover_plugins, get_plugin_manager
     from hermes_cli.plugins_manifest import PluginManifest
 
-    def started(session_id=None, retry_count=0, **_):
+    def started(session_id=None, retry_count=0, **info):
         if session_id == agent.session_id:
+            trace('model_request', session_id=session_id, retry_count=retry_count, **info)
             on_start()
             emit('budget', counter='request')
             emit("status", message=f"正在重试模型请求 · 第 {retry_count} 次重试" if retry_count else "正在请求模型，等待响应")
 
-    def completed(session_id=None, api_duration=None, started_at=None, first_chunk_at=None, usage=None, **_):
+    def completed(session_id=None, api_duration=None, started_at=None, first_chunk_at=None, usage=None, **info):
         if session_id != agent.session_id:
             return
+        info.pop('assistant_message', None)
+        trace('model_response', session_id=session_id, api_duration=api_duration, started_at=started_at, first_chunk_at=first_chunk_at, usage=usage, **info)
         metrics = []
         if isinstance(api_duration, (float, int)) and api_duration >= 0:
             metrics.append(f"耗时 {api_duration:.1f} 秒")
@@ -129,8 +152,9 @@ def observe_model_requests(agent, on_start):
                     metrics.append(f"{label} {usage[key]:,} tokens")
         emit("status", message="模型响应完成" + "".join(f" · {item}" for item in metrics))
 
-    def failed(session_id=None, status_code=None, retryable=False, **_):
+    def failed(session_id=None, status_code=None, retryable=False, **info):
         if session_id == agent.session_id:
+            trace('model_error', session_id=session_id, status_code=status_code, retryable=retryable, **info)
             code = f" · HTTP {status_code}" if isinstance(status_code, int) and 100 <= status_code < 600 else ""
             emit("status", message=("模型请求遇到可重试错误" if retryable else "模型请求失败") + code)
 

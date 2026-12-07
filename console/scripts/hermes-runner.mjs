@@ -102,7 +102,7 @@ export class HermesRunner extends StageRunner {
     const { command, args: prefix } = this.invocation;
     const args = prefix;
     const child = this.spawnProcess(command, args, {
-      cwd: workspace, env: { ...workerEnv(workspace, settings.permissions), XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '' },
+      cwd: workspace, env: { ...workerEnv(workspace, settings.permissions), XIXI_TASK_ID: id, XIXI_RUN_ID: runId, XIXI_RUN_TOKEN: token, XIXI_WORKBENCH_URL: this.baseUrl || '', XIXI_TRACE_FILE:path.join(runDir,'trace.jsonl') },
       detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     let resolveDone;

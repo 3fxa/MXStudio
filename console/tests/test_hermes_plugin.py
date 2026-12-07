@@ -175,10 +175,10 @@ class StreamingMetadata(unittest.TestCase):
     def test_other_tools_are_allowed_only_for_active_video_runs(self):
         hooks = {}
         info = {}
-        task = SimpleNamespace(info=info, event=Mock())
+        task = SimpleNamespace(info=info, event=Mock(), run=Path(tempfile.gettempdir()))
         telemetry = module('telemetry')
         ctx = SimpleNamespace(register_hook=hooks.__setitem__)
-        with patch.object(telemetry, 'install_stream_metrics'):
+        with patch.object(telemetry, 'install_stream_metrics'), patch.object(telemetry, 'append_trace'):
             create_task = Mock(return_value=task)
             telemetry.register_telemetry(ctx, create_task)
         before = hooks['pre_tool_call']
