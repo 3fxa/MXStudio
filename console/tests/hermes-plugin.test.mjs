@@ -12,7 +12,7 @@ import { HermesRunner, resultSchema } from '../scripts/hermes-runner.mjs';
 import { hermesRunsConfig, freezeFinalSubmission } from '../scripts/hermes-plugin-runner.mjs';
 import { preparePluginReferences } from '../scripts/hermes-plugin-runner.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
-import { prepareStage } from '../scripts/stage-runner.mjs';
+import { prepareStage, recordTopicPrompt } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -59,6 +59,22 @@ test('native intake exposes acquired subtitles and uses a new relative transcrip
   assert.ok(native.includes('reference/course/captions.vtt'));
   assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
   assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
+});
+
+test('topic run records the exact Skill and dispatched prompt', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-topic-audit-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const store = new TaskStore(path.join(root, 'tasks'));
+  const task = store.start(store.create({request:'课程'}).task_id);
+  task.stage = 2;
+  const prepared = prepareStage(task, store, repositoryRoot);
+  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
+  assert.ok(prepared.prompt.includes(skill));
+  const dispatched = prepared.prompt + '\n执行器附加格式';
+  recordTopicPrompt(task, prepared.runDir, dispatched);
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
+  assert.doesNotMatch(dispatched, /3–5 分钟|30～50 字|推荐顺序/);
 });
 
 test('Hermes plugin transport uses a scoped handoff and preserves workbench approval and cancellation', async t => {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
-import { StageRunner, prepareStage, freezeFinalSubmission, isVideoProductionStage, stageReferenceFiles } from './stage-runner.mjs';
+import { StageRunner, prepareStage, freezeFinalSubmission, isVideoProductionStage, stageReferenceFiles, recordTopicPrompt } from './stage-runner.mjs';
 import { requireThat, safeFile } from './agent-store.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { stopProcess, executionSettings } from './hermes-launch.mjs';
@@ -289,6 +289,7 @@ export class AcpRunner extends StageRunner {
         name:this.config.name, agent:hello.agentInfo, session_id:job.sessionId, mode:this.config.mode, permissions:this.config.permissions,
         ...Object.fromEntries(Object.entries(controls).map(([key, option]) => [key, option.value]))}));
       progress('ACP 已连接，正在执行当前步骤');
+      recordTopicPrompt(task, runDir, prompt);
       job.promptDone = connection.agent.request('session/prompt', {sessionId:job.sessionId, prompt:[{type:'text', text:prompt}]});
       const response = await job.promptDone;
       accepting = false;

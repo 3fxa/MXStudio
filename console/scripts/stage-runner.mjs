@@ -6,7 +6,7 @@ import { snapshotVoiceInput } from './voice-context.mjs';
 import { courseTranscriptPath, workflow, stagesFor } from '../public/production-workflow.mjs';
 import { safeFile, digest } from './agent-store.mjs';
 import { stopProcess } from './hermes-launch.mjs';
-import { requestedTopicCount, topicDetailInstruction } from './topic-selection.mjs';
+import { requestedTopicCount } from './topic-selection.mjs';
 import { parseModelObject } from './model-response.mjs';
 
 export function stageBudget(stage, env = process.env) {
@@ -75,7 +75,7 @@ export function stageReferenceFiles(task) {
     '.agents/skills/mx-studio/SKILL.md', '.agents/skills/xixi-motion/SKILL.md', '.agents/skills/voice-sync/SKILL.md'];
 }
 
-export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []) {
+export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = [], topicSkill) {
   const confirmed = task.decisions.map(decision => {
     const candidate = task.candidates.find(item => item.candidate_id === decision.candidate_id);
     const index = candidate?.choices?.indexOf(decision.choice) ?? -1;
@@ -99,7 +99,7 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const videoSkills = path.join(repositoryRoot, '.agents', 'skills');
   const skillPath = (name) => path.join(videoSkills, name, 'SKILL.md');
   const topicInstructions = usesTopicSkill(task)
-    ? `本阶段只使用工作台选题 Skill，不调用全局或其他项目的 Skill（包括 personal-aesthetic-review）。以下为本轮选题 Skill 的完整内容，严格按此执行。引用的工作台资料按需读取。\n<workbench-topic-skill path="${skillPath('course-to-topics')}">\n${fs.readFileSync(skillPath('course-to-topics'), 'utf8')}\n</workbench-topic-skill>`
+    ? `选题 Skill：\n<workbench-topic-skill path="${skillPath('course-to-topics')}">\n${topicSkill ?? fs.readFileSync(skillPath('course-to-topics'), 'utf8')}\n</workbench-topic-skill>`
     : '';
   const shortPreview = production && task.video_flow === 'mx-studio-short-preview';
   const scriptInstructions = production && ([3, 4].includes(task.stage) || (task.stage === 6 && !shortPreview))
@@ -117,7 +117,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。视频链接的字幕由工作台获取，本轮仅使用这些字幕或用户提供的课程原文。不得下载视频、音频或运行语音转录。有链接但缺少字幕和课程原文时，返回 blocked。提出时长、声音和分镜规格供确认。',
-    `根据已确认课程按推荐顺序给出恰好 ${topicCount} 个不同的标题，列入 choices。每题聚焦一个能在 3–5 分钟讲清的问题，面向小白或泛技术开发者。choice_details 与标题逐一对应。${topicDetailInstruction}每项只交付标题和说明。summary 写“选题”，content 写简短说明，artifacts 留空。资料不足以支撑 ${topicCount} 项时返回 blocked，说明缺口，choices 和 choice_details 留空。`,
+    `返回 ${topicCount} 个不同的选题标题，放入 choices；每题的说明放入 choice_details，顺序与标题对应。summary 和 content 为字符串，artifacts 为空数组。资料不足时返回 kind=blocked 并说明原因。`,
     '以已选标题及其对应的知识点为范围，写出有来源的研究与撰写计划；可引用已提供的原文。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '根据本片口播设计视觉方向，为历史任务提供三个可比较的方向和对应的参考图，等待用户选择。',
@@ -143,6 +143,11 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     ? confirmed.filter(item=>item.stage>=2)
     : production && task.stage >= 8
     ? confirmed.filter(item=>(task.stage===8?[4,7]:[2,4,8]).includes(item.stage)) : confirmed;
+  if (usesTopicSkill(task)) return `${topicInstructions}
+${transcriptInstructions}
+${courseSubtitles.length ? '原始字幕（可供查阅）：' + JSON.stringify(courseSubtitles) : ''}
+${instructions[1]}
+任务资料：${JSON.stringify({request:task.request, confirmed:relevantConfirmed, feedback:promptFeedback, previous_candidates:previousCandidates})}`;
   if (production && task.stage>=8) return `你是 MXStudio 工作台的执行 Agent。只执行第 ${task.stage} 步「${stagesFor(task)[task.stage-1]}」。
 工作目录：${workspace}。${instructions[task.stage-1]}
 只使用本轮给出的确认资料。已有决定直接复用；不重新制作上游内容，不读取制作指南，不登录、上传或公开发布。
@@ -173,6 +178,10 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
   ${!production && task.stage >= 5 && task.stage <= 7 ? '接续本任务已有的 ./motion 工程，沿用其时间轴，以确定性的 render(t) 更新预览画面。' : ''}
   工作台转发工具活动。需要精确进度时可以把 JSONL 写入 ./agent-progress.jsonl，每行 {"client_event_id":"唯一ID","message":"实际进展"}；不写凭据或环境变量。
   下列JSON是任务及已确认版本。只执行当前阶段，已有决定直接复用；返修反馈优先。\n${JSON.stringify({ task_id: task.task_id, run_id: task.run_id, revision: task.revision, stage: task.stage, request: task.request, confirmed:relevantConfirmed, feedback: promptFeedback, previous_candidates: previousCandidates })}`;
+}
+
+export function recordTopicPrompt(task, runDir, prompt) {
+  if (usesTopicSkill(task)) fs.writeFileSync(path.join(runDir, 'prompt.txt'), prompt, {mode:0o600});
 }
 
 export function prepareStage(task, store, repositoryRoot) {
@@ -221,11 +230,10 @@ export function prepareStage(task, store, repositoryRoot) {
       }
     }
   }
-  const topicExamples = usesTopicSkill(task)
-    ? fs.readFileSync(path.join(repositoryRoot,'.agents/skills/course-to-topics/SKILL.md'), 'utf8')
-        .split('\n').filter(line => line.includes('✅')).map(line => line.split('`')[1]).filter(Boolean)
-    : [];
-  let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles)
+  const topicSkill = usesTopicSkill(task) ? fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8') : undefined;
+  if (topicSkill !== undefined) fs.writeFileSync(path.join(runDir, 'topic-skill.md'), topicSkill, {mode:0o600});
+  const topicExamples = [];
+  let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles, topicSkill)
     + '\n最终回复只写一个 JSON 对象，必须满足此结构：' + JSON.stringify(schema);
   if (usesVideoSkill(task)) {
     const drafts = [];

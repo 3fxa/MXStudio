@@ -12,14 +12,13 @@ function verifyRouting(repositoryRoot) {
   for (let stage = 1; stage <= 9; stage++) {
     const task = { workflow: 'codex-materials-v1', stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
-    assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
       const skill = path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md');
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
-      assert.match(prompt, /恰好 10 个.*choice_details/);
-      assert.match(prompt, /choice_details 与标题逐一对应。每题说明约 30～50 字/);
-      assert.match(prompt, /优先用一句话.*必要时用第二句.*省略.*「知识点：」「说明：」/);
+      assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
+      assert.doesNotMatch(prompt, /3–5 分钟|30～50 字|推荐顺序/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
