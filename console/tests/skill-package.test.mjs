@@ -36,6 +36,7 @@ function verifyRouting(repositoryRoot) {
     }
     if (stage === 8) {
       assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
+      assert.match(prompt,/合并为一次工具调用/);
       assert.ok(!prompt.includes(path.join(repositoryRoot,'.agents/skills/script-to-video/SKILL.md')));
     }
   }
@@ -53,6 +54,8 @@ function verifyRouting(repositoryRoot) {
         assert.doesNotMatch(prompt, /render-draft-frames\.mjs/);
       } else {
         assert.match(prompt, /render-draft-frames\.mjs/);
+        assert.match(prompt, /最多三次看图工具调用/);
+        assert.match(prompt, /不逐帧扫描/);
       }
       assert.ok(!prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);

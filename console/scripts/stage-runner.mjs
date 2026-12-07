@@ -49,7 +49,7 @@ export function usesVideoSkill(task) {
 
 export function frameReviewInstruction(repositoryRoot) {
   const script = JSON.stringify(path.join(repositoryRoot, 'console/scripts/render-draft-frames.mjs'));
-  return `需要看实际画面时，在任务目录运行 node ${script} <画幅> <清单相对路径> [全片秒数...]。命令返回本轮 PNG 路径，使用看图工具查看后可继续修订；草稿截图无需列入交付附件。`;
+  return `需要看实际画面时，在任务目录运行 node ${script} <画幅> <清单相对路径> [全片秒数...]；一次传入本轮需要检查的时间点，优先选择用户指出的问题和修改过的镜头。默认一批取帧、最多三次看图工具调用，集中修正一次后提交；仅当修复失败或新发现阻塞交付的问题时再针对该问题复核。不要逐帧扫描、反复检查已确认的镜头或用截图声称完成了观看、试听。未检查的部分和未解决问题如实说明；草稿截图无需列入交付附件。`;
 }
 
 // Both transports expose the same project documents. Files are resolved relative
@@ -123,7 +123,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     '根据本片口播设计视觉方向，为历史任务提供三个可比较的方向和对应的参考图，等待用户选择。',
     '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
     '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台将场景发布到预览框，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
-    '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
+    '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。将所需文件核对合并为一次工具调用；沿用已有验证结果，不重复拆分检查或审阅动画源码。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
     '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。小红书文案用「## 标题」和「## 正文」标出主选标题和分段正文，可用「## 话题标签」另列话题。工作台负责交付确认版成片和封面。'
   ];
   if (shortPreview) {
