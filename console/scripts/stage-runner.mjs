@@ -9,6 +9,7 @@ import { stopProcess } from './hermes-launch.mjs';
 import { requestedTopicCount } from './topic-selection.mjs';
 import { parseModelObject } from './model-response.mjs';
 import { approvedCourseTranscript, courseRequestForStage } from './course-input.mjs';
+import { courseSubtitleExcerpt } from './course-subtitle-excerpt.mjs';
 
 export function stageBudget(stage, env = process.env) {
   const read = (key, fallback, min, max) => {
@@ -237,6 +238,8 @@ export function prepareStage(task, store, repositoryRoot) {
   const topicExamples = [];
   let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles, topicSkill)
     + '\n最终回复只写一个 JSON 对象，必须满足此结构：' + JSON.stringify(schema);
+  const excerpt = courseSubtitleExcerpt(task, store.directory(id));
+  if (excerpt) prompt += '\n' + excerpt;
   if (usesVideoSkill(task)) {
     const drafts = [];
     for (const event of [...task.events].reverse()) {

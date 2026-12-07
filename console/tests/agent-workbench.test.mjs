@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
 import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
+import { courseSubtitleExcerpt } from '../scripts/course-subtitle-excerpt.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
@@ -229,6 +230,42 @@ test('confirmed transcripts replace inline subtitles while preserving user direc
     store.feedback(id, {run_id:started.run_id, revision:started.revision, target_stage:1, message:'修订逐字稿'});
     assert.ok(makePrompt(store.start(id), repositoryRoot, workspace).includes(subtitle));
   }
+});
+
+test('later stages only receive timed subtitle excerpts when asking for the original source', t => {
+  const store = new TaskStore(temporary(t));
+  const task = store.create({request:'做一个 60 秒视频。\n\n1\n00:00:01,000 --> 00:00:03,000\n原字幕里的开场。'
+    + '\n\n2\n00:51:44,000 --> 00:51:46,000\n原字幕里的实例名 Node 01。'});
+  const intake = store.start(task.task_id);
+  const transcript = courseTranscriptPath(intake.run_id);
+  const file = path.join(store.workspace(task.task_id), transcript);
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  fs.writeFileSync(file, '已确认逐字稿。');
+  const {candidate: approved} = store.result(task.task_id, intake.run_id, {...candidate(), artifacts:[transcript]});
+  store.answer(task.task_id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+  const started = store.start(task.task_id);
+  const directory = store.directory(task.task_id);
+  const normal = prepareStage(started, store, repositoryRoot).prompt;
+  assert.doesNotMatch(normal, /原片字幕回查结果|Node 01/);
+  assert.equal(courseSubtitleExcerpt(started, directory, '不用标注原片时间点。'), '');
+
+  store.feedback(task.task_id, {run_id:started.run_id, revision:started.revision, target_stage:2,
+    message:'请核对原片第 51 分 45 秒的原话。'});
+  const next = store.start(task.task_id);
+  const withExcerpt = prepareStage(next, store, repositoryRoot).prompt;
+  assert.match(withExcerpt, /原片字幕回查结果.*00:51:44,000.*Node 01/);
+  assert.doesNotMatch(withExcerpt, /原字幕里的开场/);
+  assert.match(courseSubtitleExcerpt(next, directory, '请核对原片 99:59。'), /未找到可核对/);
+
+  const source = path.join(directory, 'runs', intake.run_id, 'course', 'course.zh.vtt');
+  fs.mkdirSync(path.dirname(source), {recursive:true});
+  fs.writeFileSync(source, 'WEBVTT\n\n00:06.000 --> 00:08.000\n这里讲交叉\n\n00:08.000 --> 00:09.000\n注意力的数据流\n');
+  const byKeyword = courseSubtitleExcerpt(next, directory, '请查原片里「交叉注意力」的时间点。');
+  assert.match(byKeyword, /00:06\.000.*这里讲交叉.*00:08\.000.*注意力的数据流/);
+  assert.doesNotMatch(byKeyword, /Node 01/);
+  assert.equal(courseSubtitleExcerpt(next, directory, '查原片讲交叉注意力那一段。'), byKeyword);
+  const withTopic = {...next, decisions:[...next.decisions, {stage:2, choice:'用「交叉注意力」读原句'}]};
+  assert.equal(courseSubtitleExcerpt(withTopic, directory, '标一下已选题目的原片时间。'), byKeyword);
 });
 
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {
