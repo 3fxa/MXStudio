@@ -29,7 +29,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Skill.zip
 | --- | --- |
 | GET /api/agent/session | 当前执行器、可选执行器列表、可用性及任务目录。请求头 `X-Workbench-Executor` 选择执行器；旧任务链接可传 `task` 查询参数识别任务归属。 |
 | GET /api/tasks | 列出本机任务 |
-| POST /api/tasks | 创建：`request`、`platforms`、`formats`、`provider: hermes` |
+| POST /api/tasks | 创建。使用 `course_material` 提交课程链接、原文或字幕，使用 `request` 提交制作要求，两项至少填写一项。另可传 `platforms`、`formats`、`provider: hermes`。旧客户端仍可通过 `request` 提交整段内容。 |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
 | GET /api/tasks/{task_id}/chat | 获取对话历史、文字草稿、草稿版本与运行状态 |

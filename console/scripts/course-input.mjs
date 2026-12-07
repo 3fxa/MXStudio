@@ -24,7 +24,7 @@ export function approvedCourseTranscript(task) {
 
 export function courseRequestForStage(task) {
   const request = task.request || '';
-  if (task.stage <= 1 || !hasSubtitleCues(request) || !approvedCourseTranscript(task)) return request;
+  if (task.course_material !== undefined || task.stage <= 1 || !hasSubtitleCues(request) || !approvedCourseTranscript(task)) return request;
 
   let webVtt = false;
   const blocks = request.replace(/\r\n?/g, '\n').split(/\n(?:[ \t]*\n)+/);
@@ -66,8 +66,9 @@ export function courseUrl(request) {
 }
 
 export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory } = {}) {
+  if (hasSubtitleCues(request)) return { context:'', hasSubtitles:true };
   const url = courseUrl(request);
-  if (!url) return { context: "", hasSubtitles: hasSubtitleCues(request) };
+  if (!url) return { context: "", hasSubtitles: false };
   const destination = path.join(runDirectory, "course");
   fs.mkdirSync(destination, { recursive: true });
   const previousSubtitles = previousRunDirectory ? courseSubtitleFiles(previousRunDirectory) : [];
@@ -130,7 +131,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     if (credential) session.invalidate(credential);
     if (!skipLogin) return { loginRequired: true };
   }
-  return { hasSubtitles: hasSubtitleCues(request), context: (
+  return { hasSubtitles: false, context: (
     titleMetadata + "未取得该链接的中文字幕：" +
     url +
     "。使用用户已提供的原文或附件；如果只有链接，返回 blocked，请用户补充字幕或课程原文。"

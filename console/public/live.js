@@ -49,7 +49,10 @@ let switchedDraft;
 try { switchedDraft = JSON.parse(sessionStorage.getItem('xixi_executor_draft') || 'null'); } catch {}
 sessionStorage.removeItem('xixi_executor_draft');
 const feedbackDrafts = new Map(switchedDraft?.feedback || []);
-if (switchedDraft) $('#request').value = switchedDraft.request || '';
+if (switchedDraft) {
+  $('#request').value = switchedDraft.request || '';
+  $('#course-material').value = switchedDraft.course_material || '';
+}
 let feedbackDraftKey = null;
 function loadFeedbackDraft(key) {
   feedbackDraftKey = key;
@@ -106,7 +109,9 @@ function showExecutors(executors) {
     button.setAttribute('aria-pressed', String(id === activeExecutor));
     button.onclick = () => {
       if (id === activeExecutor) { panel.hidePopover(); return; }
-      sessionStorage.setItem('xixi_executor_draft', JSON.stringify({ request:$('#request').value, feedback:[...feedbackDrafts] }));
+      sessionStorage.setItem('xixi_executor_draft', JSON.stringify({
+        request:$('#request').value, course_material:$('#course-material').value, feedback:[...feedbackDrafts]
+      }));
       const url = new URL(location.href);
       url.searchParams.set('executor', id);
       url.searchParams.delete('task');
@@ -193,7 +198,8 @@ function renderVideoWorkspace(inVideo, candidate) {
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
 }
 function taskOptionLabel(task) {
-  const name = courseNameFor(task) || (courseLinkPattern.test(task.request) ? '课程链接' : task.request.slice(0, 26));
+  const material = task.course_material ?? task.request;
+  const name = courseNameFor(task) || (courseLinkPattern.test(material) ? '课程链接' : (task.request || material).slice(0, 26));
   return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${name} · ${statuses[task.status]}`;
 }
 async function taskList() {
@@ -609,14 +615,19 @@ function renderStageReview(stage, reviewing) {
   source.hidden = !showCourseSource;
   $('#start-course').disabled = pending || Boolean(task);
   if (showCourseSource) {
-    const hasLink = courseLinkPattern.test(task.request);
+    const material = task.course_material ?? task.request;
+    const requirements = task.course_material === undefined ? '' : task.request;
+    const hasLink = courseLinkPattern.test(material);
     const name = courseNameFor(task);
-    source.hidden = hasLink && !name;
-    $('#course-text').hidden = hasLink;
-    const sourceText = $('#course-text-body');
-    if (sourceText.textContent !== (hasLink ? '' : task.request)) {
-      $('#course-text').open = false;
-      sourceText.textContent = hasLink ? '' : task.request;
+    source.hidden = hasLink && !name && !requirements;
+    for (const [id, text] of [['course-text', hasLink ? '' : material], ['course-requirements', requirements]]) {
+      const details = $('#' + id);
+      const body = $('#' + id + '-body');
+      details.hidden = !text;
+      if (body.textContent !== text) {
+        details.open = false;
+        body.textContent = text;
+      }
     }
     $('#course-name').textContent = name;
     $('#course-name').hidden = !name;
@@ -798,9 +809,9 @@ $('#course-file').onchange = async event => {
     if (file.size > maxTaskRequestLength * 3 + 3) throw Error(taskRequestLimitMessage);
     const source = (await file.text()).replace(/\r\n?/g, '\n').trim();
     if (!source) throw Error('文件为空，请选择有内容的课程原文');
-    const field = $('#request');
+    const field = $('#course-material');
     const value = [field.value.trim(), file.name+'\n'+source].filter(Boolean).join('\n\n');
-    if (value.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
+    if (value.length + $('#request').value.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
     field.value = value; notice();
   } catch (error) { notice(error.message); }
   event.target.value = '';
@@ -809,8 +820,13 @@ $('#create-form').onsubmit = event => { event.preventDefault(); void action(asyn
   if (task) return;
   const data = new FormData(event.target);
   const taskRequest = $('#request').value;
-  if (taskRequest.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
-  const result = await request('/api/tasks', { request:taskRequest, platforms:data.getAll('platforms'), formats:data.getAll('formats') });
+  const courseMaterial = $('#course-material').value;
+  if (!courseMaterial.trim() && !taskRequest.trim()) throw Error('请填写课程资料或制作要求。');
+  if (taskRequest.length + courseMaterial.length > maxTaskRequestLength) throw Error(taskRequestLimitMessage);
+  const result = await request('/api/tasks', { request:taskRequest, course_material:courseMaterial,
+    platforms:data.getAll('platforms'), formats:data.getAll('formats') });
+  $('#request').value = '';
+  $('#course-material').value = '';
   await selectTask(result.task.task_id); await request(`/api/tasks/${currentId}/start`, {}); await refresh(currentId); await taskList();
 }); };
 $('#approve-form').onsubmit = event => { event.preventDefault(); void action(async () => {

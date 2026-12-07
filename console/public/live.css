@@ -299,8 +299,8 @@
   overflow-wrap: anywhere;
 }
 #course-name { font-size: var(--font-reading); }
-#course-text { flex-basis: 100%; min-width: 0; }
-#course-text-body { margin-block: 8px 0; max-height: 12em; }
+.course-input-review { flex-basis: 100%; min-width: 0; }
+.course-input-review pre { margin-block: 8px 0; max-height: 12em; }
 .stage-review #stage-view > :is(#notice, #stage-error):not(:empty) { margin: 12px 0 0; }
 .stage-review:not(.course-review) #stage-view > :is(#notice, #stage-error):not(:empty) { margin: 0 0 12px; }
 .review-workbench #stage-workspace { display: block; }
@@ -314,7 +314,7 @@
   gap: 8px;
   padding-block-start: 12px;
 }
-#course-text summary { cursor: pointer; }
+.course-input-review summary { cursor: pointer; }
 #create-form > label, .output-options legend { color: var(--ink); font-size: var(--font-ui); font-weight: 600; }
 .course-editor {
   margin: 8px 0 24px;
@@ -322,9 +322,9 @@
   border: 1px solid #bdc2cc;
   border-radius: 8px;
 }
-#request {
-  min-height: 3lh;
-  max-height: 14lh;
+.course-editor textarea {
+  min-height: 2lh;
+  max-height: 7lh;
   margin: 0;
   padding: 2px;
   border: 0;
@@ -333,8 +333,8 @@
   resize: none;
   overflow-y: auto;
 }
-#request:focus { outline: none; }
-.course-editor:has(#request:focus-visible) { outline: 2px solid var(--purple); outline-offset: -2px; }
+.course-editor textarea:focus { outline: none; }
+.course-editor:has(textarea:focus-visible) { outline: 2px solid var(--purple); outline-offset: -2px; }
 .course-import {
   position: relative;
   margin-top: 8px;

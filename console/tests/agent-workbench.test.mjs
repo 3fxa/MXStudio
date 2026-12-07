@@ -268,6 +268,36 @@ test('later stages only receive timed subtitle excerpts when asking for the orig
   assert.equal(courseSubtitleExcerpt(withTopic, directory, '标一下已选题目的原片时间。'), byKeyword);
 });
 
+test('course material and production instructions stay separate from intake to later stages', async t => {
+  const store = new TaskStore(temporary(t));
+  const course = '1\n00:51:44,000 --> 00:51:46,000\n老师举例说，生成 20 个选题。';
+  const brief = '生成 3 个选题。额外要求：用竖屏。';
+  const intake = store.start(store.create({request:brief, course_material:course}).task_id);
+  const id = intake.task_id;
+  const workspace = store.workspace(id);
+  const prepared = prepareStage(intake, store, repositoryRoot);
+  const intakeData = JSON.parse(makePrompt(intake, repositoryRoot, workspace).split('\n').at(-1));
+  assert.equal(intakeData.course_material, course);
+  assert.equal(intakeData.request, brief);
+  const input = await readCourse(intake.course_material, prepared.runDir, new AbortController().signal);
+  assert.equal(input.hasSubtitles, true);
+  assert.throws(() => store.result(id, intake.run_id, candidate()), /课程逐字稿尚未提交/);
+  const transcript = courseTranscriptPath(intake.run_id);
+  const file = path.join(workspace, transcript);
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  fs.writeFileSync(file, '已确认逐字稿。');
+  const {candidate:approved} = store.result(id, intake.run_id, {...candidate(), artifacts:[transcript]});
+  const {task:next} = store.answer(id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+  const {task:fork} = store.fork(id, {run_id:next.run_id, revision:next.revision, target_stage:2, client_request_id:randomUUID()});
+  const started = store.start(fork.task_id);
+  const prompt = makePrompt(started, repositoryRoot, store.workspace(fork.task_id));
+  assert.equal(started.topic_count, 3);
+  assert.equal(started.course_material, course);
+  assert.match(prompt, /额外要求：用竖屏/);
+  assert.doesNotMatch(prompt, /课程资料.*00:51:44|生成 20 个选题/);
+  assert.match(courseSubtitleExcerpt(started, store.directory(fork.task_id), '请核对原片 51:45 的原话。'), /生成 20 个选题/);
+});
+
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {
   const store = new TaskStore(temporary(t));
   let task = store.create({ request:'课程测试' }); const id = task.task_id;

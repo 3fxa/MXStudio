@@ -59,6 +59,7 @@ export class HermesRunner extends StageRunner {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, budget, workspace, runDir, schema, topicExamples} = prepared;
     const courseIntake = task.workflow === workflow && task.stage === 1;
+    const courseMaterial = task.course_material ?? task.request;
     const videoTools = isVideoProductionStage(task);
     const settings = videoTools ? executionSettings({permissions:'full-access'})
       : courseIntake ? executionSettings({permissions:'workspace'}) : this.settings;
@@ -73,7 +74,7 @@ export class HermesRunner extends StageRunner {
         if (courseIntake) {
           progress('正在获取课程字幕','course-input');
           const previous=task.candidates.findLast(c=>c.stage===1)?.run_id;
-          const input=await readCourse(task.request,runDir,job.courseAbort.signal,{session:this.bilibiliSession,skipLogin,
+          const input=await readCourse(courseMaterial,runDir,job.courseAbort.signal,{session:this.bilibiliSession,skipLogin,
             previousRunDirectory:previous?path.join(this.store.directory(id),'runs',previous):undefined});
           if (job.stopped) return;
           if (input.loginRequired) {
@@ -221,12 +222,12 @@ export class HermesRunner extends StageRunner {
         editorial_review:usesEditorialReview(task), budget, model_settings:modelSettings}));
     };
     if (courseIntake) {
-      progress(courseUrl(task.request) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
+      progress(courseUrl(courseMaterial) ? '正在获取课程字幕' : '正在准备已提供的课程资料', 'course-input');
       const previousRunId = task.candidates.findLast(candidate => candidate.stage === 1)?.run_id;
       const previousRunDirectory = /^[a-f0-9-]{36}$/.test(previousRunId)
         ? path.join(this.store.directory(id), 'runs', previousRunId)
         : undefined;
-      readCourse(task.request, runDir, courseAbort.signal, { session: this.bilibiliSession, skipLogin, previousRunDirectory })
+      readCourse(courseMaterial, runDir, courseAbort.signal, { session: this.bilibiliSession, skipLogin, previousRunDirectory })
         .then(({ context, hasSubtitles, subtitleLabel, loginRequired }) => {
           if (job.stopped || finished) return;
           if (loginRequired) {

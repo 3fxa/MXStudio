@@ -49,6 +49,7 @@ export function requestedTopicCount(task) {
     const count = countFromText(item.message.trim(), item.target_stage === 2);
     if (count) return count;
   }
-  const request = courseRequestForStage(task).split(/\r?\n\r?\n[^\r\n]+\.(?:txt|md|srt|vtt)\r?\n/i, 1)[0];
-  return task.topic_count ?? countFromText(request) ?? defaultTopicCount;
+  const request = courseRequestForStage(task);
+  const instructions = task.course_material === undefined ? request.split(/\r?\n\r?\n[^\r\n]+\.(?:txt|md|srt|vtt)\r?\n/i, 1)[0] : request;
+  return task.topic_count ?? countFromText(instructions) ?? defaultTopicCount;
 }

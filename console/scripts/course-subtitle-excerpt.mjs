@@ -39,7 +39,7 @@ function sourceCues(task, taskDirectory, runId) {
       }
     }
   }
-  return parseCues(task.request || '');
+  return parseCues(task.course_material ?? task.request ?? '');
 }
 
 function requestedTimes(text) {

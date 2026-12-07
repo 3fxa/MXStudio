@@ -258,7 +258,7 @@ export class AcpRunner extends StageRunner {
       if (task.workflow === workflow && task.stage === 1) {
         progress('正在准备课程资料');
         const previous = task.candidates.findLast(c => c.stage === 1)?.run_id;
-        const input = await readCourse(task.request, runDir, job.courseAbort.signal, {session:this.bilibiliSession, skipLogin,
+        const input = await readCourse(task.course_material ?? task.request, runDir, job.courseAbort.signal, {session:this.bilibiliSession, skipLogin,
           previousRunDirectory:previous ? path.join(this.store.directory(id), 'runs', previous) : undefined});
         if (job.stopped) return;
         if (input.loginRequired) {
