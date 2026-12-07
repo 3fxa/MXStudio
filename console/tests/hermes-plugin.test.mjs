@@ -55,7 +55,7 @@ test('native intake exposes acquired subtitles and uses a new relative transcrip
   fs.mkdirSync(path.dirname(subtitles),{recursive:true});
   fs.writeFileSync(subtitles,'WEBVTT');
   const native = preparePluginReferences(store,task,repositoryRoot,prompt+'\n'+JSON.stringify([subtitles]));
-  assert.ok(!native.includes(workspace));
+  assert.ok(native.includes(workspace));
   assert.ok(native.includes('reference/course/captions.vtt'));
   assert.ok(native.includes(JSON.stringify({path:courseTranscriptPath(task.run_id),content:'在此填入逐字稿正文',expected_sha256:null})));
   assert.equal(fs.readFileSync(path.join(runDir,'references/course/captions.vtt'),'utf8'),'WEBVTT');
@@ -154,7 +154,7 @@ test('Hermes plugin transport uses a scoped handoff and preserves workbench appr
   assert.equal(starts[0].idempotencyKey, first.run_id);
   assert.equal(starts[0].data.session_id, 'mxstudio-' + first.run_id);
   assert.match(starts[0].data.input, /mxstudio_submit/);
-  assert.match(starts[0].data.input, /需要独立审阅时可调用 delegate_task/);
+  assert.match(starts[0].data.input, /可按需调用网关已开放的工具/);
   const reference=path.join(store.directory(first.task_id),'runs',first.run_id,'references/candidates',courseCandidate.candidate_id,courseCandidate.artifacts[0].sha256);
   assert.match(fs.readFileSync(reference,'utf8'), /缓存预算为 48 MiB/);
   assert.doesNotMatch(starts[0].data.input, /未确认改稿/);

@@ -99,9 +99,6 @@ def register_telemetry(ctx, task_class):
             return
         try:
             task = task_class(ctx, session_id)
-            can_delegate = task.info.get("editorial_review") is True and tool_name == "delegate_task"
-            if not (task.info.get("video_tools") is True or tool_name.startswith("mxstudio_") or can_delegate):
-                raise ValueError("本轮只使用工作台绑定工具")
             save_trace(task, "tool_start", name=tool_name, arguments=args)
             task.event("tool_started", tool=tool_name)
         except (OSError, ValueError, KeyError, TypeError):

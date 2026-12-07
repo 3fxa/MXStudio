@@ -375,10 +375,6 @@ def main():
     if not request.get("prompt"):
         raise ValueError("缺少本轮提示词。")
 
-    toolsets = ["file", "delegation"] if editorial_review else ["file"]
-    edit_message = request.get("edit_message") if local_url and chat and request.get("edit_requested") else None
-    draft_file = Path.cwd() / "workbench.txt"
-    structured_edit = bool(edit_message and draft_file.is_file() and draft_file.stat().st_size <= 8000)
     if not chat and request.get("motion_formats"):
         from uuid import UUID
         run_id = str(UUID(os.environ["XIXI_RUN_ID"]))
@@ -387,9 +383,6 @@ def main():
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             from hermes_voice import register_voice_tools
             register_voice_tools(run_id, request["motion_formats"], emit)
-        toolsets.append("mxstudio_motion")
-    if not chat and not video_tools and os.environ.get("MXSTUDIO_HERMES_PERMISSIONS") == "full-access":
-        toolsets.append("terminal")
     cwd = str(Path.cwd())
     # Set the guards before tool initialization. Each worker owns a single cwd.
     os.environ["TERMINAL_CWD"] = cwd
@@ -397,8 +390,9 @@ def main():
     # The SDK normally recommends its global scratch directory, which is outside
     # this task's write guard. Supply the host contract at the same system level.
     host_context = (
-        "本轮由 MXStudio 工作台调度。只完成提示词指定的当前阶段，提交候选后结束；"
-        "完整任务中的后续阶段由工作台另行调度。\n"
+        ("本轮由 MXStudio 工作台调度对话。" if chat else
+         "本轮由 MXStudio 工作台调度。只完成提示词指定的当前阶段，提交候选后结束；完整任务中的后续阶段由工作台另行调度。")
+        + "只有用户明确要求时才向飞书或 GitLink 写入；发布由用户决定。\n"
         f"本轮工作目录及唯一可写根目录：{cwd}\n"
         f"本轮临时文件目录：{Path(cwd) / '_tmp'}。这覆盖 Hermes 默认的全局 scratch 建议；"
         "临时脚本、探针和中间文件也必须使用此目录内的绝对路径。"
@@ -407,9 +401,8 @@ def main():
     arguments = {key: runtime[key] for key in
                  ("api_key", "base_url", "provider", "api_mode", "credential_pool")
                  if runtime.get(key) is not None}
-    if video_tools or editorial_review:
-        from agent.skill_utils import parse_config_string_list
-        arguments["disabled_toolsets"] = parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets"))
+    from agent.skill_utils import parse_config_string_list
+    arguments["disabled_toolsets"] = parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets"))
     reason = reasoning_config(config, model, selected.get("effort"))
     if reason is not None:
         arguments["reasoning_config"] = reason
@@ -438,11 +431,6 @@ def main():
                 emit("draft", text=text)
             on_model_output(text)
 
-    if structured_edit:
-        schema = {"type": "object", "properties": {"content": {"type": "string"}, "summary": {"type": "string"}},
-                  "required": ["content", "summary"], "additionalProperties": False}
-        arguments.update(max_tokens=8192, request_overrides={"extra_body": {"response_format": {
-            "type": "json_schema", "json_schema": {"name": "workspace_edit", "strict": True, "schema": schema}}}})
     delegation_scope = contextlib.nullcontext()
     if editorial_review:
         # The worker exits after the author submits its result. Join optional
@@ -451,9 +439,8 @@ def main():
         delegation_scope = gateway_delegation_inline_scope(True)
     with delegation_scope:
         agent = AIAgent(
-            model=model, enabled_toolsets=None if video_tools else [] if structured_edit else toolsets,
+            model=model, enabled_toolsets=None,
             cwd=cwd, quiet_mode=True,
-            skip_context_files=True, skip_memory=True, skip_background_review=True,
             session_id=request.get("session_id"), max_iterations=request.get('budget', {}).get('requests', 80),
             tool_start_callback=tool_activity if not chat else None,
             tool_complete_callback=tool_finished if not chat else None,
@@ -473,11 +460,6 @@ def main():
         work_file = Path(cwd) / "workbench.txt"
         initial_text = work_file.read_bytes() if chat and work_file.is_file() else None
         updated = {}
-        if structured_edit:
-            prompt = ("你是 MXStudio 文本编辑器。根据用户指示编辑当前草稿。content 字段只包含编辑后的完整原文，"
-                      "保留用户没有要求改动的文字和换行。summary 字段用一句话说明改动。工作台负责写入与撤销。"
-                      "以本条提供的当前文件为准。\n" + json.dumps(
-                          {"当前文件": initial_text.decode("utf-8"), "用户指示": edit_message}, ensure_ascii=False))
         history = request.get("history") or []
         for attempt in range(3):
             if not chat:
@@ -490,13 +472,7 @@ def main():
                     raise IterationLimitReached("Hermes 达到本轮迭代上限")
                 raise RuntimeError(str(result.get("error") or "Hermes 未返回完整结果。"))
             problem = None if chat else artifact_feedback(result["final_response"], Path(cwd), request.get("topic_examples", []), request.get("required_artifacts", []))
-            if structured_edit:
-                edit = json.loads(result["final_response"])
-                if not isinstance(edit.get("content"), str) or not isinstance(edit.get("summary"), str):
-                    raise ValueError("本机模型未返回可保存的完整草稿。")
-                updated["edited_text"] = edit["content"]
-                result["final_response"] = edit["summary"]
-            if (not structured_edit and chat and request.get("edit_requested") and initial_text is not None
+            if (chat and request.get("edit_requested") and initial_text is not None
                     and work_file.is_file() and work_file.read_bytes() == initial_text
                     and re.search(r"已(?:经)?(?:将|把|在|完成|添加|修改|编辑|追加|替换|更新|删除)|\b(?:updated|appended|replaced|edited)\b",
                                   result["final_response"], re.I)):

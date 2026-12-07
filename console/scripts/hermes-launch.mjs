@@ -11,8 +11,8 @@ export function executionSettings({ platform = process.platform, permissions = p
   if (!['workspace', 'full-access'].includes(permissions)) throw Error('权限模式应为 workspace 或 full-access');
   return {
     platform, system: platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'macOS' : 'Linux / WSL',
-    permissions, label: permissions === 'workspace' ? '工作目录文件工具' : '本机文件与终端',
-    hint: permissions === 'workspace' ? 'Hermes 使用文件工具，写入范围限于当前任务。渲染由工作台负责。' : 'Hermes 可按当前系统账号权限运行制作工具。',
+    permissions, label: permissions === 'workspace' ? 'Hermes 工具 · 任务目录' : 'Hermes 工具 · 本机',
+    hint: 'Hermes 使用已配置的工具和权限；文件工具写入限于当前任务，终端及其他工具遵循 Hermes 自身权限，工作目录不是系统沙箱。',
   };
 }
 

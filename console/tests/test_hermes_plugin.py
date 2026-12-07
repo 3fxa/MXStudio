@@ -172,7 +172,7 @@ class FileTransactions(unittest.TestCase):
         self.assertTrue(self.task.submit(result)['submitted'])
 
 class StreamingMetadata(unittest.TestCase):
-    def test_other_tools_are_allowed_only_for_active_video_runs(self):
+    def test_tools_are_allowed_for_active_runs(self):
         hooks = {}
         info = {}
         task = SimpleNamespace(info=info, event=Mock(), run=Path(tempfile.gettempdir()))
@@ -182,15 +182,14 @@ class StreamingMetadata(unittest.TestCase):
             create_task = Mock(return_value=task)
             telemetry.register_telemetry(ctx, create_task)
         before = hooks['pre_tool_call']
-        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
-        self.assertEqual(before('delegate_task', {}, session_id='mxstudio-test')['action'], 'block')
-        info['editorial_review'] = True
+        for stage in range(1, 10):
+            info['stage'] = stage
+            self.assertIsNone(before('vision_analyze', {}, session_id='mxstudio-test'))
         self.assertIsNone(before('delegate_task', {}, session_id='mxstudio-test'))
-        self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
-        info['video_tools'] = True
-        self.assertIsNone(before('vision_analyze', {}, session_id='mxstudio-test'))
+        self.assertIsNone(before('memory', {}, session_id='mxstudio-test'))
+        self.assertIsNone(before('session_search', {}, session_id='mxstudio-test'))
         self.assertEqual([entry.kwargs['tool'] for entry in task.event.call_args_list],
-                         ['delegate_task', 'vision_analyze'])
+                         ['vision_analyze'] * 9 + ['delegate_task', 'memory', 'session_search'])
         create_task.side_effect = ValueError('stale')
         self.assertEqual(before('vision_analyze', {}, session_id='mxstudio-test')['action'], 'block')
 

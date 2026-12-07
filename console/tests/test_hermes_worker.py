@@ -81,6 +81,8 @@ class FinalMotionHandoffTests(unittest.TestCase):
             self.assertEqual(final['shots'][0]['captions'], [[0, 1, '已对齐字幕']])
             self.assertIsNone(create_agent.call_args.kwargs['enabled_toolsets'])
             self.assertEqual(create_agent.call_args.kwargs['disabled_toolsets'], ['cronjob'])
+            self.assertNotIn('skip_memory', create_agent.call_args.kwargs)
+            self.assertNotIn('skip_context_files', create_agent.call_args.kwargs)
             agent.close.assert_called_once()
 
 

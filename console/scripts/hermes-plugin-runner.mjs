@@ -66,17 +66,13 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
   const preview=task.candidates.find(c=>c.candidate_id===task.decisions.find(d=>d.stage===7)?.candidate_id);
   if (task.stage===8 && preview?.preview_run) prompt+='\n工作台已保留确认版浏览器预览供用户观看，版本为：'+JSON.stringify(preview.motion_revisions)+
     '。模型只读取下面reference/索引中的确认工程，不读取workspace外的preview目录，不把浏览器HTML当作文本工具的输入。';
-  if (task.stage===8) prompt+='\n第8步不提供终端权限，也不要求额外读取制作Skill。只用文件工具读取确认版工程，核对画幅、镜头数、总时长、字幕范围、voice_sync及音轨清单；这些证据足够时立即提交600字以内的复核说明，artifacts可为空。说明人工观看试听的范围，不能把尚未人工试听当作程序阻塞。不得重复探查依赖或制作截图。';
-  if (task.stage===9) prompt+='\n第9步只制作平台标题与正文，不提供终端权限，不重新核对工程、字体、配音或视频，也不再读取制作Skill。所选题目、原片时间、课程链接、确认口播和审片结论已给出。只需读取确认口播，按目标平台写 copy-<platform>.md，然后立即 mxstudio_submit 提交这些文案文件。已经存在的文案应先完整读取取得sha256。工作台负责成片、封面和平台文案的交付。';
-  if (task.stage === 2) return prompt + '\n确认附件的读取索引：'+JSON.stringify(index)+
-    '\n使用 mxstudio_read_file 读取资料，使用 mxstudio_submit 提交结果。';
+  if (task.stage===8) prompt+='\n第8步核对确认版工程的画幅、镜头数、总时长、字幕范围、voice_sync及音轨清单；说明人工观看试听的范围，不能把尚未人工试听当作程序阻塞。';
+  if (task.stage===9) prompt+='\n第9步根据确认口播和审片结论，按目标平台写 copy-<platform>.md 并提交。工作台负责成片、封面和平台文案的交付。';
   return prompt + '\n确认附件的读取索引：'+JSON.stringify(index)+
     '\n可读取的项目参考文件：'+JSON.stringify(names.map(name=>'reference/repository/'+name))+
     '\n已有配音工具的实际入口（供命令工具运行）：'+path.join(repositoryRoot,'production/voice-sync/scripts/workbench.py')+
-    '\n本轮通过 Hermes Runs 原生插件执行。'+
-    (videoTools ? '可调用网关已开放的所有工具。通用文件、素材和视觉工具使用宿主机任务目录：'+
-      JSON.stringify(store.workspace(task.task_id))+'。' : usesEditorialReview(task)
-      ? '需要独立审阅时可调用 delegate_task；提交候选用 mxstudio_submit。' : '只使用 mxstudio_* 工具。')+
+    '\n本轮通过 Hermes Runs 原生插件执行，可按需调用网关已开放的工具。通用文件、素材和视觉工具使用宿主机任务目录：'+
+    JSON.stringify(store.workspace(task.task_id))+'。只有用户明确要求时才向飞书或 GitLink 写入。'+
     '用 mxstudio_read_file 读取确认资料和当前文件，用 mxstudio_write_file 保存草稿；路径用工作目录相对路径，确认资料用上述 reference/ 路径。覆盖前完整读取并传 expected_sha256；新文件传 null。\n'+
     '工程已有时按反馈修改，并保留用户已确认的制作决定。mxstudio_run_command 接收程序参数数组，命令工作目录是本轮任务目录，python 指安装的 Hermes Python。\n'+
     (frameReview ? frameReview+'\n' : '')+

@@ -89,7 +89,7 @@ export class HermesRunner extends StageRunner {
         prompt+='\n必须提交的附件：'+JSON.stringify(requiredArtifacts);
         recordTopicPrompt(task, runDir, prompt);
         await runPluginStage({config:this.pluginRuns,store:this.store,task,job,prompt,schema,
-          permissions:task.stage>=8?'workspace':settings.permissions,requiredArtifacts,
+          permissions:'full-access',requiredArtifacts,
           deadline, complete:(result,artifactRoot)=>this.complete(task,job,result,progress,artifactRoot)});
       })().catch(error=>{
         if (!job.stopped) { try { this.store.fail(id,runId,error.message); } catch {} }
