@@ -127,7 +127,7 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。小红书文案用「## 标题」和「## 正文」标出主选标题和分段正文，可用「## 话题标签」另列话题。工作台负责交付确认版成片和封面。'
   ];
   if (shortPreview) {
-    instructions[5] = '直接按 mx-studio Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。工作台负责校验并提供可播放预览，等待用户确认后再扩展全文。';
+    instructions[5] = '直接按 mx-studio Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。完成短段工程后立即提交，由用户确认视觉风格。不自行截图、渲染草稿帧、调用视觉工具或反复检查和修改画面；工作台负责必要的文件校验与预览渲染。等待用户确认后再扩展全文。';
     instructions[6] = '按 mx-studio Skill 扩展已确认的动态短段为完整视频，使用已确认的短段工程及反馈，依据确认口播安排每个镜头。读取 approved-sample/<candidate_id>/ 内的只读快照，沿用经确认的对象、运动、画面和时间原则。为每个画幅提交 mx-studio v2 清单、scene.js 和所有依赖，使用 captions 与 headLibrary，按实际音轨对齐。工作台逐镜渲染并发布预览，等待用户确认。';
   }
   const stageCandidates = (task.candidates || []).filter(c => c.stage === task.stage);
@@ -171,7 +171,7 @@ ${instructions[1]}
   ${topicInstructions}
   ${courseSubtitles.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(courseSubtitles) : ''}
   ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
-  ${videoStage ? frameReviewInstruction(repositoryRoot) : ''}
+  ${videoStage && !(shortPreview && task.stage === 6) ? frameReviewInstruction(repositoryRoot) : ''}
   ${production && task.stage === 7 ? `若本次要求配音，由 Hermes 读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md，从第4步确认稿生成声音。整片只使用一个音色，旁白和曦曦默认都使用清禾（qinghe）；用户明确指定另一个声音时，整片统一使用该声音。优先调用 synthesize_narration 和 bind_narration，按实测配音时长安排镜头并绑定字幕。没有配音要求时继续无声制作。缺少模型、权限或可靠时间戳时说明缺项。` : ''}
   任务仅制作到发布材料。发布由用户手动操作。禁止登录发布平台、上传、暂存草稿或发布。
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。

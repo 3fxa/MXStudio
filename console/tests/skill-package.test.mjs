@@ -47,6 +47,13 @@ function verifyRouting(repositoryRoot) {
       const prompt = makePrompt(task, repositoryRoot, '/workspace');
       assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
       assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+      if (stage === 6) {
+        assert.match(prompt, /完成短段工程后立即提交/);
+        assert.match(prompt, /不自行截图、渲染草稿帧、调用视觉工具/);
+        assert.doesNotMatch(prompt, /render-draft-frames\.mjs/);
+      } else {
+        assert.match(prompt, /render-draft-frames\.mjs/);
+      }
       assert.ok(!prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }
