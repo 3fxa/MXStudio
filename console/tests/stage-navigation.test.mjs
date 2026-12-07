@@ -474,17 +474,23 @@ test('previous stages can be browsed without approving or losing the current sta
     page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events')),
     page.reload(),
   ]);
-  await page.locator('#run-operation').getByText('正在整理研究计划').waitFor();
+  await page.locator('#run-operation').getByText('正在请求模型，等待响应').waitFor();
   assert.equal(await courseSource.isVisible(), false);
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await courseSource.isVisible(), true);
   assert.equal((await courseSource.innerText()).trim(), '缓存入门');
   assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
-  assert.equal(await page.locator('#run-operation').textContent(), '正在整理研究计划');
+  assert.equal(await page.locator('#run-operation').textContent(), '正在请求模型，等待响应');
   const nextEvent = event(4,'progress','正在读取资料 · 课程逐字稿');
   task.events.push(nextEvent);
   eventStream.write(`data: ${JSON.stringify(nextEvent)}\n\n`);
-  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行|正在请求模型|正在读取资料/);
+  await page.locator('#run-operation').getByText('正在读取资料 · 课程逐字稿').waitFor();
+  await page.getByRole('button',{name:'03 研究与计划'}).click();
+  const draft = event(4.5,'progress','实时草稿：第一条选题');
+  task.events.push(draft);
+  eventStream.write(`data: ${JSON.stringify(draft)}\n\n`);
+  await page.locator('#run-draft-text').getByText('第一条选题').waitFor();
+  assert.doesNotMatch(await page.locator('#run-progress').textContent(),/过期运行/);
   task.status = 'waiting';
   task.candidate = candidate(3,'新的研究计划');
   const completed = event(5,'candidate');
@@ -510,7 +516,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
   await page.locator('#connection[data-state="ready"]').waitFor();
   assert.deepEqual(await logoStyle(), readyLogo);
-  await page.getByText('正在整理研究计划').waitFor();
+  await page.locator('#run-operation').getByText('正在整理研究计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
   Object.assign(task, { stage: 9, candidate: materials });

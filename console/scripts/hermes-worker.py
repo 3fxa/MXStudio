@@ -410,6 +410,8 @@ def main():
         if chat and not request.get("edit_requested"):
             emit("text", text=text)
         else:
+            if isinstance(text, str) and text:
+                emit("draft", text=text)
             on_model_output(text)
 
     if structured_edit:

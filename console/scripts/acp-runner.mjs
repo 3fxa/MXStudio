@@ -173,7 +173,7 @@ export class AcpRunner extends StageRunner {
     const prepared = prepareStage(task, this.store, this.repositoryRoot);
     const {id, runId, workspace, runDir, schema, budget} = prepared;
     const job = {runId, stopped:false, courseAbort:new AbortController()};
-    let serial = 0, text = '', accepting = true, lastTextProgress = 0;
+    let serial = 0, text = '', accepting = true, lastTextProgress = 0, lastDraftProgress = 0;
     let submitting = false;
     const calls = new Set();
     const progress = message => {
@@ -234,6 +234,7 @@ export class AcpRunner extends StageRunner {
       if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
         text += update.content.text;
         if (Buffer.byteLength(text) > 200000) return fail('ACP 阶段回复超过大小限制；草稿已保留。');
+        if (Date.now() - lastDraftProgress > 1000) { progress('实时草稿：' + text.slice(-3500)); lastDraftProgress = Date.now(); }
         if (Date.now() - lastTextProgress > 5000) { progress('Agent 正在返回阶段内容'); lastTextProgress = Date.now(); }
       }
       if (update.sessionUpdate === 'tool_call') {

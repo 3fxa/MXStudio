@@ -652,3 +652,7 @@
   margin: 0;
 }
 #run-operation { font-weight: 600; }
+
+#run-draft { margin-top: 14px; border-top: 1px solid #e8e6f1; padding-top: 12px; }
+#run-draft .run-draft-label { color: #777288; font-size: 13px; margin-bottom: 8px; }
+#run-draft-text { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #555267; line-height: 1.6; }

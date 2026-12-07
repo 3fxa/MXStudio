@@ -112,7 +112,7 @@ export class HermesRunner extends StageRunner {
     let response, errorCode;
     let buffer = '', serial = 0, stderr = '', finished = false, fileOffset = 0, fileTail = '';
     let inactivityTimer;
-    let modelCalls=0,toolCalls=0;
+    let modelCalls=0,toolCalls=0, draftText='', lastDraftAt=0;
     const totalTimer=setTimeout(()=>{
       try { this.store.fail(id,runId,'当前阶段超过总执行时限；草稿已保留。'); } catch {}
       void this.stop(id);
@@ -129,7 +129,14 @@ export class HermesRunner extends StageRunner {
         const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
         try {
           const event = JSON.parse(line);
-          // Only relay tool activity. The model's raw output can contain course material.
+          // Draft output is displayed as unconfirmed content within the current task.
+          if (event.type === 'draft' && typeof event.text === 'string') {
+            draftText = (draftText + event.text).slice(-3500);
+            if (Date.now() - lastDraftAt >= 1000) {
+              lastDraftAt = Date.now();
+              progress('实时草稿：' + draftText, 'draft-' + (++serial));
+            }
+          }
           if (event.type === 'heartbeat') progress('模型持续返回输出', 'model-' + (++serial));
           if (event.type === 'status' && typeof event.message === 'string' && event.message.trim())
             progress(event.message, 'status-' + (++serial));

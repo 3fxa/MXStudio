@@ -703,6 +703,7 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
     console.log(JSON.stringify({type:'activity'}));
     console.log(JSON.stringify({type:'status',message:'正在读取资料 · 课程逐字稿'}));
     console.log(JSON.stringify({type:'heartbeat'}));
+    console.log(JSON.stringify({type:'draft',text:'正在输出候选内容'}));
     console.log(JSON.stringify({type:'result',text:JSON.stringify(${JSON.stringify(candidate())}),session_id:'fixture'}));
   `);
   fs.chmodSync(fixture,0o755);
@@ -721,6 +722,7 @@ test('Hermes process adapter handles JSONL, real output files, cancellation and 
   const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
   assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
   assert.ok(messages.includes('模型持续返回输出'));
+  assert.ok(messages.includes('实时草稿：正在输出候选内容'));
   assert.equal(messages.at(-1),'正在校验并保存候选成果');
   const research = store.create({request:'research fixture'});
   research.stage = 3;

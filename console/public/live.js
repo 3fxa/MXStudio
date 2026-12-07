@@ -560,6 +560,9 @@ function showCandidate(candidate, canApprove) {
   previewSelectedStyle();
 }
 function runOperation(task) {
+  const lastStart = task.events.findLast(event => event.run_id === task.run_id && event.type === 'started')?.event_id || 0;
+  const latest = task.events.findLast(event => event.run_id === task.run_id && event.event_id > lastStart && event.type === 'progress' && !event.message.startsWith('实时草稿：'));
+  if (task.stage !== 1 && latest?.message && !/数据块|生成工具参数/.test(latest.message)) return latest.message;
   if (task.stage === 1 || task.stage === 2) {
     const progress = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress');
     if (task.stage === 1) {
@@ -591,6 +594,11 @@ function renderRunProgress(stage, reviewing) {
   status.hidden = needsLogin;
   const message = running ? runOperation(task) : interrupted ? statuses[task.status] + '。提交修改意见后继续。' : '';
   if (status.textContent !== message) status.textContent = message;
+  const draft = running && stage === task.stage
+    ? task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress' && event.message.startsWith('实时草稿：'))
+    : null;
+  $('#run-draft').hidden = !draft;
+  $('#run-draft-text').textContent = draft ? draft.message.slice('实时草稿：'.length) : '';
 }
 
 function renderStageReview(stage, reviewing) {
