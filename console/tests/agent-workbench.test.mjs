@@ -26,6 +26,16 @@ function temporary(t) {
   t.after(() => fs.rmSync(root, { recursive:true, force:true })); return root;
 }
 
+function approveTranscript(store, intake) {
+  const {task_id, run_id} = intake;
+  const transcript = courseTranscriptPath(run_id);
+  const file = path.join(store.workspace(task_id), transcript);
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  fs.writeFileSync(file, '已确认逐字稿。\n');
+  const {candidate: approved} = store.result(task_id, run_id, {...candidate(), artifacts:[transcript]});
+  return store.answer(task_id, {candidate_id:approved.candidate_id, sha256:approved.sha256}).task;
+}
+
 test('attention is emitted once per real candidate or blocked run', t => {
   const store = new TaskStore(temporary(t));
   const notifications = [];
@@ -212,12 +222,7 @@ test('confirmed transcripts replace inline subtitles while preserving user direc
     const id = intake.task_id;
     const workspace = store.workspace(id);
     assert.ok(makePrompt(intake, repositoryRoot, workspace).includes(subtitle));
-    const transcript = courseTranscriptPath(intake.run_id);
-    const file = path.join(workspace, transcript);
-    fs.mkdirSync(path.dirname(file), {recursive:true});
-    fs.writeFileSync(file, '已整理的课程正文。\n');
-    const {candidate: approved} = store.result(id, intake.run_id, {...candidate(), artifacts:[transcript]});
-    store.answer(id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+    approveTranscript(store, intake);
     const started = store.start(id);
     assert.equal(started.topic_count, topicCount);
     for (const stage of [2, 4, 9]) {
@@ -237,12 +242,7 @@ test('later stages only receive timed subtitle excerpts when asking for the orig
   const task = store.create({request:'做一个 60 秒视频。\n\n1\n00:00:01,000 --> 00:00:03,000\n原字幕里的开场。'
     + '\n\n2\n00:51:44,000 --> 00:51:46,000\n原字幕里的实例名 Node 01。'});
   const intake = store.start(task.task_id);
-  const transcript = courseTranscriptPath(intake.run_id);
-  const file = path.join(store.workspace(task.task_id), transcript);
-  fs.mkdirSync(path.dirname(file), {recursive:true});
-  fs.writeFileSync(file, '已确认逐字稿。');
-  const {candidate: approved} = store.result(task.task_id, intake.run_id, {...candidate(), artifacts:[transcript]});
-  store.answer(task.task_id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+  approveTranscript(store, intake);
   const started = store.start(task.task_id);
   const directory = store.directory(task.task_id);
   const normal = prepareStage(started, store, repositoryRoot).prompt;
@@ -282,12 +282,7 @@ test('course material and production instructions stay separate from intake to l
   const input = await readCourse(intake.course_material, prepared.runDir, new AbortController().signal);
   assert.equal(input.hasSubtitles, true);
   assert.throws(() => store.result(id, intake.run_id, candidate()), /课程逐字稿尚未提交/);
-  const transcript = courseTranscriptPath(intake.run_id);
-  const file = path.join(workspace, transcript);
-  fs.mkdirSync(path.dirname(file), {recursive:true});
-  fs.writeFileSync(file, '已确认逐字稿。');
-  const {candidate:approved} = store.result(id, intake.run_id, {...candidate(), artifacts:[transcript]});
-  const {task:next} = store.answer(id, {candidate_id:approved.candidate_id, sha256:approved.sha256});
+  const next = approveTranscript(store, intake);
   const {task:fork} = store.fork(id, {run_id:next.run_id, revision:next.revision, target_stage:2, client_request_id:randomUUID()});
   const started = store.start(fork.task_id);
   const prompt = makePrompt(started, repositoryRoot, store.workspace(fork.task_id));
