@@ -71,10 +71,11 @@ function readReceipt(task, files) {
   return { title: r.title, account, saved_at: r.saved_at, package_sha256: pkg.sha256, video_sha256: r.video_sha256, evidence: proof.path };
 }
 
-function taskState(taskId, { request, platforms, formats, provider = 'hermes' }, provenance) {
+function taskState(taskId, { request, course_material, platforms, formats, provider = 'hermes' }, provenance) {
   const task = { schema_version:1, workflow, video_flow:'mx-studio-short-preview', save_xhs_draft:false, task_id:taskId, request,
     platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
     run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
+  if (course_material !== undefined) task.course_material = course_material;
   if (provenance) task.provenance = provenance;
   return task;
 }
@@ -223,8 +224,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
   create(input, { taskId = randomUUID(), provenance = null } = {}) {
-    if (typeof input.request === 'string') requireThat(input.request.length <= maxTaskRequestLength, taskRequestLimitMessage);
-    const request = textField(input.request, maxTaskRequestLength);
+    const {request = '', course_material} = input;
+    requireThat(typeof request === 'string' && (course_material === undefined || typeof course_material === 'string'), '制作要求和课程资料须为文本');
+    requireThat(request.length + (course_material?.length ?? 0) <= maxTaskRequestLength, taskRequestLimitMessage);
+    requireThat(request.trim() || course_material?.trim(), '请填写课程资料或制作要求');
     const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait_3_4'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
     requireThat(Array.isArray(formats) && formats.length && formats.length <= 4 && formats.every(p => ['portrait', 'portrait_3_4', 'landscape', 'square'].includes(p)), '请选择画幅');
@@ -234,7 +237,7 @@ export class TaskStore extends EventEmitter {
     requireThat(!input.save_xhs_draft, '新任务以材料包为终点');
     requireThat(/^[a-f0-9-]{36}$/.test(taskId), '任务编号无效');
     requireThat(!fs.existsSync(this.directory(taskId)), '任务编号已存在', 409);
-    const task = taskState(taskId, { request, platforms, formats, provider:input.provider }, provenance);
+    const task = taskState(taskId, { request:request.trim(), course_material:course_material?.trim(), platforms, formats, provider:input.provider }, provenance);
     fs.mkdirSync(path.join(this.workspace(task.task_id), 'motion'), { recursive: true, mode: 0o700 });
     this.event(task, 'created');
     this.write(task);
@@ -353,7 +356,7 @@ export class TaskStore extends EventEmitter {
       if (task.stage === 1) {
         const transcript = files.find(file => file.path === courseTranscriptPath(runId));
         const runDirectory = path.join(this.directory(id), 'runs', runId);
-        const hasSubtitles = hasSubtitleCues(task.request) || courseSubtitleFiles(runDirectory).length > 0;
+        const hasSubtitles = hasSubtitleCues(task.course_material ?? task.request) || courseSubtitleFiles(runDirectory).length > 0;
         if (hasSubtitles || transcript) requireThat(transcript?.bytes.toString('utf8').trim(), '课程逐字稿尚未提交或内容为空，请重试课程输入。');
       }
       if (task.stage >= 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) requireThat(media, '需要本机制作器完成渲染校验');

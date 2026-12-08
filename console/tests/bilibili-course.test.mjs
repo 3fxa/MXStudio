@@ -246,13 +246,14 @@ test('workbench opens the QR only after a subtitle block and retries the same co
     availability: () => ({ available: true, version: 'fixture' }),
     launch(task, options) {
       launches.push(task);
-      if (task.request.startsWith('https://') && !session.credential() && !options?.skipLogin) {
+      const source = task.course_material ?? task.request;
+      if (source.startsWith('https://') && !session.credential() && !options?.skipLogin) {
         store.fail(task.task_id, task.run_id, '字幕需要登录', 'bilibili_login_required');
       } else {
         const complete = () => store.result(task.task_id, task.run_id, {
           kind: 'candidate', summary: '课程已读取', content: '**课程名称**：测试课程名称\n\n## 课程大纲\n\n- 示例课程内容',
         });
-        if (task.request.startsWith('https://')) {
+        if (source.startsWith('https://')) {
           store.progress(task.task_id, task.run_id, {client_event_id:'subtitle-ready', message:'已取得 B 站 AI 字幕，正在整理逐字稿和大纲'});
           finishCourse = complete;
         } else complete();
@@ -288,7 +289,8 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   ]);
   const panel = page.getByRole('complementary', { name: '登录 B 站获取字幕' });
   assert.equal(await panel.isVisible(), false);
-  const request = page.getByLabel('任务与课程资料');
+  const request = page.getByLabel('制作要求（选填）');
+  const material = page.getByLabel('课程资料', {exact:true});
   const overLimit = '课'.repeat(100_001);
   await request.fill(overLimit);
   await page.getByRole('button', { name: '开始创作' }).click();
@@ -300,20 +302,25 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const source = '课'.repeat(90_000);
   const input = page.locator('#course-file');
   await input.setInputFiles({ name:'course.txt', mimeType:'text/plain', buffer:Buffer.from(source) });
-  await page.waitForFunction(() => document.querySelector('#request').value.length > 90_000);
-  const previousRequest = await request.inputValue();
+  await page.waitForFunction(() => document.querySelector('#course-material').value.length > 90_000);
+  assert.equal(await request.inputValue(), '整理课程原文。');
+  const previousMaterial = await material.inputValue();
   await input.setInputFiles({ name:'second.txt', mimeType:'text/plain', buffer:Buffer.from('课'.repeat(11_000)) });
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
-  assert.ok(await request.inputValue() === previousRequest);
+  assert.equal(await material.inputValue(), previousMaterial);
+  await request.fill('额外要求：用竖屏。');
 
   await page.getByRole('button', { name: '开始创作' }).click();
   await page.getByRole('heading', { name: '课程大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.getByText('已提交课程资料',{exact:true}).isVisible(), true);
-  assert.ok(launches[0].request === '整理课程原文。\n\ncourse.txt\n' + source);
+  await page.getByText('已提交制作要求',{exact:true}).click();
+  assert.equal(await page.locator('#course-requirements-body').innerText(), '额外要求：用竖屏。');
+  assert.equal(launches[0].request, '额外要求：用竖屏。');
+  assert.equal(launches[0].course_material, 'course.txt\n' + source);
   await page.getByRole('button', { name: '新任务' }).click();
   const courseUrl = 'https://www.bilibili.com/video/BV1Be8X6RE2X/?spm_id_from=fixture&vd_source=fixture';
-  await request.fill(courseUrl);
+  await material.fill(courseUrl);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#stage-workspace').isVisible(), false);
   await page.getByRole('button', { name: '开始创作' }).click();
@@ -338,8 +345,10 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.equal(await selectedTask.textContent(), '测试课程名称 · 等待你确认');
   assert.equal(launches[1].task_id, launches[2].task_id);
   assert.notEqual(launches[1].run_id, launches[2].run_id);
-  assert.equal(launches[1].request, launches[2].request);
-  assert.equal(launches[1].request, courseUrl);
+  assert.equal(launches[1].course_material, courseUrl);
+  assert.equal(launches[2].course_material, courseUrl);
+  assert.equal(launches[1].request, '');
+  assert.equal(launches[2].request, '');
   const file = path.join(root, 'bilibili-session.json');
   const stored = fs.readFileSync(file, 'utf8');
   assert.equal(stored.includes('must-not-save'), false);

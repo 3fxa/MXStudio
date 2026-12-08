@@ -69,14 +69,30 @@ test('production prompts route video stages to their video skills', () => {
 
 test('script stages receive the approved topic and feedback for the current stage', () => {
   const task = {workflow:'codex-materials-v1', stage:4, request:'测试课程',
-    decisions:[{stage:2, choice:'平均耗时', candidate_id:'topics'}],
-    candidates:[{candidate_id:'topics', stage:2, choices:['平均耗时','未选的标题'], choice_details:['核算读取成本','无关理由']}],
+    decisions:[{stage:2, choice:'平均耗时', candidate_id:'topics'}, {stage:3, candidate_id:'plan'}],
+    candidates:[{candidate_id:'topics', stage:2, choices:['平均耗时','未选的标题'], choice_details:['核算读取成本','无关理由']},
+      {candidate_id:'plan', stage:3, content:'用同一组请求依次解释排队和执行开销', artifacts:[]}],
     feedback:[{target_stage:2, message:'改第五个选题'}, {target_stage:4, message:'举出四次读取的例子'}]};
   const prompt = makePrompt(task, root, path.join(root,'workspace'));
   assert.match(prompt,/平均耗时/);
   assert.match(prompt,/核算读取成本/);
   assert.match(prompt,/举出四次读取的例子/);
+  assert.match(prompt,/用同一组请求依次解释排队和执行开销/);
   assert.doesNotMatch(prompt,/未选的标题|无关理由|改第五个选题/);
+});
+
+test('research plans return reviewable text and leave subtitle timing to later stages', () => {
+  const task = {workflow:'codex-materials-v1', stage:3, request:'制作 30 秒视频，原片出处用 08:53',
+    decisions:[{stage:2, choice:'词向量查表', candidate_id:'topic'}],
+    candidates:[{candidate_id:'topic', stage:2, choices:['词向量查表'], choice_details:['分词、查词表、取向量']}],
+    feedback:[{target_stage:3, message:'用同一个例子贯穿'}]};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt,/逐句口播、字幕时间和分镜交给后续阶段/);
+  assert.match(prompt,/立即返回一个候选 JSON，完整 Markdown 计划放在 content/);
+  assert.match(prompt,/词向量查表.*分词、查词表、取向量/);
+  assert.match(prompt,/30 秒视频，原片出处用 08:53/);
+  assert.match(prompt,/用同一个例子贯穿/);
+  assert.doesNotMatch(prompt,/目标文件尚不存在时|需要覆盖已有文件时/);
 });
 
 test('revision prompts use the latest instruction while retaining the existing candidate and feedback history', () => {

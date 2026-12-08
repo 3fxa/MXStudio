@@ -3,6 +3,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest, safeFile } from './agent-store.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
+import { approvedCourseTranscript } from './course-input.mjs';
 import { stageBudget, readSubmission, freezeFinalSubmission, stageReferenceFiles,
   isVideoProductionStage, usesEditorialReview, usesVideoSkill, frameReviewInstruction } from './stage-runner.mjs';
 export { stageBudget, readSubmission, freezeFinalSubmission } from './stage-runner.mjs';
@@ -38,11 +39,10 @@ export function preparePluginReferences(store, task, repositoryRoot, prompt) {
       replacePath(path.join(store.directory(task.task_id),relative), 'reference/'+relative);
     }
   }
-  // During intake the acquired subtitles belong to this run. Later stages use the approved source.
   const course = task.decisions.find(d=>d.stage===1);
   const courseCandidate = task.candidates.find(c=>c.candidate_id===course?.candidate_id);
   const sourceRun = task.stage === 1 ? task.run_id : courseCandidate?.run_id;
-  if (sourceRun) {
+  if (sourceRun && (task.stage === 1 || !approvedCourseTranscript(task))) {
     const dir = path.join(store.directory(task.task_id),'runs',sourceRun,'course');
     for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n=>/\.(srt|vtt|ttml|json)$/i.test(n)) : []) {
       const file = safeFile(dir,name), alias='course/'+name;

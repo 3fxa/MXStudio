@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
 import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
+import { courseSubtitleExcerpt } from '../scripts/course-subtitle-excerpt.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
@@ -23,6 +24,16 @@ const candidate = (content = '真实测试夹具，不代表模型产出') => ({
 function temporary(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xixi-agent-test-'));
   t.after(() => fs.rmSync(root, { recursive:true, force:true })); return root;
+}
+
+function approveTranscript(store, intake) {
+  const {task_id, run_id} = intake;
+  const transcript = courseTranscriptPath(run_id);
+  const file = path.join(store.workspace(task_id), transcript);
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  fs.writeFileSync(file, '已确认逐字稿。\n');
+  const {candidate: approved} = store.result(task_id, run_id, {...candidate(), artifacts:[transcript]});
+  return store.answer(task_id, {candidate_id:approved.candidate_id, sha256:approved.sha256}).task;
 }
 
 test('attention is emitted once per real candidate or blocked run', t => {
@@ -184,13 +195,102 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.equal(fs.readFileSync(copiedSubtitles, 'utf8'), raw);
   const copiedTranscript = path.join(forkDirectory, 'candidates', current.candidate_id, current.artifacts[0].sha256);
   assert.equal(fs.readFileSync(copiedTranscript, 'utf8'), markdown);
-  assert.ok(makePrompt(fork, repositoryRoot, store.workspace(fork.task_id), [copiedSubtitles]).includes(copiedTranscript));
+  const forkPrompt = makePrompt(fork, repositoryRoot, store.workspace(fork.task_id), [copiedSubtitles]);
+  assert.ok(forkPrompt.includes(copiedTranscript));
+  assert.ok(!forkPrompt.includes(copiedSubtitles));
   fs.writeFileSync(copiedSubtitles, '分叉字幕');
   assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
   assert.deepEqual(store.get(id), next);
 
   const imported = store.start(store.create({ request: raw }).task_id);
   assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
+});
+
+test('confirmed transcripts replace inline subtitles while preserving user directions', t => {
+  const store = new TaskStore(temporary(t));
+  const directions = '制作一条 60 秒竖屏视频。';
+  const audience = '面向初学者。';
+  const subtitle = '课堂演示：生成 20 个选题。';
+  const srt = '1\r\n00:00:01,000 --> 00:00:03,000\r\n' + subtitle
+    + '\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n第二段原字幕';
+  const vtt = 'WEBVTT\n\nNOTE 原字幕备注\n\ncue-1\n00:01.000 --> 00:03.000 align:start\n' + subtitle
+    + '\n\n00:03.000 --> 00:05.000\n第二段原字幕';
+  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 10], ['lecture.srt\n' + srt, 3]]) {
+    const brief = topicCount === 10 ? directions : '生成 3 个选题。\n' + directions;
+    const request = [brief, subtitles, audience].join('\n\n');
+    const intake = store.start(store.create({request}).task_id);
+    const id = intake.task_id;
+    const workspace = store.workspace(id);
+    assert.ok(makePrompt(intake, repositoryRoot, workspace).includes(subtitle));
+    approveTranscript(store, intake);
+    const started = store.start(id);
+    assert.equal(started.topic_count, topicCount);
+    for (const stage of [2, 4, 9]) {
+      const prompt = makePrompt({...started, stage}, repositoryRoot, workspace);
+      const data = JSON.parse(prompt.split('\n').at(-1).replace(/^任务资料：/, ''));
+      assert.equal(data.request, brief + '\n\n' + audience);
+      assert.doesNotMatch(prompt, /第二段原字幕|cue-1|原字幕备注/);
+    }
+    assert.equal(store.get(id).request, request);
+    store.feedback(id, {run_id:started.run_id, revision:started.revision, target_stage:1, message:'修订逐字稿'});
+    assert.ok(makePrompt(store.start(id), repositoryRoot, workspace).includes(subtitle));
+  }
+});
+
+test('later stages only receive timed subtitle excerpts when asking for the original source', t => {
+  const store = new TaskStore(temporary(t));
+  const task = store.create({request:'做一个 60 秒视频。\n\n1\n00:00:01,000 --> 00:00:03,000\n原字幕里的开场。'
+    + '\n\n2\n00:51:44,000 --> 00:51:46,000\n原字幕里的实例名 Node 01。'});
+  const intake = store.start(task.task_id);
+  approveTranscript(store, intake);
+  const started = store.start(task.task_id);
+  const directory = store.directory(task.task_id);
+  const normal = prepareStage(started, store, repositoryRoot).prompt;
+  assert.doesNotMatch(normal, /原片字幕回查结果|Node 01/);
+  assert.equal(courseSubtitleExcerpt(started, directory, '不用标注原片时间点。'), '');
+
+  store.feedback(task.task_id, {run_id:started.run_id, revision:started.revision, target_stage:2,
+    message:'请核对原片第 51 分 45 秒的原话。'});
+  const next = store.start(task.task_id);
+  const withExcerpt = prepareStage(next, store, repositoryRoot).prompt;
+  assert.match(withExcerpt, /原片字幕回查结果.*00:51:44,000.*Node 01/);
+  assert.doesNotMatch(withExcerpt, /原字幕里的开场/);
+  assert.match(courseSubtitleExcerpt(next, directory, '请核对原片 99:59。'), /未找到可核对/);
+
+  const source = path.join(directory, 'runs', intake.run_id, 'course', 'course.zh.vtt');
+  fs.mkdirSync(path.dirname(source), {recursive:true});
+  fs.writeFileSync(source, 'WEBVTT\n\n00:06.000 --> 00:08.000\n这里讲交叉\n\n00:08.000 --> 00:09.000\n注意力的数据流\n');
+  const byKeyword = courseSubtitleExcerpt(next, directory, '请查原片里「交叉注意力」的时间点。');
+  assert.match(byKeyword, /00:06\.000.*这里讲交叉.*00:08\.000.*注意力的数据流/);
+  assert.doesNotMatch(byKeyword, /Node 01/);
+  assert.equal(courseSubtitleExcerpt(next, directory, '查原片讲交叉注意力那一段。'), byKeyword);
+  const withTopic = {...next, decisions:[...next.decisions, {stage:2, choice:'用「交叉注意力」读原句'}]};
+  assert.equal(courseSubtitleExcerpt(withTopic, directory, '标一下已选题目的原片时间。'), byKeyword);
+});
+
+test('course material and production instructions stay separate from intake to later stages', async t => {
+  const store = new TaskStore(temporary(t));
+  const course = '1\n00:51:44,000 --> 00:51:46,000\n老师举例说，生成 20 个选题。';
+  const brief = '生成 3 个选题。额外要求：用竖屏。';
+  const intake = store.start(store.create({request:brief, course_material:course}).task_id);
+  const id = intake.task_id;
+  const workspace = store.workspace(id);
+  const prepared = prepareStage(intake, store, repositoryRoot);
+  const intakeData = JSON.parse(makePrompt(intake, repositoryRoot, workspace).split('\n').at(-1));
+  assert.equal(intakeData.course_material, course);
+  assert.equal(intakeData.request, brief);
+  const input = await readCourse(intake.course_material, prepared.runDir, new AbortController().signal);
+  assert.equal(input.hasSubtitles, true);
+  assert.throws(() => store.result(id, intake.run_id, candidate()), /课程逐字稿尚未提交/);
+  const next = approveTranscript(store, intake);
+  const {task:fork} = store.fork(id, {run_id:next.run_id, revision:next.revision, target_stage:2, client_request_id:randomUUID()});
+  const started = store.start(fork.task_id);
+  const prompt = makePrompt(started, repositoryRoot, store.workspace(fork.task_id));
+  assert.equal(started.topic_count, 3);
+  assert.equal(started.course_material, course);
+  assert.match(prompt, /额外要求：用竖屏/);
+  assert.doesNotMatch(prompt, /课程资料.*00:51:44|生成 20 个选题/);
+  assert.match(courseSubtitleExcerpt(started, store.directory(fork.task_id), '请核对原片 51:45 的原话。'), /生成 20 个选题/);
 });
 
 test('gates bind to candidate versions, approvals are idempotent, feedback invalidates downstream', t => {
