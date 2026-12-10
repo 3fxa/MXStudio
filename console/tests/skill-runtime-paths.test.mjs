@@ -7,21 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
-import { hermesInvocation } from '../scripts/hermes-launch.mjs';
 
-test('task storage is shared by executor irrespective of port or command path', () => {
-  const data = path.join(os.homedir(), '.mxstudio', 'workbench');
-  assert.deepEqual(workbenchPaths({ XIXI_PORT:'4173' }), {data, executor:'hermes', previews:path.join(data,'demo-previews')});
-  assert.equal(workbenchPaths({ XIXI_PORT:'64701' }).data, data);
-  const acp = { MXSTUDIO_RUNNER:'acp', MXSTUDIO_ACP_COMMAND:'codex-acp' };
-  const codex = path.join(data, 'executors', 'codex');
-  assert.equal(workbenchPaths(acp).data, codex);
-  assert.equal(workbenchPaths({ ...acp, MXSTUDIO_ACP_COMMAND:'C:\\Tools\\codex-acp.exe' }).data, codex);
-  assert.notEqual(workbenchPaths({ ...acp, MXSTUDIO_ACP_COMMAND:'opencode' }).data, codex);
-  assert.notEqual(workbenchPaths({ ...acp, MXSTUDIO_ACP_COMMAND:'node', MXSTUDIO_ACP_ARGS:'["agent-one.js"]' }).data,
-    workbenchPaths({ ...acp, MXSTUDIO_ACP_COMMAND:'node', MXSTUDIO_ACP_ARGS:'["agent-two.js"]' }).data);
+test('the local task directory is independent of the port and accepts a custom location', () => {
+  const data = path.join(os.homedir(), '.mxstudio', 'workbench', 'executors', 'host');
+  assert.deepEqual(workbenchPaths({XIXI_PORT:'4173'}), {data, executor:'host', previews:path.join(data,'demo-previews')});
+  assert.equal(workbenchPaths({XIXI_PORT:'64701'}).data, data);
   const custom = path.resolve('custom team location');
-  assert.equal(workbenchPaths({ ...acp, XIXI_DATA_DIR:custom }).data, custom);
+  assert.equal(workbenchPaths({XIXI_DATA_DIR:custom}).data, custom);
 });
 
 test('a second launch reuses the authenticated workbench and its existing task list', { timeout:20000 }, async t => {
@@ -37,7 +29,7 @@ test('a second launch reuses the authenticated workbench and its existing task l
   });
   function start(port) {
     const child = spawn(process.execPath, ['scripts/serve-workbench.mjs'], {
-      cwd, env:{...process.env, MXSTUDIO_RUNNER:'hermes', XIXI_DATA_DIR:root, XIXI_PORT:port},
+      cwd, env:{...process.env, XIXI_DATA_DIR:root, XIXI_PORT:port},
       stdio:['ignore','pipe','pipe'],
     });
     let stdout = '', stderr = '';
@@ -73,7 +65,7 @@ test('a second launch reuses the authenticated workbench and its existing task l
 test('the launcher keeps the token and prefers the last port after a restart', { timeout:20000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-restart-'));
   const launcher = path.resolve(import.meta.dirname, '../../.agents/skills/mxstudio/scripts/start.mjs');
-  const env = { ...process.env, MXSTUDIO_RUNNER:'hermes', XIXI_DATA_DIR:root, XIXI_LEGACY_PORT:'0' };
+  const env = { ...process.env, XIXI_DATA_DIR:root, XIXI_LEGACY_PORT:'0' };
   delete env.XIXI_PORT;
   const stop = async (child, done) => {
     if (child.connected) child.disconnect();
@@ -136,73 +128,4 @@ test('the launcher keeps the token and prefers the last port after a restart', {
   await fallback.stop();
   assert.equal((await start([]).address()).href, alternative.href);
   assert.notEqual((await start(['--port', '0'], path.join(root, 'separate')).address()).hash, link.hash);
-});
-
-test('one workbench selects an executor, scopes its models and resolves existing task links', { timeout:20000 }, async t => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-executors-'));
-  const cwd = path.resolve(import.meta.dirname, '..');
-  const root = path.join(home,'.mxstudio','workbench');
-  fs.mkdirSync(root,{recursive:true});
-  fs.writeFileSync(path.join(root,'executors.json'), JSON.stringify({
-    acp:{ name:'Codex', command:process.execPath, args:[path.join(cwd,'tests/fixtures/acp-agent.mjs'),'settings'] },
-  }));
-  const setup = "import os from 'node:os'; import {syncBuiltinESMExports} from 'node:module'; " +
-    `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`;
-  const child = spawn(process.execPath, ['--import','data:text/javascript,'+encodeURIComponent(setup),'scripts/serve-workbench.mjs'], {
-    cwd, env:{...process.env, XIXI_DATA_DIR:'', MXSTUDIO_RUNNER:'hermes', MXSTUDIO_ACP_COMMAND:'',
-      MXSTUDIO_ACP_ARGS:'', MXSTUDIO_ACP_NAME:'', XIXI_PORT:'0', XIXI_LEGACY_PORT:'0'},
-    stdio:['ignore','pipe','pipe','ipc'],windowsHide:true,
-  });
-  const exit = once(child,'exit');
-  t.after(async () => {
-    if (child.connected) child.disconnect();
-    await exit;
-    fs.rmSync(home,{recursive:true,force:true});
-  });
-  let stdout = '', stderr = '';
-  child.stderr.on('data', chunk => { stderr += chunk; });
-  const link = await new Promise((resolve,reject) => {
-    exit.then(() => reject(Error(stderr || 'Workbench closed before listening')),reject);
-    child.stdout.on('data',chunk => {
-      stdout += chunk;
-      const address = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}/);
-      if (address) resolve(new URL(address[0]));
-    });
-  });
-  async function call(route, executor, body) {
-    const headers = { 'X-Workbench-Token':link.hash.slice('#token='.length) };
-    if (executor) headers['X-Workbench-Executor'] = executor;
-    if (body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(new URL(route,link), { headers,method:body ? 'POST' : 'GET',body:JSON.stringify(body) });
-    const result = await response.json();
-    assert.ok(response.ok, JSON.stringify(result));
-    return result;
-  }
-  const session = await call('/api/agent/session','acp:codex');
-  assert.equal(session.executor,'acp:codex');
-  assert.deepEqual(session.executors.map(item => item.id),['hermes','acp:codex']);
-  assert.equal(session.providers[0].available,true);
-  const model = await call('/api/agent/model-settings','acp:codex');
-  assert.deepEqual(model.settings.model.options.map(item => item.value),['fixture-fast','fixture-standard']);
-  const {task} = await call('/api/tasks','acp:codex',{request:'Codex course',platforms:['xhs'],formats:['portrait']});
-  assert.equal(task.provider,'acp');
-  assert.equal((await call('/api/tasks','hermes')).tasks.length,0);
-  assert.equal((await call('/api/agent/session?task='+task.task_id)).executor,'acp:codex');
-  assert.equal((await call('/api/tasks/'+task.task_id)).task.task_id,task.task_id);
-});
-
-test('a Hermes executable override remains usable after changing to a task directory', t => {
-  const previous = process.env.MXSTUDIO_HERMES_WORKER;
-  t.after(() => {
-    if (previous === undefined) delete process.env.MXSTUDIO_HERMES_WORKER;
-    else process.env.MXSTUDIO_HERMES_WORKER = previous;
-  });
-  process.env.MXSTUDIO_HERMES_WORKER = './tools/codex';
-  assert.deepEqual(hermesInvocation(), { command: path.resolve('tools','codex'), args: [] });
-  process.env.MXSTUDIO_HERMES_WORKER = 'team-codex';
-  assert.deepEqual(hermesInvocation(), { command: 'team-codex', args: [] });
-  process.env.MXSTUDIO_HERMES_WORKER = './队列试验/Hermes 工具.mjs';
-  assert.deepEqual(hermesInvocation(), {
-    command: process.execPath, args: [path.resolve('队列试验', 'Hermes 工具.mjs')],
-  });
 });

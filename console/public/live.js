@@ -3,38 +3,17 @@ import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
 import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
-import { bindModelSettings } from './agent-model-settings.mjs';
 import { marked } from './third-party/marked/marked.esm.js';
 import DOMPurify from './third-party/dompurify/purify.es.mjs';
 import './motion/scene/core.js';
 const $ = selector => document.querySelector(selector);
 const statuses = { idle:'待启动', running:'处理中', waiting:'等待你确认', failed:'需要处理', interrupted:'执行已中断', cancelled:'已停止', complete:'流程已完成' };
 const courseLinkPattern = /https?:\/\/\S/i;
-const agentLogos = { hermes:'third-party/hermes-agent/logo.png', codex:'third-party/openai-codex/logo.png' };
-let activeAgent;
-function showAgentConnection(state = activeAgent?.available ? 'ready' : 'offline') {
-  const { id, name } = activeAgent || {};
-  const brand = id === 'hermes' || /\bhermes\b/i.test(name) ? 'hermes'
-    : id === 'codex' || /\bcodex\b/i.test(name) ? 'codex' : 'agent';
-  const label = { hermes:'Hermes', codex:'Codex', agent:name || 'Agent' }[brand];
-  const status = { ready:'可用', offline:'未连接', reconnecting:'正在重连' }[state];
+const connectionLabels = { ready:'工作台已连接', offline:'工作台未连接', reconnecting:'工作台正在重连' };
+function showConnection(state = 'ready') {
   const indicator = $('#connection');
-  indicator.dataset.agent = brand;
   indicator.dataset.state = state;
-  indicator.title = `${label} · ${status}`;
-  const trigger = $('#agent-settings-trigger');
-  trigger.disabled = !activeAgent?.available;
-  trigger.setAttribute('aria-label', `${label} 模型设置`);
-  $('#agent-executor-trigger').setAttribute('aria-label', `选择执行器，当前 ${label}`);
-  const mark = indicator.querySelector('.agent-mark'), agentName = indicator.querySelector('.agent-name');
-  const logo = indicator.querySelector('.agent-logo');
-  const asset = agentLogos[brand];
-  mark.hidden = agentName.hidden = Boolean(asset);
-  mark.textContent = 'A';
-  agentName.textContent = label;
-  logo.hidden = !asset;
-  if (asset && logo.getAttribute('src') !== asset) logo.src = asset;
-  indicator.querySelector('.agent-status').textContent = `${label} ${status}`;
+  indicator.textContent = connectionLabels[state];
 }
 const tokenFromLink = new URLSearchParams(location.hash.slice(1)).get('token');
 if (tokenFromLink) { localStorage.setItem('xixi_ui_token', tokenFromLink); sessionStorage.removeItem('xixi_ui_token'); history.replaceState(null, '', location.pathname + location.search); }
@@ -44,15 +23,7 @@ window.addEventListener('hashchange', () => {
 });
 let task = null, currentId = null, stream = null, pending = false, lastEvent = 0, motionTask = null, displayedCandidate = null, displayedCanApprove = false, refreshTimer, refreshError;
 const pageParams = new URLSearchParams(location.search);
-let activeExecutor = pageParams.get('executor') || (pageParams.has('task') ? '' : localStorage.getItem('xixi_executor')) || '';
-let switchedDraft;
-try { switchedDraft = JSON.parse(sessionStorage.getItem('xixi_executor_draft') || 'null'); } catch {}
-sessionStorage.removeItem('xixi_executor_draft');
-const feedbackDrafts = new Map(switchedDraft?.feedback || []);
-if (switchedDraft) {
-  $('#request').value = switchedDraft.request || '';
-  $('#course-material').value = switchedDraft.course_material || '';
-}
+const feedbackDrafts = new Map();
 let feedbackDraftKey = null;
 function loadFeedbackDraft(key) {
   feedbackDraftKey = key;
@@ -91,39 +62,66 @@ function renderMarkdown(target, markdown) {
 }
 function notice(message = '') { $('#notice').textContent = message; }
 function workbenchHeaders() {
-  return { 'X-Workbench-Token':token, ...(activeExecutor ? {'X-Workbench-Executor':activeExecutor} : {}) };
+  return { 'X-Workbench-Token':token };
 }
-async function request(route, data, raw = false) {
-  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', headers: { ...workbenchHeaders(), ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+async function request(route, data, raw = false, signal) {
+  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', signal, headers: { ...workbenchHeaders(), ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
-function showExecutors(executors) {
-  const panel = $('#agent-executors');
-  const trigger = $('#agent-executor-trigger');
-  trigger.disabled = !executors.length;
-  panel.replaceChildren(...executors.map(({id, name}) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = name;
-    button.setAttribute('aria-pressed', String(id === activeExecutor));
-    button.onclick = () => {
-      if (id === activeExecutor) { panel.hidePopover(); return; }
-      sessionStorage.setItem('xixi_executor_draft', JSON.stringify({
-        request:$('#request').value, course_material:$('#course-material').value, feedback:[...feedbackDrafts]
-      }));
-      const url = new URL(location.href);
-      url.searchParams.set('executor', id);
-      url.searchParams.delete('task');
-      location.assign(url);
-    };
-    return button;
-  }));
-  panel.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
+function bindHostModels() {
+  const select = $('#host-model'), help = $('#host-model-help'), error = $('#host-model-error');
+  const modelRequest = data => request('/api/host/models', data, false, AbortSignal.timeout(8000));
+  let state, reading = false, saving = false, revision = 0;
+  function render(next) {
+    if (!state || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
+      const inherit = next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
+      select.replaceChildren(new Option(inherit, ''), ...next.models.map(model => new Option(model, model)));
+      error.textContent = '';
+    }
+    if (state && state.selected_model !== next.selected_model) error.textContent = '';
+    help.textContent = next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
+    state = next;
+    if (select.value !== (next.selected_model ?? '')) select.value = next.selected_model ?? '';
+    select.disabled = false;
+  }
+  async function refresh() {
+    if (document.hidden || saving || reading) return;
+    reading = true;
+    const at = revision;
+    try {
+      const next = await modelRequest();
+      if (at === revision) render(next);
+    } catch {
+      if (at === revision) help.textContent = '暂时无法读取制作模型，工作台将自动重试。';
+    } finally { reading = false; }
+  }
+  select.addEventListener('change', async () => {
+    saving = true;
+    revision++;
+    const focused = document.activeElement === select;
+    select.disabled = true;
+    error.textContent = '';
+    try {
+      render(await modelRequest({selected_model:select.value || null}));
+    } catch (failure) {
+      select.value = state.selected_model ?? '';
+      error.textContent = '未能确认模型选择。' + (failure.name === 'TimeoutError' ? '请求超时，请重试。' : failure.message);
+    } finally {
+      select.disabled = false;
+      saving = false;
+      if (focused && document.activeElement === document.body) select.focus({preventScroll:true});
+      if (error.textContent) void refresh();
+    }
+  });
+  select.addEventListener('focus', refresh);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  setInterval(refresh, 5000);
+  void refresh();
 }
-function taskPreferenceKey() { return activeExecutor ? `xixi_live_task_${activeExecutor}` : 'xixi_live_task'; }
-function savedTask() { return localStorage.getItem(taskPreferenceKey()) ?? localStorage.getItem('xixi_live_task'); }
-const modelSettings = bindModelSettings(request);
+const taskPreferenceKey = 'xixi_live_task_host';
+function savedTask() { return localStorage.getItem(taskPreferenceKey) ?? localStorage.getItem('xixi_live_task'); }
 const bilibili = bindBilibiliLogin(request, async ({ taskId, runId }, skip) => {
   if (currentId !== taskId || demo) return;
   await request(`/api/tasks/${taskId}/start`, { run_id: runId, skip_bilibili_login: skip });
@@ -739,7 +737,7 @@ async function connectEvents(id, controller) {
       const response = await fetch(`/api/tasks/${id}/events?after=${lastEvent}`, { headers:workbenchHeaders(), signal:controller.signal });
       if (!response.ok) throw Error('连接中断');
       if (controller.signal.aborted) return;
-      showAgentConnection();
+      showConnection();
       scheduleRefresh(id, 0);
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       while (!controller.signal.aborted) {
@@ -756,7 +754,7 @@ async function connectEvents(id, controller) {
       }
     } catch (error) { if (controller.signal.aborted) return; }
     if (controller.signal.aborted) return;
-    showAgentConnection('reconnecting');
+    showConnection('reconnecting');
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
 }
@@ -771,7 +769,7 @@ async function selectTask(id) {
   demo = false;
   stream?.abort(); clearTimeout(refreshTimer); currentId = id; viewedStage = null; lastEvent = 0; refreshError = null; displayedCandidate = null; motionTask = null;
   $('#motion-frame').removeAttribute('src'); $('#motion-error').textContent = ''; notice();
-  localStorage.setItem(taskPreferenceKey(), id || '');
+  localStorage.setItem(taskPreferenceKey, id || '');
   const url = new URL(location.href);
   if (url.searchParams.has('task')) {
     if (id) url.searchParams.set('task', id);
@@ -874,17 +872,12 @@ const demoEntry = location.pathname.endsWith('/demo.html') || new URLSearchParam
 if (demoEntry) enterDemo();
 try {
   const requestedTask = pageParams.get('task');
-  const session = await request(requestedTask ? `/api/agent/session?task=${encodeURIComponent(requestedTask)}` : '/api/agent/session');
-  activeExecutor = session.executor || '';
-  if (activeExecutor) localStorage.setItem('xixi_executor', activeExecutor);
+  const session = await request('/api/agent/session');
+  bindHostModels();
   bilibili.setConnected(session.bilibili_connected === true);
-  activeAgent = session.providers[0];
-  showAgentConnection();
-  showExecutors(session.executors || []);
-  if (activeAgent?.available) void modelSettings.load();
+  showConnection();
   await taskList();
   const saved = requestedTask || savedTask();
   if (!demo && saved && [...$('#task-list').options].some(option => option.value === saved)) await selectTask(saved);
-  else if (!demo && !activeAgent?.available) notice(activeAgent?.error || '无法开始创作，请检查 Agent 是否已启动。');
   window.addEventListener('focus', () => { if (!demo && !pending) void taskList().catch(() => {}); });
-} catch (error) { notice(error.message); showAgentConnection('offline'); }
+} catch (error) { notice(error.message); showConnection('offline'); }

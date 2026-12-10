@@ -6,10 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { root, skill, packaged, requireRuntime } from './environment.mjs';
 
 requireRuntime();
-const args = process.argv.slice(2);
-let parent = path.join(process.env.HERMES_HOME || (process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA, 'hermes') : path.join(os.homedir(), '.hermes')), 'skills');
+const args = process.argv.slice(2).filter(arg => arg !== '--host');
+let parent = path.join(os.homedir(), '.agents', 'skills');
 if (args.length) {
-  if (args.length !== 2 || args[0] !== '--skills-dir' || !args[1]) throw Error('用法：node scripts/install.mjs [--skills-dir <skills 父目录>]');
+  if (args.length !== 2 || args[0] !== '--skills-dir' || !args[1]) throw Error('用法：node scripts/install.mjs [--skills-dir <技能父目录>]');
   parent = path.resolve(args[1]);
 }
 const target = path.join(parent, 'mxstudio');

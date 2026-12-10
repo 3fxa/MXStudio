@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
@@ -16,8 +16,7 @@ import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 import { TaskStore, digest } from '../scripts/agent-store.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
-import { HermesRunner, makePrompt } from '../scripts/hermes-runner.mjs';
-import { prepareStage } from '../scripts/stage-runner.mjs';
+import { makePrompt, prepareStage, resultSchema, freezeFinalSubmission, recordTopicPrompt } from '../scripts/stage-runner.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const candidate = (content = '真实测试夹具，不代表模型产出') => ({ kind:'candidate', summary:'待审阅', content, choices:[], artifacts:[] });
@@ -68,6 +67,28 @@ test('attention is emitted once per real candidate or blocked run', t => {
 test('course input preserves the selected public Bilibili part', () => {
   assert.equal(courseUrl('课程 https://www.bilibili.com/video/BV123abc/?p=2&from=ignore'), 'https://www.bilibili.com/video/BV123abc?p=2');
   assert.equal(courseUrl('直接提供原文'),null);
+});
+
+test('persisted production tasks resume review under the current workflow identifier', t => {
+  const root = temporary(t);
+  const store = new TaskStore(root);
+  const task = store.start(store.create({request:'历史课程'}).task_id);
+  const waiting = store.result(task.task_id, task.run_id, candidate());
+  const record = path.join(store.directory(task.task_id), 'task.json');
+  const historical = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.equal(historical.workflow, 'mxstudio-materials-v1');
+  historical.workflow = 'codex-materials-v1';
+  historical.provider = 'former-runner';
+  fs.writeFileSync(record, JSON.stringify(historical));
+  const reopened = new TaskStore(root);
+  const restored = reopened.get(task.task_id);
+  assert.equal(restored.workflow, 'mxstudio-materials-v1');
+  assert.equal(restored.candidate.candidate_id, waiting.candidate.candidate_id);
+  reopened.answer(task.task_id, waiting.candidate);
+  const next = reopened.start(task.task_id);
+  assert.equal(next.provider, 'host');
+  assert.equal(next.stage, 2);
+  assert.match(prepareStage(next, reopened, repositoryRoot).prompt, /<workbench-topic-skill /);
 });
 
 test('waiting legacy style candidates continue to keyframes after restart', t => {
@@ -332,7 +353,7 @@ test('demo research feedback starts one real task with the reviewed example and 
   const root = temporary(t);
   const launches = [];
   const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:() => ({
-    jobs:new Map(), availability:() => ({ id:'hermes', available:true }),
+    jobs:new Map(), availability:() => ({ id:'host', available:true }),
     launch(task) { launches.push(task); }, async stop() {}, async close() {},
   }) });
   const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
@@ -551,13 +572,9 @@ test('from course to a downloadable package, with frame and preview approvals', 
   assert.deepEqual(fs.readFileSync(path.join(store.directory(id),'candidates',approved.candidate_id,approved.artifacts[0].sha256)),zip);
 });
 
-test('API supports authenticated execution, SSE replay, feedback cancellation and role isolation', async t => {
-  const root = temporary(t); let launches = 0, stops = 0;
-  const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:store => ({
-    jobs:new Map(), availability:() => ({ id:'hermes', available:true, version:'test fixture' }),
-    launch(task) { launches++; this.jobs.set(task.task_id, { runId:task.run_id, token:'run-test-token' }); },
-    async stop(id) { stops++; this.jobs.delete(id); }, async close() {},
-  }) });
+test('host submission, SSE replay, feedback, retry and forks use the current task run', async t => {
+  const root = temporary(t);
+  const api = createAgentApi({root, repositoryRoot, uiToken:'ui-test-token'});
   assert.throws(() => createAgentApi({ root, repositoryRoot }), /已有/);
   const server = http.createServer((req,res) => {
     if (req.url === '/preview-test') {
@@ -570,8 +587,8 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const call = async (route, body, token='ui-test-token', agent=false) => {
-    const response = await fetch(origin+route, { method:body === undefined ? 'GET':'POST', headers:{ [agent ? 'Authorization':'X-Workbench-Token']:agent ? `Bearer ${token}`:token, 'Content-Type':'application/json' }, ...(body === undefined ? {}:{body:JSON.stringify(body)}) });
+  const call = async (route, body, token='ui-test-token') => {
+    const response = await fetch(origin+route, { method:body === undefined ? 'GET':'POST', headers:{ 'X-Workbench-Token':token, 'Content-Type':'application/json' }, ...(body === undefined ? {}:{body:JSON.stringify(body)}) });
     return { status:response.status, ...(await response.json()) };
   };
   assert.equal((await call('/api/tasks', undefined,'wrong')).status,401);
@@ -586,25 +603,35 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
 
   const created = await call('/api/tasks',{request:'集成夹具'}); const id = created.task.task_id, base = `/api/tasks/${id}`;
   const running = await call(base+'/start',{}); const runId = running.task.run_id;
-  assert.equal(launches,1); assert.equal((await call(base+'/start',{})).status,409);
-  const agent = `${base}/runs/${runId}`;
-  assert.equal((await call(agent+'/events',{message:'第一镜已自查',client_event_id:'shot1'},'run-test-token',true)).status,200);
+  assert.equal((await call(base+'/start',{})).status,409);
+  const submission = {run_id:runId, result:candidate()};
+  const stage = (await call(base+'/host-stage')).stage;
+  assert.equal(stage.run_id, runId);
+  assert.equal(stage.task_id, id);
+  assert.match(stage.prompt, /只执行第 1 步/);
+  assert.equal((await call(base+'/host-stage',undefined,'wrong')).status,401);
+  assert.equal((await call(base+'/host-stage',submission,'wrong')).status,401);
+  const shotProgress = {message:'第一镜已自查',client_event_id:'shot1'};
+  api.store.progress(id, runId, shotProgress);
   const events = api.store.get(id).events.length;
-  await call(agent+'/events',{message:'第一镜已自查',client_event_id:'shot1'},'run-test-token',true);
+  api.store.progress(id, runId, shotProgress);
   assert.equal(api.store.get(id).events.length,events);
   const abort = new AbortController();
   const stream = await fetch(origin+base+'/events?after=2',{ headers:{'X-Workbench-Token':'ui-test-token'}, signal:abort.signal });
   const reader = stream.body.getReader(); const frame = new TextDecoder().decode((await reader.read()).value);
   assert.match(frame,/第一镜已自查/); assert.doesNotMatch(frame, /"type":"created"/); abort.abort();
-  const result = await call(agent+'/result',candidate(),'run-test-token',true);
-  const approval = { candidate_id:result.task.candidate.candidate_id, sha256:result.task.candidate.sha256 };
-  assert.equal((await call(base+'/approve',approval,'run-test-token',true)).status,401);
-  await call(base+'/approve',approval); assert.equal(launches,2);
-  await call(base+'/approve',approval); assert.equal(launches,2);
-  assert.equal((await call(agent+'/events',{message:'迟到',client_event_id:'late'},'run-test-token',true)).status,403);
+  assert.equal((await call(base+'/host-stage',submission)).status,202);
+  const {task:waiting} = await call(base);
+  assert.equal(waiting.status, 'waiting');
+  const approval = {candidate_id:waiting.candidate.candidate_id, sha256:waiting.candidate.sha256};
+  assert.equal((await call(base+'/approve',approval,'wrong')).status,401);
+  const approved = await call(base+'/approve',approval);
+  assert.equal(approved.task.stage,2);
+  assert.equal((await call(base+'/approve',approval)).task.run_id,approved.task.run_id);
+  assert.equal((await call(base+'/host-stage',submission)).status,409);
   const next = api.store.get(id);
   await call(base+'/feedback',{run_id:next.run_id,revision:next.revision,target_stage:1,message:'返修课程要求'});
-  assert.equal(launches,3); assert.equal(stops,2);
+  assert.notEqual((await call(base+'/host-stage')).stage.run_id, next.run_id);
   const active = api.store.get(id);
   assert.equal(active.feedback.at(-1).candidate_id, approval.candidate_id);
   const retry = { run_id:active.run_id, revision:active.revision, target_stage:1 };
@@ -618,11 +645,10 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.equal((await call(base+'/retry',retry)).status,409);
   assert.equal((await call(base+'/cancel',{run_id:active.run_id,revision:active.revision})).status,409);
   assert.equal(api.store.get(id).status,'running');
-  assert.equal((await call(base+'/runs/'+active.run_id+'/result',candidate(),'run-test-token',true)).status,403);
-  assert.equal(launches,4); assert.equal(stops,3);
+  assert.equal((await call(base+'/host-stage',{run_id:active.run_id,result:candidate()})).status,409);
   const original = api.store.get(id);
   const fork = { run_id:original.run_id, revision:original.revision, target_stage:1, client_request_id:randomUUID() };
-  assert.equal((await call(base+'/fork',fork,'run-test-token',true)).status,401);
+  assert.equal((await call(base+'/fork',fork,'wrong')).status,401);
   assert.equal((await call(base+'/fork',{...fork,revision:fork.revision-1})).status,409);
   assert.equal((await call(base+'/fork',{...fork,target_stage:2})).status,400);
   const branched = await call(base+'/fork',fork);
@@ -636,8 +662,10 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.equal(replay.duplicate,true);
   assert.equal(replay.task.run_id,branched.task.run_id);
   assert.deepEqual(api.store.get(id),original);
-  assert.equal(api.runner.jobs.get(id).runId,original.run_id);
-  assert.equal(launches,5); assert.equal(stops,3);
+  assert.equal((await call(base+'/host-stage')).stage.run_id,original.run_id);
+  const forkRoute = '/api/tasks/'+branched.task.task_id+'/host-stage';
+  assert.equal((await call(forkRoute,{run_id:original.run_id,result:candidate()})).status,409);
+  assert.equal((await call(forkRoute)).stage.run_id,branched.task.run_id);
   assert.equal((await call(base+'/motion',{})).status,400);
   const sample = api.store.create({request:'制作代表短段', formats:['portrait']});
   sample.stage = 6;
@@ -786,70 +814,35 @@ test('API supports authenticated execution, SSE replay, feedback cancellation an
   assert.equal(api.store.get(id).status,'cancelled');
 });
 
-test('Hermes process adapter handles JSONL, real output files, cancellation and missing CLI', async t => {
-  const root = temporary(t), store = new TaskStore(root);
-  // Run JavaScript fixtures through Node on every OS; Windows does not execute shebangs.
-  let launchedArgs, launchedPermissions;
-  const spawnFixture = (executable, args, options) => {
-    launchedArgs = args;
-    launchedPermissions = options.env.MXSTUDIO_HERMES_PERMISSIONS;
-    return spawn(executable, args, options);
-  };
-  const fixture = path.join(root,'fake-codex.mjs');
-  // This fixture tests process plumbing only; it is never selectable in the product.
-  fs.writeFileSync(fixture, `import fs from 'node:fs';
-    const request = JSON.parse(fs.readFileSync(0,'utf8'));
-    if (!request.prompt) process.exit(2);
-    console.log(JSON.stringify({type:'activity'}));
-    console.log(JSON.stringify({type:'status',message:'正在读取资料 · 课程逐字稿'}));
-    console.log(JSON.stringify({type:'heartbeat'}));
-    console.log(JSON.stringify({type:'draft',text:'正在输出候选内容'}));
-    console.log(JSON.stringify({type:'result',text:JSON.stringify(${JSON.stringify(candidate())}),session_id:'fixture'}));
-  `);
-  fs.chmodSync(fixture,0o755);
-  const runner = new HermesRunner({ store, repositoryRoot, executable:fixture, permissions:'full-access', spawnProcess:spawnFixture });
-  const historical = store.create({ request:'adapter test' });
-  historical.provider = 'codex'; store.write(historical);
-  const task = store.start(historical.task_id);
-  assert.equal(task.provider,'hermes');
-  await runner.launch(task).done;
-  assert.deepEqual(launchedArgs, [fixture]);
-  const execution = JSON.parse(fs.readFileSync(path.join(store.directory(task.task_id), 'runs', task.run_id, 'execution.json'), 'utf8'));
-  assert.equal(execution.permissions, 'workspace');
-  assert.equal(launchedPermissions, 'workspace');
-  assert.equal(store.get(task.task_id).status,'waiting');
-  assert.ok(store.get(task.task_id).events.some(e => e.message === 'Hermes 正在使用制作工具'));
-  const messages = store.get(task.task_id).events.filter(event => event.type === 'progress').map(event => event.message);
-  assert.ok(messages.includes('正在读取资料 · 课程逐字稿'));
-  assert.ok(messages.includes('模型持续返回输出'));
-  assert.ok(messages.includes('实时草稿：正在输出候选内容'));
-  assert.equal(messages.at(-1),'正在校验并保存候选成果');
-  const research = store.create({request:'research fixture'});
-  research.stage = 3;
-  store.write(research);
-  await runner.launch(store.start(research.task_id)).done;
-  assert.equal(launchedPermissions, 'full-access');
-  const invalidFile = path.join(root, 'invalid-result.mjs');
-  fs.writeFileSync(invalidFile, "process.stdin.resume(); process.stdin.on('end',()=>console.log(JSON.stringify({type:'result',text:'{}'})));");
-  const invalid = new HermesRunner({store, repositoryRoot, executable:invalidFile});
-  const malformed = store.start(store.create({request:'invalid result'}).task_id);
-  await invalid.launch(malformed).done;
-  assert.equal(store.get(malformed.task_id).status,'failed');
-  assert.match(store.get(malformed.task_id).error,/字段/);
-  const missing = new HermesRunner({ store, repositoryRoot, executable:path.join(root,'missing-codex') });
-  const other = store.start(store.create({ request:'missing binary test' }).task_id);
-  await missing.launch(other).done;
-  assert.equal(store.get(other.task_id).status,'failed'); assert.match(store.get(other.task_id).error,/未找到/);
-  const slow = path.join(root,'slow-codex.mjs');
-  fs.writeFileSync(slow, '#!/usr/bin/env node\nprocess.stdin.resume();setInterval(()=>{},1000);\n'); fs.chmodSync(slow,0o755);
-  const cancellable = new HermesRunner({ store, repositoryRoot, executable:slow, spawnProcess:spawnFixture });
-  const cancelled = store.start(store.create({ request:'cancel fixture' }).task_id);
-  cancellable.launch(cancelled);
-  store.cancel(cancelled.task_id,{run_id:cancelled.run_id,revision:cancelled.revision});
-  await cancellable.stop(cancelled.task_id);
-  assert.equal(cancellable.jobs.size,0); assert.equal(store.get(cancelled.task_id).status,'cancelled');
-  const prompt = makePrompt(task,repositoryRoot,store.workspace(task.task_id));
-  assert.match(prompt,/只执行第 1 步/); assert.match(prompt,/未经网页确认不导出/);
+test('stage submissions requires explicit structure and safe artifacts before freezing', t => {
+  const root = temporary(t);
+  const runDir=path.join(root,'run'), workspace=path.join(root,'workspace');
+  fs.mkdirSync(runDir); fs.mkdirSync(workspace);
+  fs.writeFileSync(path.join(workspace,'narration.md'),'confirmed');
+  const options={schema:resultSchema,workspace,runDir,requiredArtifacts:['narration.md']};
+  const result={kind:'candidate',summary:'done',content:'done',choices:[],artifacts:['narration.md']};
+  assert.throws(()=>freezeFinalSubmission('文件已写好',options));
+  assert.throws(()=>freezeFinalSubmission({...result,artifacts:[]},options),/必要附件/);
+  assert.throws(()=>freezeFinalSubmission({...result,artifacts:['narration.md','../run/secret']},options),/非法/);
+  assert.ok(!fs.existsSync(path.join(runDir,'submission')));
+  const frozen=freezeFinalSubmission(result,options);
+  fs.writeFileSync(path.join(workspace,'narration.md'),'new draft');
+  assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
+});
+
+test('topic run records the exact Skill and dispatched prompt', t => {
+  const root = temporary(t);
+  const store = new TaskStore(path.join(root, 'tasks'));
+  const task = store.start(store.create({request:'课程'}).task_id);
+  task.stage = 2;
+  const prepared = prepareStage(task, store, repositoryRoot);
+  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
+  assert.ok(prepared.prompt.includes(skill));
+  const dispatched = prepared.prompt + '\n执行器附加格式';
+  recordTopicPrompt(task, prepared.runDir, dispatched);
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
+  assert.doesNotMatch(dispatched, /3–5 分钟|30～50 字|推荐顺序/);
 });
 
 test('legacy XHS draft receipts remain readable and cannot start browser automation', t => {

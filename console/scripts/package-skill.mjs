@@ -10,8 +10,8 @@ if (!output || process.argv.length !== 3) throw Error('用法：node console/scr
 if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录。');
 
 const skillEntries = [
-  'SKILL.md','INSTALL.md','agents/openai.yaml','references/integration.md','references/example-course.md',
-  'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs',
+  'SKILL.md','INSTALL.md','references/integration.md','references/example-course.md',
+  'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs','scripts/host.mjs',
 ];
 const courseSkillEntries = ['SKILL.md', 'references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py']
   .map(name => '.agents/skills/course-to-topics/' + name);
@@ -42,28 +42,26 @@ const voiceSyncEntries = [
 const runtimeEntries = [
   ...voiceSyncEntries,
   ...courseSkillEntries,
-  'LICENSE','README.md','CONTRIBUTING.md',
+  'LICENSE','README.md','CONTRIBUTING.md','AGENTS.md','docs/templates/handoff.md',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
   'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
   'vendor/licenses/garden-skills-LICENSE',
   ...videoSkillEntries,
   ...headMotionEntries,
-  ...['__init__.py','plugin.yaml','task.py','telemetry.py','trace.py'].map(name=>'integrations/hermes/mxstudio/'+name),
   ...[
-    'acp-runner.mjs','stage-runner.mjs','topic-selection.mjs','model-response.mjs','agent-api.mjs','agent-model-settings.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','hermes-chat.mjs','hermes-launch.mjs','hermes-plugin-runner.mjs','hermes-runner.mjs','hermes-worker.py','hermes_voice.py','course-input.mjs','course-subtitle-excerpt.mjs','materials.mjs',
+    'host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','course-subtitle-excerpt.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/mxstudio-captions.woff2','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs',
     'task-attention-sound.mjs','assets/task-attention.wav',
   ].map(name=>'console/scripts/'+name),
   ...[
-    'acp-runner.test.mjs','fixtures/acp-agent.mjs','agent-workbench.test.mjs','bilibili-course.test.mjs','hermes-chat.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
+    'agent-workbench.test.mjs','host-models.test.mjs','bilibili-course.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'agent-model-settings.mjs','app.js','bilibili-login.mjs','chat-workspace.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','publication-copy.mjs','styles.css',
+    'app.js','bilibili-login.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','publication-copy.mjs','styles.css',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
-    'third-party/hermes-agent/logo.png','third-party/hermes-agent/LICENSE','third-party/openai-codex/logo.png',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js','workbench-preview.css'].map(name=>'motion/editor/'+name),
     ...['FONT-LICENSE.txt','core.js','index.html','runtime-settings.js','scene.js','timeline.js','xixi-sans.woff'].map(name=>'motion/scene/'+name),
     ...['a_t4.00.png','b_t4.00.png','c_t4.00.png'].map(name=>'motion/style-examples/'+name),
@@ -82,11 +80,14 @@ function copy(base, name, destination) {
 }
 try {
   for (const name of skillEntries) copy(source,name,staging);
-  for (const name of ['plugin.yaml','__init__.py','task.py','telemetry.py','trace.py']) {
-    copy(path.join(root,'integrations/hermes/mxstudio'),name,path.join(staging,'hermes-plugin/mxstudio'));
-  }
   const runtime = path.join(staging,'runtime');
   for (const name of runtimeEntries) copy(root,name,runtime);
+  // In the release, the public Skill entry sits one level above the runtime root.
+  for (const name of ['AGENTS.md','README.md','console/README.md','docs/agent-workbench-api.md','docs/agent-integration.md']) {
+    const file = path.join(runtime, name);
+    const sourceText = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, sourceText.replaceAll('.agents/skills/mxstudio/', '../'));
+  }
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'vendor/sources.lock.json'), 'utf8'));
   const preview = lock.sources.find(component => component.id === 'motion-showreel');
   if (!preview) throw Error('缺少固定版本的 Motion Showreel 预览组件');

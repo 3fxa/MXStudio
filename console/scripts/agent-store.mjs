@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
-import { courseTranscriptPath, maxTaskRequestLength, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { courseTranscriptPath, maxTaskRequestLength, persistedWorkflow, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
@@ -71,9 +71,9 @@ function readReceipt(task, files) {
   return { title: r.title, account, saved_at: r.saved_at, package_sha256: pkg.sha256, video_sha256: r.video_sha256, evidence: proof.path };
 }
 
-function taskState(taskId, { request, course_material, platforms, formats, provider = 'hermes' }, provenance) {
+function taskState(taskId, { request, course_material, platforms, formats }, provenance) {
   const task = { schema_version:1, workflow, video_flow:'mx-studio-short-preview', save_xhs_draft:false, task_id:taskId, request,
-    platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider, stage:1, revision:0,
+    platforms:[...new Set(platforms)], formats:[...new Set(formats)], provider:'host', stage:1, revision:0,
     run_id:null, status:'idle', candidate:null, candidates:[], decisions:[], feedback:[], events:[], error:null };
   if (course_material !== undefined) task.course_material = course_material;
   if (provenance) task.provenance = provenance;
@@ -196,7 +196,9 @@ export class TaskStore extends EventEmitter {
   get(id) {
     const file = path.join(this.directory(id), 'task.json');
     requireThat(fs.existsSync(file), '任务不存在', 404);
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const task = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (task.workflow !== undefined) task.workflow = persistedWorkflow(task.workflow);
+    return task;
   }
   list() {
     return fs.readdirSync(this.root).filter(id => /^[a-f0-9-]{36}$/.test(id) && fs.existsSync(path.join(this.root, id, 'task.json'))).map(id => this.get(id));
@@ -231,13 +233,13 @@ export class TaskStore extends EventEmitter {
     const platforms = input.platforms || ['xhs'], formats = input.formats || ['portrait_3_4'];
     requireThat(Array.isArray(platforms) && platforms.length && platforms.length <= 4 && platforms.every(p => ['xhs', 'bili', 'douyin', 'channels'].includes(p)), '请选择发布平台');
     requireThat(Array.isArray(formats) && formats.length && formats.length <= 4 && formats.every(p => ['portrait', 'portrait_3_4', 'landscape', 'square'].includes(p)), '请选择画幅');
-    requireThat(input.provider === undefined || ['hermes', 'acp'].includes(input.provider), '尚未安装该 Agent 适配器');
+    requireThat(input.provider === undefined || input.provider === 'host', '工作台任务由当前 Agent 执行');
     requireThat(input.save_xhs_draft === undefined || typeof input.save_xhs_draft === 'boolean', '草稿设置无效');
     requireThat(!input.save_xhs_draft || platforms.includes('xhs'), '保存小红书草稿需要选择小红书');
     requireThat(!input.save_xhs_draft, '新任务以材料包为终点');
     requireThat(/^[a-f0-9-]{36}$/.test(taskId), '任务编号无效');
     requireThat(!fs.existsSync(this.directory(taskId)), '任务编号已存在', 409);
-    const task = taskState(taskId, { request:request.trim(), course_material:course_material?.trim(), platforms, formats, provider:input.provider }, provenance);
+    const task = taskState(taskId, { request:request.trim(), course_material:course_material?.trim(), platforms, formats }, provenance);
     fs.mkdirSync(path.join(this.workspace(task.task_id), 'motion'), { recursive: true, mode: 0o700 });
     this.event(task, 'created');
     this.write(task);
@@ -286,12 +288,11 @@ export class TaskStore extends EventEmitter {
     } finally { fs.rmSync(staging, { recursive:true, force:true }); }
     return { task, duplicate:false };
   }
-  start(id, { example = false, provider = 'hermes' } = {}) {
+  start(id, { example = false } = {}) {
     return this.change(id, example ? 'example_started' : 'started', task => {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
-      requireThat(['hermes', 'acp'].includes(provider), 'Agent 执行器无效');
       if (task.workflow === workflow && task.stage === 2) task.topic_count = requestedTopicCount(task);
-      task.provider = provider; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
+      task.provider = 'host'; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
       delete task.error_code;
     });
   }

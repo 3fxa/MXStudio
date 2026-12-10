@@ -67,7 +67,7 @@ export async function runningConnection({ data, executor }) {
         verified = response.ok && (await response.json()).pid === descriptor.pid;
       } catch { /* The other process may still be starting or shutting down. */ }
       if (verified) {
-        if (descriptor.executor !== executor) throw Error('此目录正在被另一种执行器使用，请使用该执行器的默认任务目录。');
+        if (descriptor.executor !== executor) throw Error('旧版工作台正在使用此目录。关闭旧服务后重新启动。');
         return descriptor;
       }
     }

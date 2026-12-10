@@ -60,31 +60,18 @@ export function prepare() {
 }
 
 export async function checkEnvironment() {
-  const { hermesInvocation } = await import(pathToFileURL(path.join(consoleRoot,'scripts/hermes-launch.mjs')));
-  const { workbenchProfiles } = await import(pathToFileURL(path.join(consoleRoot,'scripts/runtime-paths.mjs')));
-  const { primary, profiles } = workbenchProfiles();
-  const { provider, data, config } = profiles.find(profile => profile.executor === primary);
-  let version = {};
-  if (provider === 'hermes') {
-    const { command, args } = hermesInvocation();
-    version = probe(command, [...args, '--version']);
-  }
-  const available = version.status === 0;
+  const {workbenchPaths} = await import(pathToFileURL(path.join(consoleRoot, 'scripts/runtime-paths.mjs')));
+  const {data} = workbenchPaths();
   const js = dependenciesInstalled();
   const checks = {
-    ...(provider === 'hermes' ? {hermes:available} : {acp:false}),
     ffmpeg_h264: /\blibx264\b/.test(probe('ffmpeg',['-hide_banner','-encoders']).stdout || ''),
     ffprobe: probe('ffprobe',['-version']).status === 0,
     npm_dependencies: js,
     headless_browser: js && browserProbe(),
   };
-  let agent;
-  if (provider === 'acp' && js) {
-    try {
-      const { AcpRunner, acpConfig } = await import(pathToFileURL(path.join(consoleRoot, 'scripts/acp-runner.mjs')));
-      agent = await new AcpRunner({repositoryRoot:root,config:acpConfig(config)}).availability();
-      checks.acp = agent.available;
-    } catch (error) { agent = {id:'acp', available:false, error:error.message}; }
-  }
-  return {schema_version:1,provider,agent,ready:Object.values(checks).every(Boolean),node:process.version,runtime:root,data_dir:data,hermes_available:available,hermes_version:available?version.stdout.trim():null,checks,optional:{yt_dlp:probe('yt-dlp',['--version']).status===0}};
+  return {
+    schema_version:1, provider:'host', execution:{transport:'host'}, ready:Object.values(checks).every(Boolean),
+    node:process.version, runtime:root, data_dir:data, checks,
+    optional:{yt_dlp:probe('yt-dlp',['--version']).status === 0},
+  };
 }

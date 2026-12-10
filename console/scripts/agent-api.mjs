@@ -8,11 +8,8 @@ import { TaskStore, digest, requireThat, safeFile, textField } from './agent-sto
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
 import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
-import { HermesRunner } from './hermes-runner.mjs';
-import { AcpRunner } from './acp-runner.mjs';
-import { ChatService } from './hermes-chat.mjs';
+import { HostRunner } from './host-runner.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
-import { agentModelSettings } from './agent-model-settings.mjs';
 
 function matches(value, expected) {
   return typeof value === 'string' && typeof expected === 'string' && value.length === expected.length && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
@@ -23,6 +20,8 @@ const json = (res, status, value) => {
 };
 // JSON can use six bytes per UTF-16 code unit, plus the task metadata.
 const taskRequestBodyLimit = maxTaskRequestLength * 6 + 1024;
+const validModelId = value => typeof value === 'string' && value.length > 0 &&
+  value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 async function body(req, limit = 256000, limitMessage = '请求过大') {
   requireThat(req.headers['content-type']?.split(';')[0] === 'application/json', '需要 application/json', 415);
   let size = 0; const chunks = [];
@@ -32,8 +31,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), provider = process.env.MXSTUDIO_RUNNER || 'hermes',
-  acpConfig, executor, executors, revealFile = revealPublishingFile,
+  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -50,22 +48,17 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   // Migrate a legacy plaintext session only after this server owns the data directory.
   try { bilibiliSession.credential(); }
   catch (error) { fs.rmSync(lockFile, { force: true }); throw error; }
-  const store = new TaskStore(path.join(root, 'tasks'));
-  const chat = new ChatService(store);
-  let runner, modelSettings;
+  let store, runner;
   try {
-    requireThat(runnerFactory || ['hermes', 'acp'].includes(provider), 'MXSTUDIO_RUNNER 应为 hermes 或 acp');
-    runner = runnerFactory ? runnerFactory(store) : new (provider === 'acp' ? AcpRunner : HermesRunner)({
-      store, repositoryRoot, bilibiliSession, config:acpConfig,
-    });
-    modelSettings = agentModelSettings(root, runner);
+    store = new TaskStore(path.join(root, 'tasks'));
+    runner = runnerFactory ? runnerFactory(store) : new HostRunner({store, repositoryRoot, bilibiliSession});
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
-  const providerId = runner.id || 'hermes';
+  let hostModels = {current_model:null, models:[], selected_model:null};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
   const start = (id, options) => {
-    const task = store.start(id, {provider:providerId});
-    try { runner.launch(task, {...options, modelSettings:modelSettings.selection()}); } catch (error) { store.fail(id, task.run_id, error.message); }
+    const task = store.start(id);
+    try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
   async function stopRun(id, runId) {
@@ -240,30 +233,34 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     return motion.get(source);
   };
   async function handle(req, res, url) {
-    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/agent/connection', '/api/agent/model-settings', '/api/bilibili/logout'].includes(url.pathname)) return false;
+    if (!url.pathname.startsWith('/api/tasks') && !['/api/agent/session', '/api/agent/connection', '/api/bilibili/logout',
+      '/api/host/models', '/api/host/models/register'].includes(url.pathname)) return false;
     try {
-      const agentMatch = /^\/api\/tasks\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/(events|result)$/.exec(url.pathname);
-      if (agentMatch) {
-        const [, id, runId, action] = agentMatch, job = runner.jobs.get(id);
-        requireThat(job?.token && job.runId === runId && matches(req.headers.authorization, `Bearer ${job.token}`), '无效或过期的执行令牌', 403);
-        requireThat(req.method === 'POST', '方法不支持', 405);
-        const data = await body(req);
-        const task = action === 'events' ? store.progress(id, runId, data) : store.result(id, runId, data);
-        json(res, 200, { task }); return true;
-      }
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
+      if (url.pathname === '/api/host/models/register') {
+        requireThat(req.method === 'POST', '方法不支持', 405);
+        const {current_model, models} = await body(req);
+        requireThat(current_model === null || validModelId(current_model), '宿主当前模型标识无效');
+        requireThat(Array.isArray(models) && models.every(validModelId), '宿主模型清单无效');
+        hostModels = {current_model, models:[...new Set(models)], selected_model:null};
+        json(res, 200, hostModels); return true;
+      }
+      if (url.pathname === '/api/host/models') {
+        if (req.method !== 'GET') {
+          requireThat(req.method === 'POST', '方法不支持', 405);
+          const {selected_model} = await body(req);
+          requireThat(selected_model === null || hostModels.models.includes(selected_model), '请选择宿主已登记的模型');
+          hostModels.selected_model = selected_model;
+        }
+        json(res, 200, hostModels); return true;
+      }
       if (url.pathname === '/api/agent/connection' && req.method === 'GET') {
         json(res, 200, { pid:process.pid }); return true;
       }
       if (url.pathname === '/api/agent/session' && req.method === 'GET') {
         json(res, 200, { providers: [await runner.availability()], stages: productionStages.length, workflow, stage_names:productionStages,
-          bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root, executor, executors,
+          bilibili_connected: !!bilibiliSession.credential(), task_directory:store.root, executor:'host',
         }); return true;
-      }
-      if (url.pathname === '/api/agent/model-settings') {
-        requireThat(['GET','POST'].includes(req.method), '方法不支持', 405);
-        const change = req.method === 'POST' ? await body(req, 4096) : undefined;
-        json(res, 200, { settings:await modelSettings.get(change) }); return true;
       }
       if (url.pathname === '/api/bilibili/logout') {
         requireThat(req.method === 'POST', '方法不支持', 405);
@@ -276,8 +273,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
           const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
-          requireThat(input.provider === undefined || input.provider === providerId, '请求的 Agent 与工作台当前配置不符');
-          json(res, 201, { task: store.create({...input, provider:providerId}) });
+          json(res, 201, { task: store.create(input) });
         }
         return true;
       }
@@ -290,6 +286,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(match, '接口不存在', 404);
       const [, id, action = ''] = match;
       const task = store.get(id);
+      if (action === 'host-stage') {
+        if (req.method === 'GET') json(res, 200, {stage:runner.read(id, hostModels.selected_model), status:task.status});
+        else {
+          requireThat(req.method === 'POST', '方法不支持', 405);
+          const input = await body(req);
+          runner.submit(store.get(id), input, hostModels.selected_model);
+          json(res, 202, {run_id:input.run_id});
+        }
+        return true;
+      }
       if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
       if (['bilibili/qr', 'bilibili/poll', 'bilibili/cancel'].includes(action)) {
         requireThat(req.method === 'POST', '方法不支持', 405);
@@ -300,23 +306,6 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         const owner = id + '/' + runId;
         if (action === 'bilibili/cancel') { bilibiliSession.cancel(owner); json(res, 200, {}); }
         else json(res, 200, await (action === 'bilibili/qr' ? bilibiliSession.begin(owner) : bilibiliSession.poll(owner)));
-        return true;
-      }
-      if (action === 'chat' && req.method === 'GET') { json(res, 200, chat.view(id)); return true; }
-      if (action === 'workspace' && req.method === 'POST') { json(res, 200, chat.save(id, await body(req))); return true; }
-      if (action === 'workspace/undo' && req.method === 'POST') { json(res, 200, chat.undo(id, await body(req))); return true; }
-      if (action === 'chat' && req.method === 'POST') {
-        const data = await body(req);
-        let started = false;
-        const emit = event => {
-          if (!started || res.destroyed || res.writableEnded) return;
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
-          if (event.type === 'done' || event.type === 'error') res.end();
-        };
-        chat.start(id,data,emit);
-        res.writeHead(200, { 'Content-Type':'text/event-stream;charset=utf-8', 'Cache-Control':'no-store', Connection:'keep-alive', 'X-Accel-Buffering':'no' });
-        started = true;
-        res.write(': connected\n\n');
         return true;
       }
       if (action === 'events' && req.method === 'GET') {
@@ -401,7 +390,6 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     return true;
   }
   return { handle, store, runner, uiToken, async close() {
-    chat.close();
     await runner.close();
     for (const response of streams) response.end();
     for (const feed of earlyMotion.values()) store.removeListener(feed.taskId,feed.listener);

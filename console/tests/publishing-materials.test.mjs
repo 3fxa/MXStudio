@@ -28,7 +28,7 @@ async function harness(t) {
       opened.push({ file, bytes: fs.readFileSync(file) });
     },
     runnerFactory: () => ({
-      id:'hermes', jobs:new Map(), async close() {},
+      id:'host', jobs:new Map(), async close() {},
       launch() { assert.fail('Viewing or revealing delivery should not run the agent'); },
     }),
   });
