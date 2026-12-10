@@ -1,4 +1,8 @@
-export const workflow = "codex-materials-v1";
+export const workflow = "mxstudio-materials-v1";
+// Keep task files created with the original workflow identifier readable.
+export function persistedWorkflow(value) {
+  return value === "codex-materials-v1" ? workflow : value;
+}
 export const maxTaskRequestLength = 100_000;
 export const taskRequestLimitMessage = '任务与课程资料合计最多 10 万字，请截取需要制作的片段。';
 export const courseTranscriptPath = runId => `course/${runId}/course-transcript.md`;

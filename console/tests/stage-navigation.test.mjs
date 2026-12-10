@@ -6,7 +6,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
-import { courseTranscriptPath } from '../public/production-workflow.mjs';
+import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 
 const consoleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(consoleRoot, 'public');
@@ -61,7 +61,7 @@ test('previous stages can be browsed without approving or losing the current sta
     longSection('研究笔记'),
   ].join('\n');
   const task = {
-    task_id:taskId, workflow:'codex-materials-v1', request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
+    task_id:taskId, workflow, request:'https://www.bilibili.com/video/BV1BbKw6XEWq/?p=2', status:'waiting', run_id:'current-run',
     stage:3, revision:3, updated_at:new Date().toISOString(), formats:['portrait'],
     decisions:[{stage:1,candidate_id:'candidate-1'},{stage:2,candidate_id:'candidate-2',choice:'选题二'}],
     candidates, candidate:candidates[2], events:[],
@@ -74,12 +74,6 @@ test('previous stages can be browsed without approving or losing the current sta
   };
   const requests = [];
   let eventStream, refreshFailures = 0, failReveal = false;
-  let provider = {id:'hermes',available:true,version:'fixture'};
-  const control = (value, choices) => ({value, options:choices.map(([value,name]) => ({value,name}))});
-  let modelSettings = {
-    model:control('deepseek/deepseek-v4-flash', [['deepseek/deepseek-v4-flash','DeepSeek V4 Flash']]),
-    effort:control('medium', [['medium','Medium'],['high','High']]),
-  };
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
@@ -99,20 +93,8 @@ test('previous stages can be browsed without approving or losing the current sta
       });
       return;
     }
-    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[provider]}));
-    if (url.pathname === '/api/agent/model-settings') {
-      const reply = () => res.end(JSON.stringify({settings:modelSettings}));
-      if (req.method === 'GET') return reply();
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        request.body = JSON.parse(body);
-        const [key, value] = Object.entries(request.body)[0];
-        modelSettings[key].value = value;
-        reply();
-      });
-      return;
-    }
+    if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{id:'host',available:true}]}));
+    if (url.pathname === '/api/host/models') return res.end(JSON.stringify({current_model:null, models:[], selected_model:null}));
     if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
     if (url.pathname === `/api/tasks/${taskId}/motion`) return res.end(JSON.stringify({url:'/motion/scene/index.html'}));
     if (url.pathname === `/api/tasks/${taskId}`) {
@@ -126,7 +108,6 @@ test('previous stages can be browsed without approving or losing the current sta
     if (url.pathname === transcriptRoute) return res.end(transcript);
     if (url.pathname === planRoute) return res.end(researchPlan);
     if (url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-9`) return res.end(JSON.stringify(publication));
-    if (url.pathname === `/api/tasks/${taskId}/chat`) return res.end(JSON.stringify({messages:[],running:false,workspace:{content:'草稿保持',version:1}}));
     if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       res.write(': connected\n\n');
@@ -156,22 +137,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await issues.getAttribute('target'), '_blank');
   assert.equal(await issues.getAttribute('rel'), 'noopener noreferrer');
   const connection = page.locator('#connection');
-  const logo = connection.locator('.agent-logo');
-  assert.equal(await connection.getAttribute('title'), 'Hermes · 可用');
-  await connection.locator('#agent-model-name').filter({hasText:'DeepSeek V4 Flash'}).waitFor();
-  await connection.getByRole('button', {name:'Hermes 模型设置'}).click();
-  await page.getByLabel('Effort').waitFor();
-  assert.equal(await page.locator('#agent-fast').isVisible(), false);
-  await page.keyboard.press('Escape');
-  assert.equal(await logo.getAttribute('src'), 'third-party/hermes-agent/logo.png');
-  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
-  assert.equal(await logo.isVisible(), true);
-  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
-  const logoStyle = () => logo.evaluate(image => {
-    const {boxShadow, opacity, filter} = getComputedStyle(image);
-    return {boxShadow, opacity, filter};
-  });
-  const readyLogo = await logoStyle();
+  await connection.filter({hasText:'工作台已连接'}).waitFor();
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.match(await currentStep.textContent(), /课程输入$/);
   const content = page.locator('#candidate-content');
@@ -243,7 +209,6 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await content.getByRole('link',{name:'无效链接'}).count(),0);
   assert.equal(await content.locator('img, [onerror]').count(),0);
   assert.equal(requests.some(request=>request.path === '/candidate-image.png'),false);
-  assert.equal(await page.getByText('编辑草稿 / 与 Hermes 对话').isVisible(),false);
   assert.equal(await page.getByText('执行动态').isVisible(),false);
   assert.equal(await page.locator('#choices').getByText('选题二').isVisible(),true);
   assert.deepEqual(await page.locator('#choices .topic-card-title').allTextContents(), ['选题一','选题二']);
@@ -510,12 +475,11 @@ test('previous stages can be browsed without approving or losing the current sta
   const reconnected = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/events'));
   eventStream.end();
   await page.locator('#connection[data-state="reconnecting"]').waitFor();
-  const offlineLogo = await logoStyle();
-  assert.notDeepEqual(offlineLogo, readyLogo);
+  assert.match(await connection.textContent(), /工作台正在重连/);
   const response = await reconnected;
   assert.equal(new URL(response.url()).searchParams.get('after'), '5');
   await page.locator('#connection[data-state="ready"]').waitFor();
-  assert.deepEqual(await logoStyle(), readyLogo);
+  assert.match(await connection.textContent(), /工作台已连接/);
   await page.locator('#run-operation').getByText('正在整理研究计划').waitFor();
   const materials = candidate(9, '材料包已生成');
   materials.artifacts = ['copy-xhs.md', 'video-portrait.mp4', 'MXStudio.zip'].map(path => ({path, sha256:'e'.repeat(64)}));
@@ -636,40 +600,7 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.getByRole('button',{name:'✓ 课程输入'}).click();
   assert.equal(await page.locator('#stage-error').isVisible(), false);
 
-  provider = {id:'acp', name:'Codex', available:false};
   await page.setViewportSize({width:320,height:800});
-  await page.reload();
   assert.equal((await issues.innerText()).trim(), 'Issue');
-  await page.locator('#connection[data-agent="codex"][data-state="offline"]').waitFor();
-  assert.equal(await connection.getAttribute('title'), 'Codex · 未连接');
-  assert.equal(await logo.getAttribute('src'), 'third-party/openai-codex/logo.png');
-  await page.waitForFunction(() => document.querySelector('.agent-logo').naturalWidth > 0);
-  assert.equal(await logo.isVisible(), true);
-  assert.equal(await connection.evaluate(indicator => indicator.parentElement.lastElementChild === indicator), true);
-  assert.deepEqual(await logoStyle(), offlineLogo);
   assert.ok(await page.locator('.live-header').evaluate(header => header.scrollWidth <= innerWidth));
-  provider.available = true;
-  modelSettings = {
-    model:control('gpt-6.2-sol', [['gpt-6.2-sol','6.2 Sol'],['gpt-6.2-astra','6.2 Astra']]),
-    effort:control('high', [['medium','Medium'],['high','High']]),
-    fast:control('off', [['off','Off'],['on','On']]),
-  };
-  await page.reload();
-  await page.locator('#connection[data-agent="codex"][data-state="ready"]').waitFor();
-  assert.equal((await logoStyle()).filter, 'none');
-  await connection.locator('#agent-model-name').filter({hasText:'6.2 Sol'}).waitFor();
-  await connection.getByRole('button', {name:'Codex 模型设置'}).click();
-  const menu = page.locator('#agent-settings');
-  assert.ok(await menu.evaluate(element => element.getBoundingClientRect().right <= innerWidth));
-  await menu.getByLabel('模型', {exact:true}).selectOption('gpt-6.2-astra');
-  await connection.locator('#agent-model-name').filter({hasText:'6.2 Astra'}).waitFor();
-  await menu.getByLabel('Effort').selectOption('medium');
-  await connection.locator('#agent-effort-label').filter({hasText:'MED'}).waitFor();
-  await menu.getByRole('button', {name:/Fast/}).click();
-  await connection.locator('#agent-fast-indicator').waitFor();
-  assert.equal(await menu.getByRole('button', {name:/Fast/}).getAttribute('aria-pressed'), 'true');
-  await menu.getByRole('button', {name:/Fast/}).click();
-  await connection.locator('#agent-fast-indicator').waitFor({state:'hidden'});
-  await page.keyboard.press('Escape');
-  await menu.waitFor({state:'hidden'});
 });

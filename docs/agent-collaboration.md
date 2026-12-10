@@ -21,7 +21,7 @@ flowchart LR
 ## 给接手 Agent 的阅读顺序
 
 1. 先读仓库 [AGENTS.md](../AGENTS.md)、[制作流程](workflow.md) 和任务对应 Issue；确认用户目标、负责范围及当前分支。
-2. 涉及工作台时读 [Agent 接口与启动](agent-workbench-api.md)，再查看 `console/scripts/agent-api.mjs`、`agent-store.mjs`、`hermes-runner.mjs` 和测试。接口以实际代码为准；文档和实现冲突时指出并修正，不自行假定提案已上线。
+2. 涉及工作台时读 [Agent 接口与启动](agent-workbench-api.md)，再查看 `console/scripts/agent-api.mjs`、`agent-store.mjs`、`host-runner.mjs` 和测试。接口以实际代码为准；文档和实现冲突时指出并修正，不自行假定提案已上线。
 3. 视频阶段读 `.agents/skills/mx-studio/SKILL.md` 和 `console/scripts/motion-format.md`，按已确认口播制作场景。控制台负责发布预览与导出。
 4. 开工前在任务 Issue 或 PR 明确负责人、修改范围、输入版本、依赖、验收标准；避免两个 Agent 同时改同一接口或同一个未协调的工程。仓库现有规则要求任务分支和交接记录，见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 5. 交付时使用 [Agent 交接模板](templates/agent-handoff.md)，附可访问的成果和版本、实际验证、未完成项和下一位的具体入口；不要上传密钥、本地令牌或未经允许的用户数据。
@@ -36,12 +36,12 @@ flowchart LR
 | 成员或审核人 | 审阅候选、选择、确认或提交具体返修 | 与候选版本绑定的决定 |
 | 整合负责人 | 协调接口变更、评审与团队可访问的交接 | Issue / PR 上的决定、依赖与合并安排 |
 
-工作台每次启动时选择一个阶段执行器。Hermes SDK、Hermes Runs 和 ACP 共用阶段输入、候选校验和人工确认。提供 ACP stdio 入口的 Agent 可用可执行文件和参数直接接入。网页确认不自动同步到 GitLink Issue，跨机器任务共享尚未实现。团队需要同步时，由负责人把经允许共享的决定、版本和可访问的工程链接写入对应 Issue；不把临时 localhost 链接当成团队共享地址。
+当前 Agent 从本机工作台读取阶段输入、已确认版本和返修意见，提交候选。网页确认记录保存在本机。团队需要同步时，由负责人把获准共享的决定、版本和工程链接写入对应 Issue。
 
 ## 对接约定
 
-- 使用 ACP 时先在本机完成 Agent 登录，再按 [接入指南](agent-integration.md#用-acp-接入其他-agent) 配置启动命令。工作台为每个阶段创建独立会话，并在收到合法结果后保存快照。
-- 服务通过 `XIXI_WORKBENCH_URL`、`XIXI_TASK_ID`、`XIXI_RUN_ID` 和 `XIXI_RUN_TOKEN` 向受管理的进程提供上下文；Agent 回传进展或结果时使用当前 run 的 Bearer 令牌。该令牌不能替代界面确认令牌，也不代表跨机器服务能力。结果格式、路由、鉴权与错误处理详见 [接口说明](agent-workbench-api.md)。
+- 按 [接入指南](agent-integration.md) 运行 Skill 的 CLI 领取和提交任务。工作台为每次返修分配新的运行编号，并在收到合法结果后保存快照。
+- CLI 读取数据目录里的本机连接信息，经同一 HTTP 端口读写阶段。用户从网页确认。结果格式、路由、鉴权与错误处理见 [接口说明](agent-workbench-api.md)。
 - 保留 `task_id`、`run_id`、`revision`、`candidate_id` 和哈希：用户确认绑定具体候选；返修使目标阶段及其下游的旧确认失效；过期执行结果不能推进新版本。失败、中断和取消必须如实显示，不根据时间推测完成。
 - 每一阶段返回 candidate 或 blocked。候选应有可读内容、必要的选择和工作目录内相对路径；阻塞应写清缺少的输入、权限或依赖。等待人确认时退出当前运行，不自行推进、导出或公开发布。
 - 修改接口前先检查现有调用方和测试，记录兼容性；有破坏性调整时先在 Issue / PR 写明迁移方式、受影响模块、验收与回滚安排。版本字段存在不意味着已实现自动协议协商。

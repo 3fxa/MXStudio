@@ -4,12 +4,12 @@
 
 | 入口 | 输入与输出 | 状态保存 |
 | --- | --- | --- |
-| `/` 真实任务页 | 任务原文、平台、画幅 → Codex 当前阶段候选、附件和进展；支持确认与返修 | 本机数据目录，候选与确认持久化 |
-| `/index.html` 演示页 | 九步原型、口播只读载入、示例 Motion 动画、演示发布与统计 | 当前浏览器 localStorage；可下载记录 |
+| `/` 真实任务页 | 任务原文、平台、画幅 → 当前 Agent 的阶段候选、附件和进展；支持确认与返修 | 本机数据目录，候选与确认持久化 |
+| `/demo.html` 演示页 | 内置课程、示例 Motion 动画、材料包 | 当前页面 |
 
 ## 真实任务接口
 
-创建任务使用 `request`、`platforms`、`formats` 和 `provider: codex`。视频编号、课程材料和对应 Issue 可以写在 request 中。
+创建任务使用 `request`、`platforms`、`formats` 和 `course_material`。视频编号、课程材料和对应 Issue 可以写在 request 中。
 
 服务提供任务创建/启动、SSE 进展、候选确认、返修、取消、附件下载及 Motion 只读窗口。执行器接收当前阶段、确认历史、反馈和 workspace，按对应 Skill 返回 `kind / summary / content / choices / artifacts`。
 

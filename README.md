@@ -4,30 +4,34 @@
 
 [GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio)
 
-## 把仓库交给 AI
+## 把工作台交给当前 Agent
 
-在能操作本机终端的 AI 助手中打开 MXStudio 仓库目录。也可以把仓库链接和下面这段话一起发给助手。
+MXStudio 已与特定的 Agent 宿主（harness）解耦。任何能运行本机命令、读写任务目录并访问工作台本机 HTTP 端口的宿主，都可以按同一份 Skill 指引领取任务和提交结果，无需安装宿主专用 SDK 或配置 ACP。
 
-> 请从这个仓库把 MXStudio 安装成当前 AI 助手可使用的 Skill，配置并打开工作台。请先读取仓库的 `.agents/skills/mxstudio/SKILL.md`，优先使用我已配置的执行器，启动后把完整本机链接发给我。
+用当前 AI 助手打开仓库，告诉它：
 
-AI 安装入口是 [mxstudio Skill](.agents/skills/mxstudio/SKILL.md#从仓库安装-skill)。它说明如何将完整运行时安装到当前助手的 Skill 目录、检查依赖并启动工作台。安装后按助手的加载方式刷新或开启新会话。
+> 请读取仓库的 `.agents/skills/mxstudio/SKILL.md`，将 MXStudio 安装到当前助手的技能目录并打开工作台。把完整本机链接发给我。制作期间，请从工作台领取阶段任务，并把结果提交回同一个工作台。
 
-以后在 AI 已读过项目指引或已加载 `mxstudio` Skill 的会话里，直接说 **「打开工作台」**。
+用户在网页输入课程、审核结果或提交修改意见。默认由当前助手使用会话中的模型和工具制作。助手也可以在打开工作台时报告它能实际调用的模型，用户可在网页为后续领取的阶段选择其中一个，由助手委派执行。保持助手会话和工作台服务运行，重新打开会话后可按同一任务编号接续。[Agent 工作入口](AGENTS.md) · [MXStudio Skill](.agents/skills/mxstudio/SKILL.md)
 
-## 自己安装和启动
+## 安装和启动
 
-准备 Node.js 22 或更高版本（含 npm）、带 H.264 编码器的 FFmpeg 和 ffprobe，以及已配置模型的 Hermes 或带 ACP 入口的 Agent。网页里的任务默认交给本机 Hermes。使用 Codex 执行网页任务时，需要配置 `codex-acp`。[安装与执行器配置](.agents/skills/mxstudio/INSTALL.md)
+准备 Node.js 22 或更高版本、npm、带 libx264 编码器的 FFmpeg 和 ffprobe。首次准备环境时，脚本按锁文件安装 npm 依赖，测试本机浏览器能否实际渲染，并在需要时下载 Chromium。
 
-拿到完整源码时，在仓库根目录运行第一条命令准备依赖并检查环境。检查通过后运行第二条。
+从源码直接使用，在仓库根目录运行：
 
 ```sh
 node .agents/skills/mxstudio/scripts/start.mjs --setup --check
 node .agents/skills/mxstudio/scripts/start.mjs --open --port 0
 ```
 
-首次启动时保持终端中的服务运行。启动器会尝试打开浏览器，也可以复制终端显示的完整本机链接访问。同一任务目录已有工作台运行时，启动器会复用它。
+使用独立发行包，解压后进入含 `SKILL.md` 的 `mxstudio` 目录。执行下面的命令，再运行安装器打印的启动命令。省略 `--skills-dir` 时会安装到 `~/.agents/skills/mxstudio`。
 
-拿到独立发行包时，解压后在 `mxstudio` 目录运行 `node scripts/install.mjs`，再运行安装器打印的启动命令。[发行包安装说明](.agents/skills/mxstudio/INSTALL.md#安装独立发行包)
+```sh
+node scripts/install.mjs --skills-dir "<当前助手的技能父目录>"
+```
+
+工作台监听本机回环端口。保持终端进程运行，使用终端显示的完整链接访问网页。同一任务目录已有服务时会复用该连接。[安装说明](.agents/skills/mxstudio/INSTALL.md)
 
 ## 第一次使用工作台
 
@@ -78,7 +82,7 @@ node .agents/skills/mxstudio/scripts/start.mjs --open --port 0
 ## 当前进度与说明
 
 - 已建立共享仓库与工作安排Issue，整理五个中文流程Skill和两份上游视频Skill。共享存储、成员权限及排期待落实。
-- 本机工作台已接入 Hermes 单阶段执行、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
+- 本机工作台支持当前 Agent 领取阶段任务、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
 - 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
 - 设计文档保留为需求快照，分工与进度统一在RFC和对应Issue中维护。
 - 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。

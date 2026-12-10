@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { workflow } from '../public/production-workflow.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { makePrompt } from '../scripts/hermes-runner.mjs';
+import { makePrompt } from '../scripts/stage-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function verifyRouting(repositoryRoot) {
   for (let stage = 1; stage <= 9; stage++) {
-    const task = { workflow: 'codex-materials-v1', stage, decisions: [], candidates: [], request: '阶段路由夹具' };
+    const task = { workflow, stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
     if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
@@ -43,7 +44,7 @@ function verifyRouting(repositoryRoot) {
   const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/mx-studio/SKILL.md'), 'utf8');
   for (const stage of [6, 7]) {
     for (const feedback of [[], [{target_stage:stage, message:'调整字幕位置'}]]) {
-      const task = {workflow:'codex-materials-v1', video_flow:'mx-studio-short-preview', stage,
+      const task = {workflow, video_flow:'mx-studio-short-preview', stage,
         run_id:'current-run', decisions:[], candidates:[], feedback, request:'阶段路由夹具'};
       const prompt = makePrompt(task, repositoryRoot, '/workspace');
       assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
@@ -68,7 +69,7 @@ test('production prompts route video stages to their video skills', () => {
 });
 
 test('script stages receive the approved topic and feedback for the current stage', () => {
-  const task = {workflow:'codex-materials-v1', stage:4, request:'测试课程',
+  const task = {workflow, stage:4, request:'测试课程',
     decisions:[{stage:2, choice:'平均耗时', candidate_id:'topics'}, {stage:3, candidate_id:'plan'}],
     candidates:[{candidate_id:'topics', stage:2, choices:['平均耗时','未选的标题'], choice_details:['核算读取成本','无关理由']},
       {candidate_id:'plan', stage:3, content:'用同一组请求依次解释排队和执行开销', artifacts:[]}],
@@ -82,7 +83,7 @@ test('script stages receive the approved topic and feedback for the current stag
 });
 
 test('research plans return reviewable text and leave subtitle timing to later stages', () => {
-  const task = {workflow:'codex-materials-v1', stage:3, request:'制作 30 秒视频，原片出处用 08:53',
+  const task = {workflow, stage:3, request:'制作 30 秒视频，原片出处用 08:53',
     decisions:[{stage:2, choice:'词向量查表', candidate_id:'topic'}],
     candidates:[{candidate_id:'topic', stage:2, choices:['词向量查表'], choice_details:['分词、查词表、取向量']}],
     feedback:[{target_stage:3, message:'用同一个例子贯穿'}]};
@@ -96,7 +97,7 @@ test('research plans return reviewable text and leave subtitle timing to later s
 });
 
 test('revision prompts use the latest instruction while retaining the existing candidate and feedback history', () => {
-  const task = {workflow:'codex-materials-v1', stage:1, request:'测试课程', decisions:[],
+  const task = {workflow, stage:1, request:'测试课程', decisions:[],
     candidates:[{candidate_id:'transcript', stage:1, content:'已完成的课程正文', artifacts:[]}],
     feedback:[{target_stage:1, message:'重新整理所有字幕'},
       {target_stage:1, message:'只订正现稿中的品牌名称'}, {target_stage:4, message:'缩短口播'}]};
@@ -109,7 +110,7 @@ test('revision prompts use the latest instruction while retaining the existing c
 });
 
 test('revision prompts also reuse unfinished drafts before the first candidate exists', () => {
-  const prompt = makePrompt({workflow:'codex-materials-v1', stage:6, request:'制作关键帧',
+  const prompt = makePrompt({workflow, stage:6, request:'制作关键帧',
     decisions:[], candidates:[], feedback:[{target_stage:6, message:'保留已画好的第一张，只补剩余镜头'}]}, root, '/workspace');
   assert.match(prompt, /保留已画好的第一张，只补剩余镜头/);
   assert.match(prompt, /仅在当前反馈需要时查阅项目 Skill/);
@@ -127,15 +128,10 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   const packed = spawnSync(process.execPath, [path.join(root, 'console/scripts/package-skill.mjs'), output], { encoding: 'utf8', windowsHide: true });
   assert.equal(packed.status, 0, packed.stderr);
   const runtime = path.join(output, 'runtime');
-  fs.accessSync(path.join(output, 'hermes-plugin/mxstudio/plugin.yaml'));
-  fs.accessSync(path.join(output, 'hermes-plugin/mxstudio/__init__.py'));
-  for (const name of ['task.py','telemetry.py']) {
-    fs.accessSync(path.join(output,'hermes-plugin/mxstudio',name));
-    fs.accessSync(path.join(runtime,'integrations/hermes/mxstudio',name));
-  }
-  for (const script of ['hermes-plugin-runner', 'acp-runner', 'stage-runner', 'publishing-materials']) fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
-  for (const file of ['hermes-agent/logo.png', 'hermes-agent/LICENSE', 'openai-codex/logo.png']) {
-    fs.accessSync(path.join(runtime, 'console/public/third-party', file));
+  fs.accessSync(path.join(runtime, 'AGENTS.md'));
+  fs.accessSync(path.join(output, 'scripts/host.mjs'));
+  for (const script of ['host-runner', 'stage-runner', 'publishing-materials']) {
+    fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
   }
   verifyRouting(runtime);
   const previewRoot = path.join(runtime, 'vendor/skills/motion-showreel');
@@ -190,15 +186,12 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     assert.equal(fs.existsSync(path.join(runtime, '.agents/skills/mx-studio', removed)), false);
   }
   assert.ok(fs.existsSync(path.join(runtime,'.agents/skills/topic-to-script/SKILL.md')));
-  const fixture = path.join(temp, 'hermes-fixture.js');
-  fs.writeFileSync(fixture, "console.log('codex package-check fixture');\n");
   const check = spawnSync(process.execPath, [path.join(output, 'scripts/start.mjs'), '--check'], {
     encoding: 'utf8', windowsHide: true,
-    env: { ...process.env, MXSTUDIO_HERMES_WORKER: fixture, MXSTUDIO_HERMES_PERMISSIONS: 'workspace' },
   });
   assert.ok([0, 1].includes(check.status), check.stderr);
   const result = JSON.parse(check.stdout);
   assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(runtime));
-  assert.equal(result.hermes_available, true);
-  assert.equal(result.execution.permissions, 'workspace');
+  assert.equal(result.provider, 'host');
+  assert.equal(result.execution.transport, 'host');
 });

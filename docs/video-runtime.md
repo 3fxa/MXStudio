@@ -1,6 +1,6 @@
 # 视频运行环境
 
-工作台从已确认的口播稿和画幅开始制作。Hermes 或 Codex 调用项目内的 `mx-studio` 生成动态短段与完整场景，工作台使用 Playwright 和 FFmpeg 渲染并导出。Motion Showreel 的预览组件负责在控制台播放对应版本、展示镜头时间线和制作进度。[视频制作 Skill](../.agents/skills/mx-studio/SKILL.md) · [工作台接口](agent-workbench-api.md)
+工作台从已确认的口播稿和画幅开始制作。当前 Agent 调用项目内的 `mx-studio` 生成动态短段与完整场景，工作台使用 Playwright 和 FFmpeg 渲染并导出。Motion Showreel 的预览组件负责在控制台播放对应版本、展示镜头时间线和制作进度。[视频制作 Skill](../.agents/skills/mx-studio/SKILL.md) · [工作台接口](agent-workbench-api.md)
 
 ## 工作台
 
