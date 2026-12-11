@@ -1,8 +1,0 @@
-{
-  "name": "xixi-head-motion-library",
-  "version": "0.2.0",
-  "private": true,
-  "description": "12 transparent head expressions and six target-aware video overlay motions",
-  "scripts": {"export": "node scripts/export.cjs"},
-  "devDependencies": {"playwright": "1.62.1"}
-}

@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-*.zip
-.runtime/
-exports/
-models/
-user-data/
-runs/
