@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "voices": [
+    {
+      "voice_id": "vivian",
+      "name": "明亮女声",
+      "speaker": "Vivian",
+      "kind": "preset",
+      "gender": "female",
+      "language": "Chinese",
+      "audition_status": "not_generated"
+    },
+    {
+      "voice_id": "serena",
+      "name": "温和女声",
+      "speaker": "Serena",
+      "kind": "preset",
+      "gender": "female",
+      "language": "Chinese",
+      "audition_status": "not_generated"
+    },
+    {
+      "voice_id": "uncle-fu",
+      "name": "低沉成熟男声",
+      "speaker": "Uncle_Fu",
+      "kind": "preset",
+      "gender": "male",
+      "language": "Chinese",
+      "audition_status": "not_generated"
+    },
+    {
+      "voice_id": "dylan",
+      "name": "清晰青年男声（北京口音）",
+      "speaker": "Dylan",
+      "kind": "preset",
+      "gender": "male",
+      "language": "Chinese",
+      "audition_status": "not_generated"
+    },
+    {
+      "voice_id": "qinghe",
+      "name": "清禾（课程克隆女声）",
+      "kind": "clone",
+      "gender": "female",
+      "language": "Chinese",
+      "reference_file": "assets/qinghe/reference.flac",
+      "reference_sha256": "aab40e1a383ef0f297f2b436a9ee1379f871d879af8d636542fab3f62f19618d",
+      "reference_wav_sha256": "9a9b79386c7698a0e9897a67b5493b574e914b77e43fd00e77c8d71e38f491db",
+      "reference_text": "问题来了：Transformer 是怎么判断，一个词在当前句子里究竟是什么意思的？ 这就要从模型处理一句话的过程说起。",
+      "transcription_status": "provided",
+      "audition_status": "needs_review",
+      "source": "用户授权随本次 PR 分发的 Transformer 第一课片段；不是 Qwen 内置 speaker。"
+    }
+  ],
+  "models": {
+    "mlx-preset": "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+    "mlx-clone": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
+    "torch-preset": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+    "torch-clone": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+    "align": "Qwen/Qwen3-ForcedAligner-0.6B",
+    "asr": "Qwen/Qwen3-ASR-0.6B"
+  },
+  "skill_version": "0.2.0"
+}

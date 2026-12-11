@@ -17,7 +17,7 @@
 | [github/spec-kit 任务模板](https://github.com/github/spec-kit/blob/main/templates/tasks-template.md) | 任务写明路径、依赖与独立验收；并行要求无文件冲突和依赖 | 现有 Issue 模板补工作安排、验收方法和具体例子 | 小任务只用一张任务卡，不复制整套 spec、plan、research、contracts 文件链 |
 | [obra/superpowers 执行模板](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/implementer-prompt.md)、[审查模板](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/task-reviewer-prompt.md) | 执行者拿到必要上下文并报告结果；审查先核对需求，再检查质量 | 简短交接模板，成果审查采用同样顺序 | 同一评审者和一份记录即可，不引入控制器、ledger 或强制多 Agent 工作流 |
 | [motion-showreel](https://github.com/ConardLi/garden-skills/blob/main/skills/motion-showreel/SKILL.md) | Brief、风格帧、声音与画面共用时间轴，交付可编辑工程并检查成片 | Brief 与风格档案模板，音画时间基准只维护一份，预览后修正 | 制作工具按现有工程选择；不一次接入全部渲染技术，不额外复制其所有确认步骤 |
-| [sglang-explainer-video](https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS/blob/main/skills/sglang-explainer-video/SKILL.md) | 先理解技术资料，保留实际语音时间信息，积累发音修正与案例 | 研究留在现有撰写计划，增加轻量复用资料入口，发音修正注明适用条件 | 不继承无限时长、固定品牌或完整 PR 覆盖要求；仍围绕1–3分钟单知识点 |
+| [sglang-explainer-video](https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS/tree/ecfadca7e60a26105c72dfa384b4617c7d26ba44/skills/sglang-explainer-video) | 先理解技术资料，保留实际语音时间信息，积累发音修正与案例 | 研究留在现有撰写计划，增加轻量复用资料入口，发音修正注明适用条件 | 不继承无限时长、固定品牌或完整 PR 覆盖要求；仍围绕1–3分钟单知识点 |
 
 这些做法大部分已在先前方案中体现。本次将缺少的部分补到现有任务卡、协作说明与 Skill，并增加 Brief、交接、风格三个短模板及一个复用资料入口。保留五个制作 Skill，另用一个启动 Skill 打开本地工作台。
 

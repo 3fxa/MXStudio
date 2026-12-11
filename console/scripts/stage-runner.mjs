@@ -73,24 +73,24 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
     : usesTopicSkill(task) && transcript
       ? `先通读已确认的课程逐字稿（只读）：${path.resolve(workspace, '..', 'candidates', transcript.candidate.candidate_id, transcript.artifact.sha256)}。已有可靠时间时可以引用，否则用章节或原文段落定位。`
       : '';
-  const videoSkills = path.join(repositoryRoot, '.agents', 'skills');
-  const skillPath = (name) => path.join(videoSkills, name, 'SKILL.md');
+  const videoSkills = path.join(repositoryRoot, 'skills');
+  const skillPath = (name, file = 'SKILL.md') => path.join(videoSkills, name, file);
   const topicInstructions = usesTopicSkill(task)
-    ? `选题 Skill：\n<workbench-topic-skill path="${skillPath('course-to-topics')}">\n${topicSkill ?? fs.readFileSync(skillPath('course-to-topics'), 'utf8')}\n</workbench-topic-skill>`
+    ? `选题 Skill：\n<workbench-topic-skill path="${skillPath('select-course-topics')}">\n${topicSkill ?? fs.readFileSync(skillPath('select-course-topics'), 'utf8')}\n</workbench-topic-skill>`
     : '';
   const shortPreview = production && task.video_flow === 'mx-studio-short-preview';
   const scriptInstructions = production && (task.stage === 4 || (task.stage === 6 && !shortPreview))
-    ? `先读取 ${skillPath('topic-to-script')}。使用其中当前阶段的口播或分镜规范，按本轮交付要求提交。`
+    ? `先读取 ${skillPath('write-narration-storyboard')}。使用其中当前阶段的口播或分镜规范，按本轮交付要求提交。`
     : '';
   const videoStage = usesVideoSkill(task);
   const videoInstructions = videoStage
-    ? `以下是本轮制作使用的项目级 mx-studio Skill。以第4步确认的口播稿为唯一台词来源，先读取工作目录中的 voice-input/${task.run_id}/narration.md。按原稿拆拍、编排对象变化和字幕，保留已确认台词与语义顺序。
-<workbench-video-skill path="${skillPath('mx-studio')}">
-${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
+    ? `以下是本轮制作使用的项目级 动态讲解画面 Skill。以第4步确认的口播稿为唯一台词来源，先读取工作目录中的 voice-input/${task.run_id}/narration.md。按原稿拆拍、编排对象变化和字幕，保留已确认台词与语义顺序。
+<workbench-video-skill path="${skillPath('animate-explainer-scenes')}">
+${fs.readFileSync(skillPath('animate-explainer-scenes'), 'utf8')}
 </workbench-video-skill>
-按 ${repositoryRoot}/console/scripts/motion-format.md 的 createScene 接口交付。相对参考链接从 Skill 文件所在目录解析。启用角色时使用 ${skillPath('xixi-motion')} 和 ${repositoryRoot}/production/xixi-motion/head-motion-library/README.md；需要配音或音频对齐时使用 ${skillPath('voice-sync')}。预览由工作台提供，收到本阶段确认后才继续。`
+按 ${repositoryRoot}/console/scripts/motion-format.md 的 createScene 接口交付。相对参考链接从 Skill 文件所在目录解析。启用角色时使用 ${skillPath('animate-character')} 和 ${skillPath('animate-character', 'README.md')}；需要配音或音频对齐时使用 ${skillPath('sync-narration-audio')}。预览由工作台提供，收到本阶段确认后才继续。`
     : production && task.stage >= 5 && task.stage <= 6
-    ? `先读取 ${skillPath('script-to-video')} 与 ${skillPath('mx-studio')}。涉及角色时读取 ${skillPath('xixi-motion')}，安排字幕或配音时读取 ${skillPath('voice-sync')}。使用当前阶段交付格式；其中的样片只用于参考。`
+    ? `先读取 ${skillPath('produce-course-video')} 与 ${skillPath('animate-explainer-scenes')}。涉及角色时读取 ${skillPath('animate-character')}，安排字幕或配音时读取 ${skillPath('sync-narration-audio')}。使用当前阶段交付格式；其中的样片只用于参考。`
     : '';
   const instructions = [
     '整理实际课程、来源与用户规格。视频链接的字幕由工作台获取，本轮仅使用这些字幕或用户提供的课程原文。不得下载视频、音频或运行语音转录。有链接但缺少字幕和课程原文时，返回 blocked。提出时长、声音和分镜规格供确认。',
@@ -104,8 +104,8 @@ ${fs.readFileSync(skillPath('mx-studio'), 'utf8')}
     '参考已确认的口播稿，为每个目标平台写标题和正文，保存 copy-<platform>.md 于 workspace 根目录，只提交这些文案附件。小红书文案用「## 标题」和「## 正文」标出主选标题和分段正文，可用「## 话题标签」另列话题。工作台负责交付确认版成片和封面。'
   ];
   if (shortPreview) {
-    instructions[5] = '直接按 mx-studio Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。完成短段工程后立即提交，由用户确认视觉风格。不自行截图、渲染草稿帧、调用视觉工具或反复检查和修改画面；工作台负责必要的文件校验与预览渲染。等待用户确认后再扩展全文。';
-    instructions[6] = '按 mx-studio Skill 扩展已确认的动态短段为完整视频，使用已确认的短段工程及反馈，依据确认口播安排每个镜头。读取 approved-sample/<candidate_id>/ 内的只读快照，沿用经确认的对象、运动、画面和时间原则。为每个画幅提交 mx-studio v2 清单、scene.js 和所有依赖，使用 captions 与 headLibrary，按实际音轨对齐。工作台逐镜渲染并发布预览，等待用户确认。';
+    instructions[5] = '直接按动态讲解画面 Skill 和已确认口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。完成短段工程后立即提交，由用户确认视觉风格。不自行截图、渲染草稿帧、调用视觉工具或反复检查和修改画面；工作台负责必要的文件校验与预览渲染。等待用户确认后再扩展全文。';
+    instructions[6] = '按动态讲解画面 Skill 扩展已确认的动态短段为完整视频，使用已确认的短段工程及反馈，依据确认口播安排每个镜头。读取 approved-sample/<candidate_id>/ 内的只读快照，沿用经确认的对象、运动、画面和时间原则。为每个画幅提交 mx-studio v2 清单、scene.js 和所有依赖，使用 captions 与 headLibrary，按实际音轨对齐。工作台逐镜渲染并发布预览，等待用户确认。';
   }
   const stageCandidates = (task.candidates || []).filter(c => c.stage === task.stage);
   const promptFeedback = (task.feedback || [])
@@ -128,7 +128,7 @@ ${instructions[1]}
   if (production && task.stage === 3) return `你是 MXStudio 工作台的执行 Agent。只执行第 3 步「研究与计划」。
 ${instructions[2]}
 只定讲解内容和结构。逐句口播、字幕时间和分镜交给后续阶段；原片出处可引用已提供并核实的时间点。
-先用下方确认资料。需要核对具体主张时合并查阅。按需参考 ${skillPath('topic-to-script')} 的研究计划小节。
+先用下方确认资料。需要核对具体主张时合并查阅。按需参考 ${skillPath('write-narration-storyboard')} 的研究计划小节。
 ${transcript ? '已确认逐字稿（只读）：' + path.resolve(workspace, '..', 'candidates', transcript.candidate.candidate_id, transcript.artifact.sha256) : ''}
 返修按本轮意见修改，沿用已确认的选题和依据。已有计划可以作为底稿。
 上述内容齐备后立即返回一个候选 JSON，完整 Markdown 计划放在 content，choices 和 artifacts 留空。用户明确要求附件时才在任务目录 ${workspace} 保存文件并列入 artifacts。工作台负责保存候选、校验结构，等待用户确认。
@@ -160,7 +160,7 @@ ${transcript ? '已确认逐字稿（只读）：' + path.resolve(workspace, '..
   ${subtitleReferences.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(subtitleReferences) : ''}
   ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
   ${videoStage && !(shortPreview && task.stage === 6) ? frameReviewInstruction(repositoryRoot) : ''}
-  ${production && task.stage === 7 ? `若本次要求配音，读取 voice-input/${task.run_id}/context.json 与 ${repositoryRoot}/production/voice-sync/references/workbench.md，从第4步确认稿生成声音。整片只使用一个音色，旁白和曦曦默认都使用清禾（qinghe）；用户明确指定另一个声音时，整片统一使用该声音。按文档运行 voice_sync.py 生成音轨，依据实测时长安排镜头，再用 workbench.py bind-motion 绑定音轨和字幕。没有配音要求时继续无声制作。缺少模型、权限或可靠时间戳时说明缺项。` : ''}
+  ${production && task.stage === 7 ? `若本次要求配音，读取 voice-input/${task.run_id}/context.json 与 ${skillPath('sync-narration-audio', 'references/workbench.md')}，从第4步确认稿生成声音。整片只使用一个音色，旁白和曦曦默认都使用清禾（qinghe）；用户明确指定另一个声音时，整片统一使用该声音。按文档运行 voice_sync.py 生成音轨，依据实测时长安排镜头，再用 workbench.py bind-motion 绑定音轨和字幕。没有配音要求时继续无声制作。缺少模型、权限或可靠时间戳时说明缺项。` : ''}
   任务仅制作到发布材料。发布由用户手动操作。禁止登录发布平台、上传、暂存草稿或发布。
   已确认规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats })}。未经网页确认不导出 MP4。
   ${!production && task.stage >= 5 && task.stage <= 7 ? '接续本任务已有的 ./motion 工程，沿用其时间轴，以确定性的 render(t) 更新预览画面。' : ''}
@@ -216,7 +216,7 @@ export function prepareStage(task, store, repositoryRoot) {
       }
     }
   }
-  const topicSkill = usesTopicSkill(task) ? fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8') : undefined;
+  const topicSkill = usesTopicSkill(task) ? fs.readFileSync(path.join(repositoryRoot, 'skills/select-course-topics/SKILL.md'), 'utf8') : undefined;
   if (topicSkill !== undefined) fs.writeFileSync(path.join(runDir, 'topic-skill.md'), topicSkill, {mode:0o600});
   let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles, topicSkill)
     + '\n最终回复只写一个 JSON 对象，必须满足此结构：' + JSON.stringify(schema);

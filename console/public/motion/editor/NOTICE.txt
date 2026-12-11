@@ -1,8 +1,8 @@
 Motion Showreel editor integration
 
 Editor interface, timeline, transport, viewport and editing logic are reused from
-vendor/skills/motion-showreel/assets/editor/ at the version pinned in vendor/sources.lock.json.
-Its MIT license is provided at vendor/licenses/garden-skills-LICENSE.
+vendor/motion-showreel/assets/editor/ at the version pinned in vendor/sources.lock.json.
+Its MIT license is provided at vendor/motion-showreel/LICENSE.
 
 Integration changes: relative asset URLs, browser/local transport adapter,
 workbench time-position events, a display name, and local style-frame selection

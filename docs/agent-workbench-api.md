@@ -4,7 +4,7 @@
 
 ## 启动或安装 Skill
 
-团队成员按[安装说明](../.agents/skills/mxstudio/INSTALL.md)安装 MXStudio，运行安装器打印的 `start.mjs --open` 命令。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
+团队成员按[安装说明](../INSTALL.md)安装 MXStudio，运行安装器打印的 `start.mjs --open` 命令。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
 
 维护者可在仓库根目录将完整 Skill 打包到新目录，再将输出的 `mxstudio` 文件夹整体压缩为 ZIP 分发。
 
@@ -90,7 +90,7 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Host-Skill.zip
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-正式任务第 1–2 步使用 `course-to-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，当前 Agent 根据取得的资料整理课程输入。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
+正式任务第 1–2 步使用 `select-course-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，当前 Agent 根据取得的资料整理课程输入。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
 第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。第 7 步从已确认短段的附件快照接续制作。
 
@@ -116,6 +116,6 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Host-Skill.zip
 
 第7步启动时，执行器通过 `console/scripts/voice-context.mjs` 校验第4步确认记录与 narration.md 附件哈希，写入本轮 workspace/voice-input/<run_id>/narration.md 和 context.json。副本携带任务、run、候选和原稿版本，不读取正在编辑的草稿，不生成新的审批。没有确认稿时不伪造内容。
 
-用户要求配音时，Agent 调用 [voice-sync](../production/voice-sync/SKILL.md) 和 [工作台适配脚本](../production/voice-sync/references/workbench.md)。声音先生成并对齐，画面再按真实时间编排，bind-motion 把同版本 WAV、字幕与动作锚点接到 motion/<format>.json，由既有制作器继续预览与导出。未要求配音时不触发生成。缺少模型/权限/可靠时间戳时报告具体阻塞，不把已有无声预演时间冒充实录。
+用户要求配音时，Agent 调用 [voice-sync](../skills/sync-narration-audio/SKILL.md) 和 [工作台适配脚本](../skills/sync-narration-audio/references/workbench.md)。声音先生成并对齐，画面再按真实时间编排，bind-motion 把同版本 WAV、字幕与动作锚点接到 motion/<format>.json，由既有制作器继续预览与导出。未要求配音时不触发生成。缺少模型/权限/可靠时间戳时报告具体阻塞，不把已有无声预演时间冒充实录。
 
 清禾 qinghe 与四种内置音色位于同一声音目录配置；其参考是用户明确授权随本次仓库分发的 Transformer 第一课音轨片段。其他个人上传的声音、权重和任务运行记录均不打包。此改动不新增网页选声面板，不改变 Edge TTS 的独立实现；跨系统模型实推与完整声音端到端仍待实测。

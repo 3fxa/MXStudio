@@ -6,7 +6,7 @@
 
 - 制作视频：[制作流程](docs/workflow.md) → [对应Skill](README.md#制作与开发资料)。
 - 开发控制台：[console](console/README.md) → [Agent协作说明](docs/agent-collaboration.md)、[Agent接口](docs/agent-workbench-api.md)与[代码约定](docs/code-conventions.md)。
-- 评审：[成果审查Skill](.agents/skills/review-delivery/SKILL.md)，按任务选择内容、成片或软件检查。
+- 评审：[成果审查Skill](skills/review-deliverables/SKILL.md)，按任务选择内容、成片或软件检查。
 
 课程提炼、独立动画样片和发布方式调查可以并行；正式配音使用已确认稿件。同一任务由负责人更新记录。
 

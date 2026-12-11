@@ -2,7 +2,7 @@
 
 ## Motion Showreel
 
-`public/motion/editor/` 中的编辑器来自仓库固定的 [ConardLi/garden-skills@9578a34](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills/motion-showreel/assets/editor)。MIT许可原文见 [vendor/licenses/garden-skills-LICENSE](../vendor/licenses/garden-skills-LICENSE)。
+`public/motion/editor/` 中的编辑器来自仓库固定的 [ConardLi/garden-skills@9578a34](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills/motion-showreel/assets/editor)。MIT许可原文见 [vendor/motion-showreel/LICENSE](../vendor/motion-showreel/LICENSE)。
 
 安装包按 `vendor/sources.lock.json` 收录预览界面、编辑器服务与读取镜头和音轨所需的依赖。本目录中的编辑器副本适配相对资源路径、同源接口、播放时间通信、静态预览及无声音轨状态。适配摘要见 `public/motion/editor/NOTICE.txt`。
 
@@ -12,7 +12,7 @@
 
 ## 思源黑体
 
-连续场景的字幕使用 `mxstudio-captions.woff2`，由 Adobe 思源黑体简体中文可变字体 2.005 固定为 600 字重并转换为 WOFF2，保留原字体的字符覆盖。发布时按保留字体名要求重命名为 MXStudio Captions。许可见 [CAPTIONS-FONT-LICENSE.txt](scripts/motion-scene/CAPTIONS-FONT-LICENSE.txt)。
+连续场景使用 Adobe 思源黑体简体中文版 2.005 的完整 WOFF2 字体。npm 按锁文件安装 `@fontpkg/source-han-sans-sc-vf@2.5.2`，工作台从本机依赖复制字体到场景快照，按 600 字重绘制字幕。许可见 [CAPTIONS-FONT-LICENSE.txt](scripts/motion-scene/CAPTIONS-FONT-LICENSE.txt)。
 
 ## npm依赖
 

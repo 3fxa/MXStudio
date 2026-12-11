@@ -55,7 +55,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
   let hostModels = {current_model:null, models:[], selected_model:null};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
-  const skill = path.join(repositoryRoot, 'vendor/skills/motion-showreel');
+  const skill = path.join(repositoryRoot, 'vendor/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id);
     try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }

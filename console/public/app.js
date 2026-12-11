@@ -131,7 +131,7 @@ async function repositoryDialog(narrationOnly) {
     const data = await response.json();
     const links = narrationOnly
       ? ""
-      : `<div class="repository-links"><a href="/repository/README.md" target="_blank" rel="noopener">项目说明</a><a href="/repository/docs/workflow.md" target="_blank" rel="noopener">九步流程</a><a href="/repository/episodes/README.md" target="_blank" rel="noopener">视频索引</a><a href="/repository/resources/README.md" target="_blank" rel="noopener">复用材料</a></div>`;
+      : `<div class="repository-links"><a href="/repository/README.md" target="_blank" rel="noopener">项目说明</a><a href="/repository/docs/workflow.md" target="_blank" rel="noopener">九步流程</a><a href="/repository/docs/deliverables.md" target="_blank" rel="noopener">制作成果与归档</a></div>`;
     if (!$("#dialog").open) return;
     modal(
       narrationOnly ? "载入口播稿" : "项目资料",

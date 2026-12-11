@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { loadChromium, launch } from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
 
 test('the workbench selects host models for newly claimed stages and can resume following the session', {timeout:45000}, async t => {
   const consoleRoot = path.resolve(import.meta.dirname, '..');

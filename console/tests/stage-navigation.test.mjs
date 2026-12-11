@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { loadChromium, launch } from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 
 const consoleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
