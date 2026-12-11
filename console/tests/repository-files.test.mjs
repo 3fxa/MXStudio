@@ -37,6 +37,17 @@ test("narration is indexed by relative path and actual file version", (t) => {
   );
 });
 
+test("moved documentation can be read from old local links", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "xixi-docs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.writeFileSync(path.join(root, "docs/development.md"), "# 开发与协作");
+  const current = readRepositoryFile(root, "docs/development.md");
+  const previous = readRepositoryFile(root, "CONTRIBUTING.md");
+  assert.deepEqual(previous, { ...current, path: "CONTRIBUTING.md" });
+  assert.equal(readRepositoryFile(root, "docs/code-conventions.md").sha256, current.sha256);
+});
+
 test("repository reader rejects traversal, secrets, oversized files and symlinks", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "xixi-reader-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

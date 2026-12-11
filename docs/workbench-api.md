@@ -1,25 +1,13 @@
-# 本机 Agent 工作台接口
+# 工作台 API
 
-任务输入 → 当前 Agent 从工作台领取并执行当前阶段 → 实时进展/候选 → 网页确认 → 下一阶段。本机工作台的「查看演示」显示内置示例，演示与实际任务使用同一界面。演示中的确认和反馈在当前页面模拟，不创建真实任务。下文的演示反馈接口保留，供已有调用方使用。
+供开发者和需要直接调用本机 HTTP 的 Codex 查阅。安装和命令行用法分别见[安装说明](install.md)与[Codex 接入](agent-integration.md)。
 
-## 启动或安装 Skill
+## 页面与任务状态
 
-团队成员按[安装说明](../INSTALL.md)安装 MXStudio，运行安装器打印的 `start.mjs --open` 命令。安装包内的同一份说明位于 Skill 根目录的 `INSTALL.md`。启动器提供本机临时连接链接，网页从链接片段取得令牌。停止服务后任务仍保存在数据目录中。
-
-维护者可在仓库根目录将完整 Skill 打包到新目录，再将输出的 `mxstudio` 文件夹整体压缩为 ZIP 分发。
-
-```sh
-node console/scripts/package-skill.mjs dist/mxstudio
-```
-
-在原生 Windows 的 PowerShell 中可验证发行包从课程输入到材料包下载的完整流程。以下命令从源码仓库根目录运行，假设 ZIP 放在仓库的上一级目录。
-
-```powershell
-npm.cmd --prefix console ci
-node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Host-Skill.zip
-```
-
-该验收使用固定的阶段成果，实际执行安装、预览、视频编码和材料包下载。桌面端验收时，运行安装版启动命令打开工作台，再使用一段测试课程原文完成一次真实任务。
+| 页面 | 用途 | 状态保存 |
+| --- | --- | --- |
+| `/`、`/index.html` | 提交课程资料、制作要求、平台和画幅，预览、确认或返修候选，下载发布材料 | 本机任务目录 |
+| `/demo.html` | 试用课程、动效预览和示例材料包。研究计划处可主动把示例和反馈转为真实任务 | 演示操作保存在当前页面 |
 
 ## 协议
 
@@ -108,9 +96,19 @@ node console/acceptance/installed-skill-smoke.mjs ..\MXStudio-Host-Skill.zip
 
 工作台确认是本机事实记录，尚未同步到GitLink Issue，不等于团队正式批准。数据复盘、平台发布、跨机器共享仍未实现。
 
-## 验证
+## 仓库资料与示例预览
 
-在 `console/` 运行 `npm run check` 和 `npm test` 校验上游文件完整性、阶段提交、网页确认和返修，以及渲染、导出和工作台重启恢复。
+| 方法与路径 | 用途 |
+| --- | --- |
+| GET /api/repository | 列出口播稿的相对路径与 SHA-256 |
+| GET /api/repository/file?path=narration/ep-001.md | 获取允许读取的仓库文件内容与哈希 |
+| GET /repository/docs/workflow.md | 直接查看允许读取的 Markdown |
+| GET /__workbench/runtime?... | 按原型输入版本创建示例 Motion 工程 |
+| /__motion-runtime/<id>/… | 代理原型的 Motion 编辑器与下载 |
+
+示例预览有独立工作目录。更改原型的主题、口播、风格或画幅会使后续演示状态失效。仓库资料接口只读。
+
+下面的 JSON 是文件接口示例。创建工作台任务时使用上面任务路由的请求字段。[Motion 请求](examples/motion-request.json) · [SGLang 请求](examples/sglang-request.json)
 
 ## 本地 voice-sync 接入
 

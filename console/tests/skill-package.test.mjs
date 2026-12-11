@@ -146,7 +146,7 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   for (const relative of ['SKILL.md', 'references', 'scripts/scaffold.sh', 'scripts/render.mjs', 'scripts/narration.mjs', 'scripts/progress.mjs']) {
     assert.equal(fs.existsSync(path.join(previewRoot, relative)), false, relative);
   }
-  for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/design-requirements.md']) {
+  for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/archive', 'INSTALL.md', 'CONTRIBUTING.md']) {
     assert.equal(fs.existsSync(path.join(output, relative)), false, relative);
   }
   for (const relative of [
@@ -188,10 +188,16 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   for (const removed of ['motion', 'template']) {
     assert.equal(fs.existsSync(path.join(output, 'skills/animate-explainer-scenes', removed)), false);
   }
-  for (const stage of fs.readdirSync(path.join(output, 'skills'))) {
-    const guide = path.join(output, 'skills', stage, 'SKILL.md');
+  for (const relative of ['docs/install.md', 'docs/development.md', 'docs/workbench-api.md']) {
+    fs.accessSync(path.join(output, relative));
+  }
+  for (const relative of fs.readdirSync(output, { recursive:true }).filter(name => name.endsWith('.md'))) {
+    const guide = path.join(output, relative);
     const links = fs.readFileSync(guide, 'utf8').matchAll(/\]\(([^#:)\s]+)(?:#[^)]*)?\)/g);
-    for (const [, target] of links) fs.accessSync(path.resolve(path.dirname(guide), target));
+    for (const [, target] of links) {
+      if (target.startsWith('/')) continue;
+      assert.ok(fs.existsSync(path.resolve(path.dirname(guide), target)), relative + ' → ' + target);
+    }
   }
   const check = spawnSync(process.execPath, [path.join(output, 'scripts/start.mjs'), '--check'], {
     encoding: 'utf8', windowsHide: true,

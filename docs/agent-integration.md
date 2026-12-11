@@ -1,17 +1,17 @@
-# 从当前 Agent 接入 MXStudio
+# Codex 接入 MXStudio
 
 工作台在本机端口接收网页操作并保存任务。加载 Skill 的 Agent 使用自己的模型和工具执行当前阶段。宿主需要能运行本机命令、访问该端口并读写任务目录。
 
 ## 领取与提交
 
-在源码或安装包的根目录运行。首次使用按[安装说明](../INSTALL.md)准备依赖。由宿主直接执行 `node scripts/start.mjs --background --port 0`，再用宿主的浏览器打开启动器返回的完整链接。同一任务目录再次启动会复用当前服务。
+在源码或安装包的根目录运行。首次使用按[安装说明](install.md)准备依赖。由宿主直接执行 `node scripts/start.mjs --background --port 0`，再用宿主的浏览器打开启动器返回的完整链接。同一任务目录再次启动会复用当前服务。
 
 1. 用户在网页创建或选择任务。运行 `node scripts/host.mjs list` 找到对应的任务编号。
 2. 运行 `node scripts/host.mjs wait <task_id>`。有工作时读取返回的 `stage.prompt`、`schema`、`workspace` 和 `required_artifacts`。已有任务可随时用 `read <task_id>` 查询。单次等待最多约 45 秒，返回空阶段时按任务状态决定是否继续等待。
 3. 在本轮工作目录完成制作，按该阶段的 schema 将候选或阻塞原因存为 JSON。运行 `node scripts/host.mjs submit <task_id> <run_id> <结果.json>`。工作台校验结果、冻结附件，并在视频阶段渲染预览。
 4. 用户在网页查看候选并选择确认或返修。持续制作时继续等待同一个任务，按新一轮的运行编号提交。若收到 409，应重新读取当前阶段，避免用旧稿覆盖返修稿。
 
-CLI 自动读取工作台的本机连接信息。直接使用 HTTP 的宿主也可以通过同一端口读取任务、获取阶段、提交结果。请求体和事件流见 [工作台接口](agent-workbench-api.md)。设置自定义数据目录时，服务和 CLI 使用相同的 `XIXI_DATA_DIR`。服务重启后，网页可重试中断的任务。提交响应中断时，先用 `read` 确认原任务状态和当前运行编号。
+CLI 自动读取工作台的本机连接信息。直接使用 HTTP 的宿主也可以通过同一端口读取任务、获取阶段、提交结果。请求体和事件流见 [工作台接口](workbench-api.md)。设置自定义数据目录时，服务和 CLI 使用相同的 `XIXI_DATA_DIR`。服务重启后，网页可重试中断的任务。提交响应中断时，先用 `read` 确认原任务状态和当前运行编号。
 
 结果对象包含 `kind`、`summary`、`content`、`choices`、`artifacts`。选题的 `choice_details` 与选项一一对应。附件路径相对于本轮工作目录，所缺的输入或执行条件写入 `blocked` 结果。
 
