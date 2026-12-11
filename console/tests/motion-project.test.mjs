@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readMotionPlan, createMotionProject, createSceneEditor, adaptWorkbenchEditor} from '../scripts/motion-project.mjs';
-import {createEditorServer} from '../../vendor/skills/motion-showreel/scripts/editor.mjs';
-import {loadChromium, launch} from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import {createEditorServer} from '../../vendor/motion-showreel/scripts/editor.mjs';
+import {loadChromium, launch} from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
 
 function fixture(t) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-scene-'));

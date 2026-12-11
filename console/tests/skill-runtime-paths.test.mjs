@@ -64,7 +64,7 @@ test('a second launch reuses the authenticated workbench and its existing task l
 
 test('the launcher keeps the token and prefers the last port after a restart', { timeout:20000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-restart-'));
-  const launcher = path.resolve(import.meta.dirname, '../../.agents/skills/mxstudio/scripts/start.mjs');
+  const launcher = path.join(path.resolve(import.meta.dirname, '../..'), 'scripts/start.mjs');
   const env = { ...process.env, XIXI_DATA_DIR:root, XIXI_LEGACY_PORT:'0' };
   delete env.XIXI_PORT;
   const stop = async (child, done) => {

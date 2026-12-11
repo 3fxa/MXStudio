@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
-import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { loadChromium, launch } from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
 import { courseUrl, hasSubtitleCues, readCourse } from '../scripts/course-input.mjs';
 import { courseSubtitleExcerpt } from '../scripts/course-subtitle-excerpt.mjs';
 import { courseTranscriptPath } from '../public/production-workflow.mjs';
@@ -836,7 +836,7 @@ test('topic run records the exact Skill and dispatched prompt', t => {
   const task = store.start(store.create({request:'课程'}).task_id);
   task.stage = 2;
   const prepared = prepareStage(task, store, repositoryRoot);
-  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repositoryRoot, 'skills/select-course-topics/SKILL.md'), 'utf8');
   assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
   assert.ok(prepared.prompt.includes(skill));
   const dispatched = prepared.prompt + '\n执行器附加格式';

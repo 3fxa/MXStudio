@@ -16,7 +16,7 @@ export function makeCandidate({stage, work, installed, revised}) {
   if (stage === 7 && revised) assert.ok(prompt.includes(reviewNote));
   const caption = '缓存命中时可读取已经保留的数据。\n';
   if ([6, 7].includes(task.stage)) {
-    const skill = path.join(installed, 'runtime/.agents/skills/mx-studio/SKILL.md');
+    const skill = path.join(installed, 'skills/animate-explainer-scenes/SKILL.md');
     assert.ok(prompt.includes(fs.readFileSync(skill, 'utf8')));
     const accepted = task.confirmed.find(item => item.stage === 4);
     const input = path.join(workspace, 'voice-input', task.run_id);

@@ -81,6 +81,12 @@ async function verifyWorkflow({ origin, token }) {
   };
   const page = await fetch(origin + '/index.html');
   assert.match(await page.text(), /id="create-form"/);
+  const handbook = await fetch(origin + '/repository/docs/install.md');
+  assert.equal(handbook.status, 200);
+  assert.match(await handbook.text(), /安装和启动 MXStudio/);
+  const oldHandbook = await fetch(origin + '/repository/CONTRIBUTING.md');
+  assert.equal(oldHandbook.status, 200);
+  assert.match(await oldHandbook.text(), /开发与协作/);
   const session = await api('/api/agent/session');
   assert.equal(session.stages, 9);
   assert.deepEqual(session.providers.map(provider => provider.id), ['host']);
@@ -208,24 +214,24 @@ try {
   const archiveFiles = unzipSync(fs.readFileSync(archive));
   for (const required of [
     'SKILL.md',
-    'INSTALL.md',
+    'docs/install.md',
     'scripts/host.mjs',
     'scripts/install.mjs',
     'scripts/start.mjs',
-    'references/integration.md',
-    'runtime/.agents/skills/mx-studio/SKILL.md',
-    'runtime/.agents/skills/mx-studio/examples/transformer-v3/storyboard.md',
-    'runtime/console/scripts/scene-renderer.mjs',
-    'runtime/vendor/skills/motion-showreel/assets/editor/index.html',
-    'runtime/console/scripts/motion-scene/runtime.js',
-    'runtime/production/xixi-motion/head-motion-library/library.js',
-    'runtime/production/xixi-motion/head-motion-library/assets/explaining.png',
-    'runtime/production/voice-sync/scripts/workbench.py',
+    'docs/agent-integration.md',
+    'skills/animate-explainer-scenes/SKILL.md',
+    'skills/animate-explainer-scenes/transformer-storyboard.md',
+    'console/scripts/scene-renderer.mjs',
+    'vendor/motion-showreel/assets/editor/index.html',
+    'console/scripts/motion-scene/runtime.js',
+    'skills/animate-character/library.js',
+    'skills/animate-character/assets/explaining.webp',
+    'skills/sync-narration-audio/scripts/workbench.py',
   ]) {
     assert.ok(archiveFiles['mxstudio/' + required], '发行包缺少 ' + required);
   }
-  assert.equal(archiveFiles['mxstudio/runtime/vendor/skills/motion-showreel/SKILL.md'], undefined);
-  assert.equal(archiveFiles['mxstudio/runtime/vendor/skills/motion-showreel/scripts/render.mjs'], undefined);
+  assert.equal(archiveFiles['mxstudio/vendor/motion-showreel/SKILL.md'], undefined);
+  assert.equal(archiveFiles['mxstudio/vendor/motion-showreel/scripts/render.mjs'], undefined);
   const disallowed = new Set(['.git', 'node_modules', '.runtime', '.cache', '.ds_store', '.env', 'server.lock', 'auth.json']);
   for (const [entry, bytes] of Object.entries(archiveFiles)) {
     const directory = entry.endsWith('/');
@@ -247,10 +253,10 @@ try {
   fs.rmSync(release, { recursive: true, force: true });
   const checks = JSON.parse(run(process.execPath, [path.join(installed, 'scripts/start.mjs'), '--check']));
   assert.equal(checks.ready, true);
-  assert.equal(fs.realpathSync(checks.runtime), fs.realpathSync(path.join(installed, 'runtime')));
+  assert.equal(fs.realpathSync(checks.runtime), fs.realpathSync(installed));
   server = await start();
   await verifyWorkflow(server);
-  assert.ok(!fs.existsSync(path.join(installed, 'runtime/console/.runtime')), '运行数据写入了安装目录');
+  assert.ok(!fs.existsSync(path.join(installed, 'console/.runtime')), '运行数据写入了安装目录');
   console.log(
     '通过：独立安装、口播确认、动态短段、完整视频、进度预览与审片返修，已验证 H.264/AAC、字幕、角色和 ZIP 下载。使用固定阶段输入验证。',
   );

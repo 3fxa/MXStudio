@@ -9,8 +9,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const runtime = path.join(root, 'console/scripts/motion-scene');
 const captionFont = 'assets/mxstudio-captions.woff2';
 const runtimeFiles = new Map(
-  ['index.html', 'player.js', 'runtime.js', captionFont].map(name => [name, path.join(runtime, path.basename(name))]),
+  ['index.html', 'player.js', 'runtime.js'].map(name => [name, path.join(runtime, name)]),
 );
+// Keep the snapshot URL stable for existing projects; npm supplies the full SC font.
+runtimeFiles.set(captionFont, fileURLToPath(import.meta.resolve('@fontpkg/source-han-sans-sc-vf/SourceHanSansSC-VF.ttf.woff2')));
 export const motionRatios = { portrait: 9 / 16, portrait_3_4: 3 / 4, landscape: 16 / 9, square: 1 };
 function check(ok, message) { if (!ok) throw Error(message); }
 
@@ -79,7 +81,7 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
   fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
   for (const [name, file] of runtimeFiles)
     fs.copyFileSync(file, path.join(folder, name), fs.constants.COPYFILE_FICLONE);
-  const library = path.join(root, 'production/xixi-motion/head-motion-library');
+  const library = path.join(root, 'skills/animate-character');
   fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});
   for (const name of ['library.js', 'motions.js', 'manifest.json', ...JSON.parse(fs.readFileSync(path.join(library, 'manifest.json'))).expressions.map(e => e.file)])
     fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
@@ -122,7 +124,7 @@ export function adaptWorkbenchEditor(server, routes, playbackSettings) {
       res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'no-store'});
       res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(path.join(root, 'console/public/motion/editor/editor.js'))); return;
     }
-    const file = path.join(root, 'vendor/skills/motion-showreel/assets/editor/index.html');
+    const file = path.join(root, 'vendor/motion-showreel/assets/editor/index.html');
     const styles = fs.readFileSync(path.join(root, 'console/public/motion/editor/workbench-preview.css'), 'utf8');
     let html = fs.readFileSync(file, 'utf8')
       .replace('</head>', '<style>' + styles + '</style></head>')
@@ -149,7 +151,7 @@ export async function createSceneEditor(createEditorServer, directory, options) 
       JSON.parse(fs.readFileSync(path.join(directory, 'scene.json'))).engine !== 'mx-studio') return app;
   const upgrade = motionRuntimeUpgrade(directory);
   const server = app.server, original = server.listeners('request')[0];
-  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.woff2':'font/woff2', '.wav':'audio/wav', '.html':'text/html'};
+  const types = {'.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.webp':'image/webp', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.woff':'font/woff', '.woff2':'font/woff2', '.wav':'audio/wav', '.html':'text/html'};
   server.removeListener('request', original);
   server.on('request', (req, res) => {
     if (!req.url?.startsWith('/project/') || !['GET', 'HEAD'].includes(req.method)) return original.call(server, req, res);

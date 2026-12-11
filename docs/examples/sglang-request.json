@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "episode_id": "ep-demo-sglang",
+  "job_id": "run-001",
+  "provider": "sglang-explainer-video",
+  "title": "技术文章接口演示输入",
+  "mode": "sample",
+  "brief_path": "docs/examples/brief.md",
+  "source": {
+    "type": "article",
+    "path": "docs/examples/article.md"
+  },
+  "duration_seconds": 12,
+  "width": 1280,
+  "height": 720
+}

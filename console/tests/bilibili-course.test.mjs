@@ -9,7 +9,7 @@ import { createAgentApi } from '../scripts/agent-api.mjs';
 import { createBilibiliFetch, macProxy, windowsProxy } from '../scripts/bilibili-fetch.mjs';
 import { BilibiliSession } from '../scripts/bilibili-session.mjs';
 import { readBilibiliSubtitles } from '../scripts/bilibili-subtitles.mjs';
-import { loadChromium, launch } from '../../vendor/skills/motion-showreel/scripts/lib/browser.mjs';
+import { loadChromium, launch } from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
 
 const key = 'a'.repeat(32);
 const credential = 'test%2Csession';

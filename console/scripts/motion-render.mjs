@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { SceneRenderer } from "./scene-renderer.mjs";
-import { updateProgress } from "../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs";
+import { updateProgress } from "../../vendor/motion-showreel/scripts/lib/editor-progress.mjs";
 import { digest, readApprovedNarration, safeFile } from "./agent-store.mjs";
 import { normalizeArtifactPath } from "./runtime-paths.mjs";
 import { readMotionPlan, createMotionProject } from "./motion-project.mjs";
