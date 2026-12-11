@@ -1,0 +1,13 @@
+{
+  "name": "mxstudio-chat-motion",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@fontpkg/source-han-sans-sc-vf": "2.5.2",
+    "playwright": "1.65.1"
+  }
+}
