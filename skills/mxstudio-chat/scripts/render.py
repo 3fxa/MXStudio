@@ -17,7 +17,7 @@ except ImportError:
     sys.exit("当前 Python 缺少 Pillow。使用本次任务的虚拟环境安装后再运行。")
 
 
-ASSETS = Path(__file__).resolve().parents[1] / "assets"
+ASSETS = Path(__file__).resolve().parents[1]
 
 
 @lru_cache(maxsize=64)

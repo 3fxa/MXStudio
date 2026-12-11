@@ -1,6 +1,6 @@
 # 动画、字幕与成片
 
-用实际确认的口播、画幅和素材编写 `drafts/film.json` 与 `drafts/scene.py`。[清单样例](../examples/cache-hit/film.json)和[逐帧画面样例](../examples/cache-hit/scene.py)仅展示接口，课程成片请按本题重新设计。
+用实际确认的口播、画幅和素材编写 `drafts/film.json` 与 `drafts/scene.py`。[清单样例](../examples/film.json)和[逐帧画面样例](../examples/scene.py)仅展示接口，课程成片请按本题重新设计。
 
 - 清单含 `width`、`height`、`fps`、`scene` 和 `shots`。长宽用偶数。用户未指定时，竖屏可采用 720×960、24fps。
 - 每镜写 `name`、`seconds` 和 `captions`。用整数帧规划镜头，再以帧数除以帧率得到时长。字幕条形如 `[0, 1.5, "收到请求"]`，每条起止秒数相对本镜，按顺序排列并避免重叠。使用音轨时，`audio` 填相对清单的路径，例如 `voice-v1/narration.wav`。
