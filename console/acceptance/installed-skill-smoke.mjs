@@ -81,6 +81,12 @@ async function verifyWorkflow({ origin, token }) {
   };
   const page = await fetch(origin + '/index.html');
   assert.match(await page.text(), /id="create-form"/);
+  const handbook = await fetch(origin + '/repository/docs/install.md');
+  assert.equal(handbook.status, 200);
+  assert.match(await handbook.text(), /安装和启动 MXStudio/);
+  const oldHandbook = await fetch(origin + '/repository/CONTRIBUTING.md');
+  assert.equal(oldHandbook.status, 200);
+  assert.match(await oldHandbook.text(), /开发与协作/);
   const session = await api('/api/agent/session');
   assert.equal(session.stages, 9);
   assert.deepEqual(session.providers.map(provider => provider.id), ['host']);
@@ -208,7 +214,7 @@ try {
   const archiveFiles = unzipSync(fs.readFileSync(archive));
   for (const required of [
     'SKILL.md',
-    'INSTALL.md',
+    'docs/install.md',
     'scripts/host.mjs',
     'scripts/install.mjs',
     'scripts/start.mjs',

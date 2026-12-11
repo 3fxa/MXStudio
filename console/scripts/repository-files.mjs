@@ -4,13 +4,25 @@ import { createHash } from "node:crypto";
 import { validPathComponent } from "./runtime-paths.mjs";
 
 const roots = new Set(["narration", "episodes", "resources", "docs"]);
-const rootFiles = new Set(["README.md", "CONTRIBUTING.md", "LICENSE"]);
+const rootFiles = new Set(["README.md", "LICENSE"]);
+
+// Keep existing local document links readable after the documentation moved.
+const documentMoves = new Map([
+  ["CONTRIBUTING.md", "docs/development.md"],
+  ["docs/architecture.md", "docs/development.md"],
+  ["docs/code-conventions.md", "docs/development.md"],
+  ["docs/agent-collaboration.md", "docs/development.md"],
+  ["docs/video-runtime.md", "docs/install.md"],
+  ["docs/agent-workbench-api.md", "docs/workbench-api.md"],
+  ["docs/console-interface.md", "docs/workbench-api.md"],
+]);
 
 export function readRepositoryFile(repositoryRoot, relative) {
-  const parts = relative.split("/");
+  const document = documentMoves.get(relative) ?? relative;
+  const parts = document.split("/");
   const allowed =
-    rootFiles.has(relative) ||
-    (roots.has(parts[0]) && relative.endsWith(".md"));
+    rootFiles.has(document) ||
+    (roots.has(parts[0]) && document.endsWith(".md"));
   if (
     !allowed ||
     parts.some((part) => !validPathComponent(part) || part.startsWith(".") || part.includes("\\"))

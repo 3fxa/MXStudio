@@ -1,6 +1,6 @@
 # 工作台与 Agent 的设计取舍
 
-本页保留方案背景；当前使用方法见 [制作流程](workflow.md)，已实现字段与路由见 [API](agent-workbench-api.md)。
+本页保留方案背景；当前使用方法见 [制作流程](../workflow.md)，已实现字段与路由见 [API](../workbench-api.md)。
 
 ## 四部分职责
 

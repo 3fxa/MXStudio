@@ -9,7 +9,7 @@ if (!output || process.argv.length !== 3) throw Error('用法：node console/scr
 if (fs.existsSync(output)) throw Error('目标已存在，请使用新目录。');
 
 const skillEntries = [
-  'start.mjs','SKILL.md','INSTALL.md','docs/example-course.md',
+  'start.mjs','SKILL.md','docs/install.md','docs/example-course.md',
   'scripts/start.mjs','scripts/install.mjs','scripts/environment.mjs','scripts/host.mjs',
 ];
 // Ship only the guides and resources used by the workbench.
@@ -40,11 +40,11 @@ for (const [stage, files] of Object.entries(stageFiles)) {
   for (const file of ['SKILL.md', ...files]) skillEntries.push(`skills/${stage}/${file}`);
 }
 const runtimeEntries = [
-  'LICENSE', 'README.md', 'CONTRIBUTING.md', 'AGENTS.md',
+  'LICENSE', 'README.md', 'AGENTS.md',
   'docs/templates/handoff.md', 'docs/templates/issue-task.md', 'docs/templates/merge-request.md', 'docs/templates/agent-handoff.md',
-  'docs/deliverables.md', 'docs/architecture.md', 'docs/console-interface.md', 'docs/examples/brief.md', 'docs/examples/article.md', 'docs/examples/motion-request.json', 'docs/examples/sglang-request.json',
+  'docs/deliverables.md', 'docs/development.md', 'docs/workbench-api.md', 'docs/examples/brief.md', 'docs/examples/article.md', 'docs/examples/motion-request.json', 'docs/examples/sglang-request.json',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
-  'docs/workflow.md','docs/code-conventions.md','docs/agent-workbench-api.md','docs/agent-integration.md','docs/agent-collaboration.md',
+  'docs/workflow.md', 'docs/agent-integration.md', 'docs/templates/style-profile.md',
   'vendor/motion-showreel/LICENSE',
   ...[
     'package-skill.mjs','host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','course-subtitle-excerpt.mjs','materials.mjs',
