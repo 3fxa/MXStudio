@@ -1,6 +1,6 @@
 # MX Studio 连续场景工程 v2
 
-第6步使用 `mx-studio` 设计代表性动态短段，确认后第7步扩展为完整视频。两步在同一场景工程中使用 `xixi-motion` 大头库。工作台把镜头和制作进度送入预览组件，并在整片确认后导出。新制作不再接受 `layers/from/to` 静态 SVG 分层工程。旧任务的关键帧和已发布快照可以继续审阅、导出和分叉。
+第6步使用 `animate-explainer-scenes` 设计代表性动态短段，确认后第7步扩展为完整视频。两步在同一场景工程中使用 `animate-character` 大头库。工作台把镜头和制作进度送入预览组件，并在整片确认后导出。新制作不再接受 `layers/from/to` 静态 SVG 分层工程。旧任务的关键帧和已发布快照可以继续审阅、导出和分叉。
 
 ## 提交文件
 
@@ -51,11 +51,11 @@ export function createScene({ctx, width, height, duration, headLibrary}) {
 
 `t` 始终是全片绝对秒数，包括单镜预览。任意顺序调用同一个t必须得到同一画面，不使用 requestAnimationFrame、Date.now、未固定的随机数或累加状态驱动动画。可以使用Canvas、SVG或DOM；资源必须在 createScene 返回前加载完成。额外资源可用 `new URL('./asset.png', import.meta.url)`，依赖保持相对目录关系。
 
-内置大头库接口和动作说明见 [head-motion-library/README.md](../../production/xixi-motion/head-motion-library/README.md)。无需复制旧 actor.js，也无需探查/安装字体、浏览器、渲染器。工作台把自编文件放到工程 `assets/content/`，自身生成 index.html、editor.json 与播放器；自编模块不会在 Node 里执行，也不能访问编辑器的令牌/API。
+内置大头库接口和动作说明见 [角色动效库](../../skills/animate-character/README.md)。无需复制旧 actor.js，也无需探查/安装字体、浏览器、渲染器。工作台把自编文件放到工程 `assets/content/`，自身生成 index.html、editor.json 与播放器；自编模块不会在 Node 里执行，也不能访问编辑器的令牌/API。
 
 ## 配音、预览与历史
 
-配音从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../production/voice-sync/references/workbench.md) 生成音轨并对齐。先依据真实音轨调整镜头，再用 `workbench.py bind-motion` 输出最终清单。`audio` 指向任务内WAV；`voice_sync` 记录候选ID、原稿、音频哈希、对齐粒度和事件，渲染前校验其对应当前确认稿。临时字幕时间须在候选说明，无音轨不能声称已试听或完成音画同步。
+配音从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../skills/sync-narration-audio/references/workbench.md) 生成音轨并对齐。先依据真实音轨调整镜头，再用 `workbench.py bind-motion` 输出最终清单。`audio` 指向任务内WAV；`voice_sync` 记录候选ID、原稿、音频哈希、对齐粒度和事件，渲染前校验其对应当前确认稿。临时字幕时间须在候选说明，无音轨不能声称已试听或完成音画同步。
 
 工作台冻结提交文件，逐镜做确定性渲染校验、发布预览，再组装全片。第8步使用已确认工程快照进行审片；第9步导出同一快照和音轨。模型不自行启动浏览器或重复导出；结构检查、浏览器渲染与人工实际观看分别记录。
 

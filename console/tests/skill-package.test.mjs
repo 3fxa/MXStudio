@@ -10,38 +10,39 @@ import { makePrompt } from '../scripts/stage-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function verifyRouting(repositoryRoot) {
+  const skills = path.join(repositoryRoot, 'skills');
   for (let stage = 1; stage <= 9; stage++) {
     const task = { workflow, stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
     if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
-      const skill = path.join(repositoryRoot, '.agents/skills/course-to-topics/SKILL.md');
+      const skill = path.join(skills, 'select-course-topics/SKILL.md');
       assert.ok(fs.existsSync(skill));
       assert.ok(prompt.includes(skill));
       assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
       assert.doesNotMatch(prompt, /3–5 分钟|30～50 字|推荐顺序/);
     }
     if ([3, 4, 6].includes(stage)) {
-      assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
+      assert.ok(prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
     }
     if (stage === 6) assert.ok(prompt.includes('storyboard.md 是可选附件'));
     if (stage === 7) {
       assert.ok(prompt.includes('缺少分镜稿时用已确认的 narration.md 快照和关键帧'));
-      assert.ok(prompt.includes(path.join(repositoryRoot,'.agents/skills/mx-studio/SKILL.md')));
+      assert.ok(prompt.includes(path.join(skills, 'animate-explainer-scenes/SKILL.md')));
       assert.match(prompt,/motion-format\.md/);
-      assert.ok(!prompt.includes('/vendor/skills/motion-showreel/SKILL.md'));
+      assert.ok(!prompt.includes('/vendor/motion-showreel/SKILL.md'));
     }
     if (stage >= 5 && stage <= 6) {
-      assert.ok(prompt.includes(path.join(repositoryRoot, '.agents/skills/script-to-video/SKILL.md')));
-      assert.ok(fs.existsSync(path.join(repositoryRoot, '.agents/skills/mx-studio/SKILL.md')));
+      assert.ok(prompt.includes(path.join(skills, 'produce-course-video/SKILL.md')));
+      assert.ok(fs.existsSync(path.join(skills, 'animate-explainer-scenes/SKILL.md')));
     }
     if (stage === 8) {
       assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
       assert.match(prompt,/合并为一次工具调用/);
-      assert.ok(!prompt.includes(path.join(repositoryRoot,'.agents/skills/script-to-video/SKILL.md')));
+      assert.ok(!prompt.includes(path.join(skills, 'produce-course-video/SKILL.md')));
     }
   }
-  const skill = fs.readFileSync(path.join(repositoryRoot, '.agents/skills/mx-studio/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(skills, 'animate-explainer-scenes/SKILL.md'), 'utf8');
   for (const stage of [6, 7]) {
     for (const feedback of [[], [{target_stage:stage, message:'调整字幕位置'}]]) {
       const task = {workflow, video_flow:'mx-studio-short-preview', stage,
@@ -58,7 +59,7 @@ function verifyRouting(repositoryRoot) {
         assert.match(prompt, /最多三次看图工具调用/);
         assert.match(prompt, /不逐帧扫描/);
       }
-      assert.ok(!prompt.includes(path.join(repositoryRoot, '.agents/skills/topic-to-script/SKILL.md')));
+      assert.ok(!prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }
   }
@@ -114,7 +115,7 @@ test('revision prompts also reuse unfinished drafts before the first candidate e
     decisions:[], candidates:[], feedback:[{target_stage:6, message:'保留已画好的第一张，只补剩余镜头'}]}, root, '/workspace');
   assert.match(prompt, /保留已画好的第一张，只补剩余镜头/);
   assert.match(prompt, /仅在当前反馈需要时查阅项目 Skill/);
-  assert.doesNotMatch(prompt, /先读取 .*SKILL\.md|使用 .*vendor\/skills\/motion-showreel\/SKILL\.md/);
+  assert.doesNotMatch(prompt, /先读取 .*SKILL\.md|使用 .*vendor\/motion-showreel\/SKILL\.md/);
 });
 
 test('distributed Skill includes stage instructions and can launch its packaged runtime check', t => {
@@ -127,14 +128,13 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   const output = path.join(temp, 'xixi-workbench');
   const packed = spawnSync(process.execPath, [path.join(root, 'console/scripts/package-skill.mjs'), output], { encoding: 'utf8', windowsHide: true });
   assert.equal(packed.status, 0, packed.stderr);
-  const runtime = path.join(output, 'runtime');
-  fs.accessSync(path.join(runtime, 'AGENTS.md'));
+  fs.accessSync(path.join(output, 'AGENTS.md'));
   fs.accessSync(path.join(output, 'scripts/host.mjs'));
   for (const script of ['host-runner', 'stage-runner', 'publishing-materials']) {
-    fs.accessSync(path.join(runtime,'console/scripts',script+'.mjs'));
+    fs.accessSync(path.join(output,'console/scripts',script+'.mjs'));
   }
-  verifyRouting(runtime);
-  const previewRoot = path.join(runtime, 'vendor/skills/motion-showreel');
+  verifyRouting(output);
+  const previewRoot = path.join(output, 'vendor/motion-showreel');
   const editor = pathToFileURL(path.join(previewRoot, 'scripts/editor.mjs')).href;
   const progress = pathToFileURL(path.join(previewRoot, 'scripts/lib/editor-progress.mjs')).href;
   const loadPreview = spawnSync(process.execPath, ['--input-type=module', '-e',
@@ -142,36 +142,39 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     { encoding: 'utf8', windowsHide: true });
   assert.equal(loadPreview.status, 0, loadPreview.stderr);
   fs.accessSync(path.join(previewRoot, 'assets/editor/index.html'));
-  fs.accessSync(path.join(runtime, 'vendor/licenses/garden-skills-LICENSE'));
+  fs.accessSync(path.join(output, 'vendor/motion-showreel/LICENSE'));
   for (const relative of ['SKILL.md', 'references', 'scripts/scaffold.sh', 'scripts/render.mjs', 'scripts/narration.mjs', 'scripts/progress.mjs']) {
     assert.equal(fs.existsSync(path.join(previewRoot, relative)), false, relative);
   }
-  for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/inputs']) {
-    assert.equal(fs.existsSync(path.join(runtime, relative)), false, relative);
+  for (const relative of ['console/.runtime', 'console/node_modules', '.git', 'docs/design-requirements.md']) {
+    assert.equal(fs.existsSync(path.join(output, relative)), false, relative);
   }
   for (const relative of [
-    'course-to-topics/references/local-transcription.md',
-    'course-to-topics/references/workbench-transcript.md',
-    'course-to-topics/scripts/transcribe-course.py',
-    'topic-to-script/SKILL.md',
-    'topic-to-script/references/technical-review.md',
-    'mx-studio/SKILL.md',
-    'mx-studio/references/production.md',
-    'mx-studio/references/shots.md',
-    'mx-studio/references/integration.md',
-    'mx-studio/examples/transformer-v3/storyboard.md',
-    'xixi-motion/SKILL.md',
-    'voice-sync/SKILL.md',
+    'select-course-topics/references/local-transcription.md',
+    'select-course-topics/references/workbench-transcript.md',
+    'select-course-topics/scripts/transcribe-course.py',
+    'write-narration-storyboard/SKILL.md',
+    'write-narration-storyboard/references/technical-review.md',
+    'animate-explainer-scenes/SKILL.md',
+    'animate-explainer-scenes/references/production.md',
+    'animate-explainer-scenes/references/shots.md',
+    'animate-explainer-scenes/references/integration.md',
+    'animate-explainer-scenes/transformer-storyboard.md',
+    'animate-character/SKILL.md',
+    'sync-narration-audio/SKILL.md',
+    'prepare-publishing-kit/SKILL.md',
+    'review-deliverables/SKILL.md',
+    'review-deliverables/references/video.md',
   ]) {
-    assert.ok(fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+    assert.ok(fs.existsSync(path.join(output, 'skills', relative)), relative);
   }
-  for (const relative of ['xixi-motion/assets', 'xixi-motion/actor.js',
-    'mx-studio/examples/transformer-v3/index.html', 'voice-sync/timing.js']) {
-    assert.ok(!fs.existsSync(path.join(runtime, '.agents/skills', relative)), relative);
+  for (const relative of ['animate-character/actor.js',
+    'animate-explainer-scenes/examples', 'sync-narration-audio/timing.js']) {
+    assert.ok(!fs.existsSync(path.join(output, 'skills', relative)), relative);
   }
-  for (const file of ['motion-project.mjs','scene-renderer.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js']) assert.ok(fs.existsSync(path.join(runtime,'console/scripts',file)));
-  assert.equal(fs.existsSync(path.join(runtime,'console/scripts/motion-player.html')),false);
-  const headMotion = path.join(runtime, 'production/xixi-motion/head-motion-library');
+  for (const file of ['motion-project.mjs','scene-renderer.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js']) assert.ok(fs.existsSync(path.join(output,'console/scripts',file)));
+  assert.equal(fs.existsSync(path.join(output,'console/scripts/motion-player.html')),false);
+  const headMotion = path.join(output, 'skills/animate-character');
   for (const relative of ['README.md', 'index.html', 'library.js', 'motions.js', 'render.html', 'scripts/export.cjs']) {
     assert.ok(fs.existsSync(path.join(headMotion, relative)), relative);
   }
@@ -183,15 +186,19 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   }
   assert.equal(fs.existsSync(path.join(headMotion, 'checks')), false);
   for (const removed of ['motion', 'template']) {
-    assert.equal(fs.existsSync(path.join(runtime, '.agents/skills/mx-studio', removed)), false);
+    assert.equal(fs.existsSync(path.join(output, 'skills/animate-explainer-scenes', removed)), false);
   }
-  assert.ok(fs.existsSync(path.join(runtime,'.agents/skills/topic-to-script/SKILL.md')));
+  for (const stage of fs.readdirSync(path.join(output, 'skills'))) {
+    const guide = path.join(output, 'skills', stage, 'SKILL.md');
+    const links = fs.readFileSync(guide, 'utf8').matchAll(/\]\(([^#:)\s]+)(?:#[^)]*)?\)/g);
+    for (const [, target] of links) fs.accessSync(path.resolve(path.dirname(guide), target));
+  }
   const check = spawnSync(process.execPath, [path.join(output, 'scripts/start.mjs'), '--check'], {
     encoding: 'utf8', windowsHide: true,
   });
   assert.ok([0, 1].includes(check.status), check.stderr);
   const result = JSON.parse(check.stdout);
-  assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(runtime));
+  assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(output));
   assert.equal(result.provider, 'host');
   assert.equal(result.execution.transport, 'host');
 });

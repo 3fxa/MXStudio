@@ -7,7 +7,7 @@ import { courseTranscriptPath, maxTaskRequestLength, persistedWorkflow, taskRequ
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage } from './materials.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
-import { updateProgress } from '../../vendor/skills/motion-showreel/scripts/lib/editor-progress.mjs';
+import { updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
 import { requestedTopicCount } from './topic-selection.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);

@@ -1,17 +1,17 @@
 # MXStudio 控制台
 
-MXStudio 的网页工作台接收课程输入、显示候选和审片结果，并导出视频与发布材料。加载 Skill 的当前 Agent 通过同一个本机端口获取创作任务、提交阶段结果。视频制作使用 `mx-studio` Skill，控制台内嵌 Motion Showreel 预览框，供用户审看各画幅的镜头与整片。[Skill 安装说明](../.agents/skills/mxstudio/INSTALL.md)
+MXStudio 的网页工作台接收课程输入、显示候选和审片结果，并导出视频与发布材料。加载 Skill 的当前 Agent 通过同一个本机端口获取创作任务、提交阶段结果。视频制作使用 `animate-explainer-scenes` Skill，控制台内嵌 Motion Showreel 预览框，供用户审看各画幅的镜头与整片。[Skill 安装说明](../INSTALL.md)
 
 ## 启动
 
 准备 Node.js 22 或更高版本、npm、带 libx264 的 FFmpeg 和 ffprobe。在仓库根目录运行以下命令，适用于 macOS、Linux 和 Windows PowerShell。
 
 ```sh
-node .agents/skills/mxstudio/scripts/start.mjs --setup --check
-node .agents/skills/mxstudio/scripts/start.mjs --open --port 0
+node start.mjs --setup --check
+node start.mjs --background --open --port 0
 ```
 
-启动器准备锁定版本的依赖并验证 Chromium 能否实际渲染。准备完成后也可在 `console/` 目录用 `npm start` 启动开发服务。前端无需构建，浏览器使用终端给出的完整本机链接连接。停止服务用 Ctrl+C。
+首次准备会安装锁定版本的依赖并检查 Chromium 渲染。正常使用时直接运行第二条命令。停止后台服务用 `node start.mjs --stop`。在 `console/` 目录用 `npm start` 可运行前台开发服务，用 Ctrl+C 停止。
 
 同一任务目录多次启动会复用已有服务。工作台重启后复用本地令牌。未指定端口或指定 `0` 时优先使用上次的端口，遇到占用时选择空闲端口。可用 `XIXI_PORT` 指定固定端口。
 
@@ -43,11 +43,11 @@ B 站扫码登录、视频信息和字幕请求优先直连。遇到连接错误
 
 演示与真实任务共用界面，使用内置课程、动态短段和视频预览。可以切换或确认阶段、试填反馈、复制示例文案，以及下载示例材料包。演示中的操作仅在当前页面生效。
 
-正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从 `episodes/README.md` 进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
+正式稿件放 `narration/<视频ID>.md`，视频与最新验收版从[视频索引](../docs/deliverables.md#视频索引)进入，复用材料放 `resources/`。选题、计划、确认、交接和发布结果仍以对应GitLink Issue为准。工作安排见 [RFC #1](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)。
 
 ## 预览与导出
 
-源码与发行包共用固定版本的 Motion Showreel 预览组件。场景制作读取项目内的 `mx-studio` Skill，确认后由工作台渲染并导出。
+源码与发行包共用固定版本的 Motion Showreel 预览组件。场景制作读取项目内的 `animate-explainer-scenes` Skill，确认后由工作台渲染并导出。
 
 实际任务确认动态短段后，使用 `mx-studio` v2 场景模块、新版曦曦大头库和统一字幕层制作连续动画；新任务默认3:4，仍支持9:16、16:9和1:1。旧 SVG 分层制作入口已移除，已发布的历史工程快照保留回放与导出。格式见 [场景接口](scripts/motion-format.md)。确认整片预览后导出 MP4 和材料包。导出需要可用的 Playwright 浏览器和 ffmpeg/ffprobe。
 

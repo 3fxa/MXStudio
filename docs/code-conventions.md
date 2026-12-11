@@ -28,7 +28,7 @@ SGLang Explainer 的画面遵循 HyperFrames 的帧契约及其 pr-to-video 工�
 
 ## 上游原件
 
-`vendor/skills/` 保留下载时的原始字节，不批量翻译或格式化；编辑器与 Git 属性已为 vendor 排除相应转换。工作流适配放中文Skill与文档，未来控制台接入代码放 `console/`。新增依赖或安装缓存放隔离的运行环境，避免混入原件快照导致完整性校验失效。
+`vendor/motion-showreel/` 保留下载时的原始字节，不批量翻译或格式化；编辑器与 Git 属性已为 vendor 排除相应转换。工作流适配放中文Skill与文档，未来控制台接入代码放 `console/`。新增依赖或安装缓存放隔离的运行环境，避免混入原件快照导致完整性校验失效。
 
 ## 当前限制与注意事项
 

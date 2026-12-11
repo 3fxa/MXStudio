@@ -1,14 +1,22 @@
 # 仓库架构
 
-正式制作成果只分三类：
+根目录的 [SKILL.md](../SKILL.md) 是 Agent 入口，运行 `node start.mjs` 打开工作台。
+
+| 目录 | 职责 |
+| --- | --- |
+| `console/` | 网页、任务服务、渲染与测试 |
+| `scripts/` | 环境检查、安装和 Agent 任务命令 |
+| `skills/` | 八个按制作阶段调用的子 Skill |
+| `docs/` | 开发、安装接入及团队制作资料 |
+| `vendor/` | 固定版本的预览组件、校验清单与许可 |
+
+正式制作成果按需归档。仓库首次使用时无需创建这些目录。
 
 | 目录 | 用途 |
 | --- | --- |
 | `narration/` | 口播稿，如 ep-001.md |
-| `episodes/` | 视频，如 ep-001-v1.mp4；README 索引最新验收版 |
+| `episodes/` | 视频，如 ep-001-v1.mp4；在[视频索引](deliverables.md#视频索引)登记验收版 |
 | `resources/` | 可复用图片、音效、动画、风格与讲解思路 |
-
-支持文件放 `.agents/skills/`（六个项目 Skill）、`vendor/`（两份固定上游 Skill）、`console/`（本机应用）、`docs/`（流程、接口与模板）。
 
 ## 一次任务如何流动
 

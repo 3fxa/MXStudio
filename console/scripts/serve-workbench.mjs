@@ -14,7 +14,7 @@ import { playTaskAttention } from "./task-attention-sound.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   dist = path.join(root, "public");
 const repositoryRoot = path.resolve(root, "..");
-const skill = path.join(repositoryRoot, "vendor/skills/motion-showreel");
+const skill = path.join(repositoryRoot, "vendor/motion-showreel");
 const paths = workbenchPaths();
 const savedConnection = loadConnectionPreferences(paths.data);
 const requestedPort = process.env.XIXI_PORT ? Number(process.env.XIXI_PORT) : null;

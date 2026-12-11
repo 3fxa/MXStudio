@@ -31,7 +31,7 @@
 
 正式口播放 narration，视频放 episodes，复用材料放 resources。真实执行的草稿、封面和工程先在任务 workspace；成员验收后归档，并在 Issue 留工程入口及确认版本。
 
-[Motion 请求](examples/video-job/motion-request.json) 与 [SGLang 请求](examples/video-job/sglang-request.json) 是独立样片输入示例，当前创建任务 API 不直接消费这两份格式。
+[Motion 请求](examples/motion-request.json) 与 [SGLang 请求](examples/sglang-request.json) 是独立样片输入示例，当前创建任务 API 不直接消费这两份格式。
 
 ## 当前限制
 
