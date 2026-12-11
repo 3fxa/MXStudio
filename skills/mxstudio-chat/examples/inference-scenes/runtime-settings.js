@@ -1,0 +1,1 @@
+window.XixiRuntime = null;
