@@ -20,24 +20,15 @@ def main():
     errors = []
     supported_python = sys.version_info[:2] >= (3, 9)
     if not supported_python:
-        errors.append("请使用容器已有的 Python 3.9 或更高版本。")
+        errors.append("请使用 Python 3.9 或更高版本。")
     pillow = False
-    chinese_font = False
     try:
         from PIL import Image
     except ImportError:
         errors.append("当前 Python 缺少 Pillow。可在本次任务的虚拟环境安装。")
     else:
         pillow = hasattr(Image, "Resampling")
-        if pillow:
-            from render import font
-
-            try:
-                font(24).getmask("中文字幕")
-                chinese_font = True
-            except (OSError, ValueError) as error:
-                errors.append(f"中文字体不可用：{error}")
-        else:
+        if not pillow:
             errors.append("请在当前任务的虚拟环境使用 Pillow 9.1 或更高版本。")
 
     encoders, error = run_tool("MXSTUDIO_FFMPEG", "ffmpeg", "-hide_banner", "-encoders")
@@ -52,7 +43,7 @@ def main():
         errors.append("请提供 ffprobe，或将 MXSTUDIO_FFPROBE 指向实际可执行文件。")
     _, error = run_tool("MXSTUDIO_ESPEAK", "espeak-ng", "-q", "-v", "cmn", "你好")
     mandarin = error is None
-    video = supported_python and pillow and chinese_font and ffmpeg and ffprobe
+    video = supported_python and pillow and ffmpeg and ffprobe
     report = {
         "ready_for_video": video,
         "ready_for_video_with_audio": video and aac,

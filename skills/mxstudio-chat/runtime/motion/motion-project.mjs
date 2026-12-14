@@ -6,19 +6,17 @@ import { safeFile } from './files.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const runtime = path.join(root, 'motion-scene');
-const captionFont = 'assets/mxstudio-captions.woff2';
+const runtimeMarker = 'runtime.version';
 const runtimeFiles = new Map(
   ['index.html', 'player.js', 'runtime.js'].map(name => [name, path.join(runtime, name)]),
 );
-// Keep the snapshot URL stable for existing projects; npm supplies the full SC font.
-runtimeFiles.set(captionFont, fileURLToPath(import.meta.resolve('@fontpkg/source-han-sans-sc-vf/SourceHanSansSC-VF.ttf.woff2')));
 export const motionRatios = { portrait: 9 / 16, portrait_3_4: 3 / 4, landscape: 16 / 9, square: 1 };
 function check(ok, message) { if (!ok) throw Error(message); }
 
 export function motionRuntimeUpgrade(directory) {
   // Older v2 snapshots keep their scene, cue times and audio. Serve the repaired
   // player at read time so the same published revision can preview and export.
-  if (fs.existsSync(path.join(directory, captionFont))) return;
+  if (fs.existsSync(path.join(directory, runtimeMarker))) return;
   const file = path.join(directory, 'scene.json');
   if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).engine === 'mx-studio')
     return runtimeFiles;
@@ -80,6 +78,7 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
   fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
   for (const [name, file] of runtimeFiles)
     fs.copyFileSync(file, path.join(folder, name), fs.constants.COPYFILE_FICLONE);
+  fs.writeFileSync(path.join(folder, runtimeMarker), '2');
   const library = path.join(root, 'character');
   const assets = path.resolve(root, '../../xixi');
   fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});

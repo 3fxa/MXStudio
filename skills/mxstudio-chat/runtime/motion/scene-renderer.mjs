@@ -23,7 +23,7 @@ export async function openRenderBrowser() {
   for (const option of options) {
     try { return await chromium.launch({headless:true, ...option}); } catch (error) { lastError = error; }
   }
-  throw Error('无法启动 Chromium。请安装 Playwright Chromium 或配置 CHROME_PATH。', {cause:lastError});
+  throw Error('无法启动 Chromium。请通过 CHROME_PATH 指向系统已安装的 Chrome 或 Edge。', {cause:lastError});
 }
 
 export class SceneRenderer {

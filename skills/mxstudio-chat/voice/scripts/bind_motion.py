@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bind a confirmed voice bundle to an MXStudio v2 Motion plan in a Chat workspace."""
 import argparse
+from itertools import groupby
 import json
 import math
 import os
@@ -9,7 +10,7 @@ import sys
 import tempfile
 import wave
 
-from timing import VoiceError, audio_info, file_hash, validate_request
+from timing import VoiceError, audio_info, file_hash, match_time, validate_request, validate_words
 from voice_sync import read
 
 
@@ -23,6 +24,50 @@ def workspace_path(workspace, value):
         if current.is_symlink():
             raise VoiceError('工作区路径不接受符号链接：' + str(value))
     return current
+
+
+def check_timeline(request, alignment, captions, events, duration):
+    lines = request['lines']
+    ids = [line['line_id'] for line in lines]
+    if [row['line_id'] for row in alignment['lines']] != ids:
+        raise VoiceError('对齐记录未逐句覆盖确认稿')
+    groups = [(key, list(rows)) for key, rows in groupby(captions, key=lambda row: row['line_id'])]
+    if [key for key, _ in groups] != ids:
+        raise VoiceError('字幕缺句、重复或顺序与确认稿不一致')
+
+    aligned_words = {}
+    previous_end = 0
+    for line, aligned, (_, rows) in zip(lines, alignment['lines'], groups):
+        if aligned['spoken_text'] != line['spoken_text']:
+            raise VoiceError('对齐文本与确认口播不一致')
+        words = validate_words(line['spoken_text'], aligned['words'], duration)
+        aligned_words[line['line_id']] = (line['spoken_text'], words, aligned['audio_sha256'])
+        if ''.join(row['text'] for row in rows) != line['display_text']:
+            raise VoiceError('字幕未完整覆盖确认稿的显示文字：' + line['line_id'])
+        for row in rows:
+            start, end = row['start'], row['end']
+            if (row['speaker'] != line['speaker'] or not row['text'].strip()
+                    or not all(type(n) in (int, float) and math.isfinite(n) for n in (start, end))
+                    or not previous_end <= start < end <= duration + .001
+                    or start < words[0]['start'] - .001 or end > words[-1]['end'] + .001):
+                raise VoiceError('字幕角色或时间与实际对齐段落不符：' + line['line_id'])
+            previous_end = end
+
+    confirmed = {cue['cue_id']: cue for cue in request.get('cues', [])}
+    if len(events) != len(confirmed) or {event['cue_id'] for event in events} != set(confirmed):
+        raise VoiceError('动作列表与确认稿不一致，请检查遗漏或重复的 cue_id')
+    for event in events:
+        cue = confirmed[event['cue_id']]
+        if (any(event.get(key) != value for key, value in cue.items())
+                or event.get('edge', 'end') != cue.get('edge', 'end')
+                or event.get('occurrence') != cue.get('occurrence')):
+            raise VoiceError('动作与确认稿的匹配条件不一致：' + cue['cue_id'])
+        text, words, segment_hash = aligned_words[cue['line_id']]
+        start, end = match_time(text, words, cue['match'], cue.get('occurrence'))
+        expected = start if cue.get('edge', 'end') == 'start' else end
+        if (event['audio_sha256'] != segment_hash or type(event['time']) not in (int, float)
+                or not math.isclose(event['time'], expected, rel_tol=0, abs_tol=.001)):
+            raise VoiceError('动作时间或音轨与实际对齐结果不一致：' + cue['cue_id'])
 
 
 def bind_motion(workspace, request_file, bundle_dir, plan_file, output_file):
@@ -56,14 +101,7 @@ def bind_motion(workspace, request_file, bundle_dir, plan_file, output_file):
     duration = audio_info(audio)['duration']
     if not duration - .001 <= sum(lengths) <= duration + 1 / fps + .001:
         raise VoiceError('请先把镜头总时长对齐到实际音轨，最多留一帧余量')
-    previous = 0
-    for row in captions['captions']:
-        start, end = row['start'], row['end']
-        if (not all(type(n) in (int, float) and math.isfinite(n) for n in (start, end))
-                or not previous <= start < end <= duration + .001
-                or not isinstance(row['text'], str) or not row['text'].strip()):
-            raise VoiceError('字幕超出实际音频范围、时间重叠或正文为空')
-        previous = end
+    check_timeline(request, alignment, captions['captions'], cues['events'], duration)
 
     offset = 0
     for shot, length in zip(plan['shots'], lengths):

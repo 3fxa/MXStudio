@@ -373,7 +373,7 @@
           `<rect x="132" y="467" width="696" height="41" rx="7" fill="${c.block}" opacity=".7"/>` +
           text(480, 493, captions[k][shot], 16, c.ink, 'text-anchor="middle"');
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(names[k][shot])} · ${f.name} ${f.ratio}"><rect width="${width}" height="${height}" fill="${c.bg}"/><g font-family="XixiSans, 'PingFang SC', sans-serif">${content}</g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(names[k][shot])} · ${f.name} ${f.ratio}"><rect width="${width}" height="${height}" fill="${c.bg}"/><g font-family="sans-serif">${content}</g></svg>`;
   }
   root.XixiMotion = {
     sceneSvg,

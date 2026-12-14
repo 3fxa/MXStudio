@@ -7,7 +7,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@fontpkg/source-han-sans-sc-vf": "2.5.2",
     "playwright": "1.65.1"
   }
 }

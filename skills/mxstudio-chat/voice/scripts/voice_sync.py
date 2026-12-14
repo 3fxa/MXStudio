@@ -2,6 +2,7 @@
 """Portable voice-sync CLI. Models/user voices live outside the distributed Skill."""
 import argparse
 import array
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -67,6 +68,8 @@ def runtime(engine, explicit=None):
         return os.path.abspath(found)
     folder = data_home() / 'runtimes' / engine
     python = folder / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+    if (folder / '.installing').exists() and not (folder / 'voice-sync-installed.json').is_file():
+        raise VoiceError(f'Incomplete {engine} runtime; retry setup --engine {engine} --install')
     if not python.is_file():
         raise VoiceError(f'Missing {engine} runtime; run setup --engine {engine}, then --install')
     # Preserve the venv executable path: resolving a POSIX venv symlink loses isolation.
@@ -155,7 +158,7 @@ def transcribe_profile(voice, python, device='cpu'):
 
 def normalize(source, target, rate=1.0):
     if not shutil.which(ffmpeg()):
-        raise VoiceError('FFmpeg is required; use the container executable or set MXSTUDIO_FFMPEG')
+        raise VoiceError('Install FFmpeg on PATH or set MXSTUDIO_FFMPEG to the executable')
     if not math.isfinite(rate) or not .5 <= rate <= 2:
         raise VoiceError('Rate must be between 0.5 and 2.0')
     args = [ffmpeg(), '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-i', source]
@@ -401,6 +404,27 @@ def align_existing(args):
         raise
 
 
+@contextmanager
+def installation_lock(folder):
+    # OS releases the lock if setup is interrupted. Keep the same inode across retries.
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with folder.with_suffix('.install.lock').open('a+b') as lock:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                if lock.tell() == 0:
+                    lock.write(b'\0')
+                    lock.flush()
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise VoiceError(f'Cannot lock {folder} for setup: {error}') from error
+        yield
+
+
 def setup(args):
     if args.engine == 'mlx' and not (sys.platform == 'darwin' and platform.machine() in ('arm64', 'aarch64')):
         raise VoiceError('MLX backend requires an Apple Silicon Mac')
@@ -413,13 +437,29 @@ def setup(args):
     packages = SPECS[args.engine]
     plan = {'runtime': str(folder), 'packages': packages, 'requires_ffmpeg': True,
             'installs_models': False, 'executed': args.install}
-    if args.install:
-        if folder.exists():
-            raise VoiceError('Runtime exists; reuse it or choose another VOICE_SYNC_DATA_DIR')
-        run([creator, '-m', 'venv', folder])
+    if not args.install:
+        return plan
+    with installation_lock(folder):
+        receipt = folder / 'voice-sync-installed.json'
+        progress = folder / '.installing'
+        if receipt.is_file():
+            if python.is_file() and read(receipt).get('packages') == packages:
+                return {**plan, 'executed': False, 'already_installed': True}
+            raise VoiceError('Installed runtime has changed; select a new VOICE_SYNC_DATA_DIR')
+        folder.mkdir(exist_ok=True)
+        config = folder / 'pyvenv.cfg'
+        if not progress.exists() and not config.is_file() and any(folder.iterdir()):
+            raise VoiceError(f'Refusing to install into an unrecognized directory: {folder}')
+        progress.touch()
+        if config.is_file() and python.is_file():
+            # Reuse the original interpreter when retrying a partially installed venv.
+            run([python, '-m', 'ensurepip', '--upgrade'])
+        else:
+            run([creator, '-m', 'venv', folder])
         run([python, '-m', 'pip', 'install', '--no-cache-dir', *packages])
-        dump(folder / 'voice-sync-installed.json', {'schema_version': 1, **plan,
-                                                   'resolved_packages': run([python, '-m', 'pip', 'freeze']).splitlines()})
+        dump(receipt, {'schema_version': 1, **plan,
+                       'resolved_packages': run([python, '-m', 'pip', 'freeze']).splitlines()})
+        progress.unlink()
     return plan
 
 

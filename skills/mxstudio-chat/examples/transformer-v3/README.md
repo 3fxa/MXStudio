@@ -1,15 +1,17 @@
 # Transformer 自注意力 · 40 秒原版预演
 
-本工程取自主仓库 `03ec4df`，也是 PR 37 在 Transformer 文字分镜末尾指向的历史版本。它用同一组词走过投影、匹配、缩放、Softmax 和加权汇总，最后由曦曦回顾。原片为 1080×1440、30 fps、无声，有简体中文字幕。原画使用系统中文字体，在 Linux 容器中需要可用的简体中文字体。
+本工程取自主仓库 `03ec4df`，也是 PR 37 在 Transformer 文字分镜末尾指向的历史版本。它用同一组词走过投影、匹配、缩放、Softmax 和加权汇总，最后由曦曦回顾。原片为 1080×1440、30 fps、无声，有简体中文字幕。原画使用系统中文字体；运行环境已提供简体中文字体。
 
 从任务根目录复制一份可修改的工程，`$SKILL` 为已安装的 mxstudio-chat 绝对路径。
 
 ```sh
 mkdir -p drafts
 cp -R "$SKILL/examples/transformer-v3" drafts/transformer-v3
-node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 output/attention-sample-v1.mp4 --start 8 --duration 21
-node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 output/attention-full-v1.mp4
+node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/attention-sample-v1.mp4 --start 8 --duration 21
+node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/attention-full-v1.mp4
 ```
+
+按[审片与交付](../../references/review-and-deliver.md)打开抽帧，再把审核过的版本发布到任务的 `output/`。
 
 - [原版分镜](storyboard.md)给出八段的讲解目的、对象承接和可核算的注意力权重。[场景源码](scene.js)实现连续运动和公式。[角色动作](actor.js)使用随包的三张原始角色图。
 - [临时时间轴](timing.js)驱动画面与底部字幕。[口播初稿](sample-script.json)保留历史稿及估计时间。为新任务配音时，先确认实际台词与声音，按新音轨调整字幕和动作，再导出有声版本。[配音与对齐](../../voice/README.md)

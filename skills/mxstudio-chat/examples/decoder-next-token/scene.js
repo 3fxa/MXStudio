@@ -38,7 +38,7 @@ export function createScene({ ctx, width, height, headLibrary }) {
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
-    ctx.font = '600 ' + size + 'px Xixi, sans-serif';
+    ctx.font = '600 ' + size + 'px sans-serif';
     ctx.fillText(text, x, y);
   }
 

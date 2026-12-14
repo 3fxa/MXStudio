@@ -18,7 +18,7 @@ const stage = document.getElementById("stage");
 window.render = (time) => {
   stage.innerHTML = window.XixiMotion.sceneSvg({ style, topic, time, aspect });
 };
-Promise.all([document.fonts.load("16px XixiSans"), document.fonts.ready])
+document.fonts.ready
   .then(() => {
     window.render(Number(params.get("t")) || 29);
     window.READY = true;

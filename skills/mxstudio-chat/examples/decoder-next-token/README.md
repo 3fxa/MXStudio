@@ -9,13 +9,19 @@
 
 ## 从对话导出样片和整片
 
-Agent 在容器中先按[渲染环境说明](../../runtime/motion/README.md)准备依赖。将本目录中的 `film.json`、`scene.js` 复制到新的任务目录，切换到该目录。以下命令中的 `$SKILL` 指向容器内本 Skill 的绝对路径。
+先按[渲染环境说明](../../runtime/motion/README.md)准备依赖。将本目录中的 `film.json`、`scene.js` 复制到新的任务目录，切换到该目录。以下命令中的 `$SKILL` 指向本 Skill 的绝对路径。
 
 ```sh
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json sample-v1.mp4 --shot 1
 ```
 
-把第一镜 MP4 发到当前对话，邀请用户观察“好”何时进入已有文字。收到确认后，沿用同一清单和场景导出两镜。若用户修改了镜头或字幕，给输出另起版本名。
+把第一镜 MP4 发到当前对话，邀请用户观察“好”何时进入已有文字。需要审看它怎样进入第二镜时，可从同一清单取第 8–28 秒，跨过 20.50 秒的转场。
+
+```sh
+node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json transition-v1.mp4 --start 8 --duration 20
+```
+
+收到确认后，沿用同一清单和场景导出两镜。若用户修改了镜头或字幕，给输出另起版本名。
 
 ```sh
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json full-v1.mp4 --cover cover-v1.png
@@ -23,7 +29,7 @@ node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json full-v1.mp4 
 
 ## 声音与复用
 
-随包范例默认无声，字幕时间来自旧课已配音版本。有该版课程音轨使用权时，在任务目录私有挂入原始 `final.wav`。下列命令截取上述两镜、保留旧版实测时间，另存带音轨清单。将两条导出命令中的 `film.json` 改为 `voiced.json`，输出另取新名即可。成片只需通过对话交付。
+随包范例默认无声，字幕时间来自旧课已配音版本。有该版课程音轨使用权时，将原始 `final.wav` 放在任务目录内。下列命令截取上述两镜、保留旧版实测时间，另存带音轨清单。将导出命令中的 `film.json` 改为 `voiced.json`，输出另取新名即可。成片只需通过对话交付。
 
 ```sh
 ffmpeg -v error -nostdin -i final.wav -af 'atrim=start=89.75:end=122.5,asetpts=PTS-STARTPTS' -c:a pcm_s16le voice.wav

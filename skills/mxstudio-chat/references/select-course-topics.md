@@ -12,18 +12,18 @@
 
 将候选和用户选定的题目记到 `drafts/topics.md`。只改某题时保留其他已认可题目。后续研究、口播和分镜围绕选定题目展开。没有可靠字幕时间时，用章节或摘句定位。
 
-PR 37 的《网页缓存入门》包含十二节课程原文和八秒无声短片的示例要求，可用于练习从多题收束到一个可独立解释的问题。KV Cache 的原文和 Brief 展示了如何界定一个技术示意的范围。两个 JSON 是旧工具的输入格式示例，从本 Skill 根目录解析其中的路径；当前渲染命令读取制作指南中的 v2 场景清单。[网页缓存练习](../examples/example-course.md) · [KV Cache 原文](../examples/article.md) · [对应 Brief](../examples/brief.md) · [Motion 请求](../examples/motion-request.json) · [SGLang 请求](../examples/sglang-request.json)
+PR 37 的《网页缓存入门》可用于练习从多题收束到一个可独立解释的问题。KV Cache 的原文和 Brief 展示了如何界定一个技术示意的范围。需要可直接导出的场景清单时，使用内置双镜工程。[网页缓存练习](../examples/example-course.md) · [KV Cache 原文](../examples/article.md) · [对应 Brief](../examples/brief.md) · [可运行的双镜工程](../examples/decoder-next-token/README.md)
 
 ## 获取字幕或本地转写
 
-已有课程正文或有效字幕时直接使用。[PR 37 转写脚本](../scripts/transcribe-course.py)支持 B 站分 P 的公开字幕和本地音视频。以下命令从当前任务目录运行，`$SKILL` 指主 Skill 的绝对路径。公开字幕依赖容器网络及平台开放状态。
+已有课程正文或有效字幕时直接使用。[PR 37 转写脚本](../scripts/transcribe-course.py)支持 B 站分 P 的公开字幕和本地音视频。以下命令从当前任务目录运行，`$SKILL` 指主 Skill 的绝对路径。公开字幕依赖当前环境的网络及平台开放状态。
 
 ```sh
 python3 "$SKILL/scripts/transcribe-course.py" \
   --bilibili 'https://www.bilibili.com/video/BV1pjtw67E8K/?p=1' --out inputs/transcript-v1
 ```
 
-需要转写时，使用装有 Faster Whisper 的独立 Python 环境、模型目录和 FFmpeg。技术名词及关键数字应回听。模型在本地运行，首次配置可由管理员在容器中执行以下命令。已有解释器和模型时直接复用。
+需要转写时，使用装有 Faster Whisper 的独立 Python 环境、模型目录和 FFmpeg。技术名词及关键数字应回听。模型在本地运行，首次配置可在当前工作环境执行以下命令。已有解释器和模型时直接复用。
 
 ```sh
 python3 -m venv .asr-venv

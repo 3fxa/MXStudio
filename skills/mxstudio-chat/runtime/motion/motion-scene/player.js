@@ -64,10 +64,4 @@ const base = new URL('.', location.href).href;
 const escape = s => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const policy = `default-src 'none'; script-src ${base}; connect-src ${base}; img-src ${base} data:; font-src ${base}; style-src 'unsafe-inline'; base-uri ${base}; form-action 'none'`;
 startupTimer = setTimeout(() => fail('场景未在60秒内就绪，请检查 scene.js 与依赖'), 60000);
-try {
-  const fonts = await document.fonts.load('600 16px "MXStudio Captions"');
-  if (!fonts.length) throw Error('未找到字幕字体');
-  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><base href="${escape(base)}"><style>@font-face{font-family:Xixi;src:url(assets/mxstudio-captions.woff2) format("woff2");font-weight:600}html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%}</style><canvas id="scene"></canvas><script type="module" src="runtime.js"></script>`;
-} catch {
-  fail('字幕字体加载失败，请检查思源黑体资源');
-}
+frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><base href="${escape(base)}"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%}</style><canvas id="scene"></canvas><script type="module" src="runtime.js"></script>`;

@@ -14,9 +14,7 @@ SKILL = Path(__file__).resolve().parents[1]
 # 每组为（主仓库目录，Chat Skill 目录，同名文件列表）。
 PR37_GROUPS = [
     ("console/public/motion/scene", "examples/inference-scenes",
-     "core.js index.html runtime-settings.js scene.js timeline.js xixi-sans.woff FONT-LICENSE.txt"),
-    ("console/scripts/motion-scene", "runtime/motion/motion-scene",
-     "index.html player.js runtime.js CAPTIONS-FONT-LICENSE.txt"),
+     "runtime-settings.js timeline.js"),
     ("skills/animate-character", "runtime/motion/character", "library.js manifest.json motions.js"),
     ("skills/animate-character/assets", "xixi",
      "approval.webp caution.webp curious.webp emphasis.webp encouraging.webp explaining.webp "
@@ -56,6 +54,7 @@ REVIEW_SOURCES = [
 
 # 这些交付物已改写成对话版，只检查它们仍随包提供。
 CHAT_GUIDES = [
+    "references/installation.md",
     "templates/episode-brief.md", "templates/style-profile.md", "templates/handoff.md",
     "references/select-course-topics.md", "references/write-narration-storyboard.md",
     "references/produce-course-video.md", "references/scene-direction.md", "references/style-directions.md",

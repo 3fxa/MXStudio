@@ -8,7 +8,6 @@ try {
   canvas.width = plan.width;
   canvas.height = plan.height;
   const {createHeadLibrary} = await import('./assets/xixi/library.js');
-  await document.fonts.load('600 28px Xixi');
   const headLibrary = await createHeadLibrary();
   const duration = plan.shots.reduce((t, s) => t + s.seconds, 0);
   const module = await import(new URL('./assets/content/' + plan.scene, document.baseURI));

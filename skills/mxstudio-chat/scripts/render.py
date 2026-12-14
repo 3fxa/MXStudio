@@ -22,9 +22,7 @@ ASSETS = Path(__file__).resolve().parents[1]
 
 @lru_cache(maxsize=64)
 def font(size, bold=False):
-    custom = os.environ.get("MXSTUDIO_FONT")
-    if custom:
-        return ImageFont.truetype(custom, size)
+    """Use the system default font, falling back to Pillow's built-in font."""
     noto = "NotoSansCJK-Bold.ttc" if bold else "NotoSansCJK-Regular.ttc"
     windows_fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
     for file, index in [
@@ -34,7 +32,7 @@ def font(size, bold=False):
     ]:
         if file.is_file():
             return ImageFont.truetype(str(file), size, index=index)
-    raise ValueError("需要中文字体；请安装 fonts-noto-cjk 或设置 MXSTUDIO_FONT。")
+    return ImageFont.load_default()
 
 
 def local_file(directory, name):

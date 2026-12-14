@@ -2,21 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { playbackRates, safeFile, validPathComponent } from '../runtime/motion/files.mjs';
 
-const packageUrl = new URL('../runtime/motion/package.json', import.meta.url);
-const require = createRequire(packageUrl);
-const fontPackage = '@fontpkg/source-han-sans-sc-vf/SourceHanSansSC-VF.ttf.woff2';
 const workspace = fs.realpathSync(process.cwd());
 const ffmpeg = process.env.MXSTUDIO_FFMPEG || 'ffmpeg';
 const ffprobe = process.env.MXSTUDIO_FFPROBE || 'ffprobe';
 const usage = [
   '在当前任务目录执行，输入与输出路径相对任务目录。',
   'render-motion.mjs check',
-  'render-motion.mjs plan <画幅> <清单.json> <成片.mp4> [--shot N] [--cover 封面.png] [--rate 倍速]',
+  'render-motion.mjs plan <画幅> <清单.json> <成片.mp4> [--start 秒] [--duration 秒]',
+  '  [--cover 封面.png] [--rate 倍速]（也可用 --shot N 单独导出一镜）',
   'render-motion.mjs project <场景工程目录> <成片.mp4> [--start 秒] [--duration 秒]',
   '  [--size 1080x1440] [--fps 24] [--audio 音轨.wav] [--cover 封面.png] [--rate 倍速]',
 ].join('\n');
@@ -39,7 +36,6 @@ async function ready() {
       check(Number(process.versions.node.split('.')[0]) >= 22, '需要 Node.js 22 或以上版本');
       return process.versions.node;
     },
-    font: () => path.basename(require.resolve(fontPackage)),
     browser: async () => {
       const { openRenderBrowser } = await import('../runtime/motion/scene-renderer.mjs');
       const browser = await openRenderBrowser();
@@ -133,12 +129,16 @@ async function run() {
   });
   const fromPlan = command === 'plan';
   if (fromPlan) {
-    check(positionals.length === 3 && !['start','duration','size','fps','audio'].some(key => key in values), usage);
+    check(positionals.length === 3 && !['size','fps','audio'].some(key => key in values), usage);
+    check(values.shot === undefined || (values.start === undefined && values.duration === undefined),
+      '请选择 --shot 或 --start/--duration 中的一种截取方式');
   } else {
     check(positionals.length === 2 && values.shot === undefined, usage);
   }
   const rate = values.rate === undefined ? 1 : number(values.rate);
   check(playbackRates.includes(rate), '视频导出倍速应为 1、1.2、1.5 或 2');
+  const rangeStart = values.start === undefined ? 0 : number(values.start, {zero:true});
+  let length = values.duration === undefined ? undefined : number(values.duration);
   const { readMotionPlan, createMotionProject, motionRatios } = await import('../runtime/motion/motion-project.mjs');
   const { SceneRenderer } = await import('../runtime/motion/scene-renderer.mjs');
   const target = output(positionals.at(-1), '.mp4');
@@ -146,7 +146,7 @@ async function run() {
   const temp = fs.mkdtempSync(path.join(path.dirname(target), '.mxstudio-render-'));
   const renderer = new SceneRenderer();
   try {
-    let project, audio, config, audioStart = 0, rangeStart = 0, length;
+    let project, audio, config, shotStart = 0;
     if (fromPlan) {
       const [format, manifest] = positionals;
       check(Object.hasOwn(motionRatios, format), '画幅应为 portrait_3_4、portrait、landscape 或 square');
@@ -156,7 +156,7 @@ async function run() {
       if (values.shot !== undefined) {
         const shot = number(values.shot);
         check(Number.isInteger(shot) && shot <= shots.length, '镜头编号应为清单中的整数编号，从 1 开始');
-        audioStart = shots.slice(0, shot - 1).reduce((sum, item) => sum + item.seconds, 0);
+        shotStart = shots.slice(0, shot - 1).reduce((sum, item) => sum + item.seconds, 0);
         shots = [shots[shot - 1]];
         length = shots[0].seconds;
       }
@@ -168,7 +168,7 @@ async function run() {
             '音轨与清单绑定的 SHA-256 不一致');
       }
       project = path.join(temp, 'project');
-      createMotionProject(project, workspace, plan, {start:audioStart, shots});
+      createMotionProject(project, workspace, plan, {start:shotStart, shots});
       config = readJson(path.join(project, 'editor.json'));
     } else {
       project = directory(positionals[0]);
@@ -183,17 +183,15 @@ async function run() {
       else if (fs.lstatSync(path.join(project, defaultAudio), {throwIfNoEntry:false}))
         audio = safeFile(project, defaultAudio);
       if (audio) verifyAudio(audio, config.duration, config.fps);
-      rangeStart = audioStart = values.start === undefined ? 0 : number(values.start, {zero:true});
-      if (values.duration !== undefined) length = number(values.duration);
-      else if (rangeStart > 0) {
-        check(Number.isFinite(config.duration), '缺少工程时长，请为截取区间提供 --duration');
-        length = config.duration - rangeStart;
-      }
+    }
+    if (length === undefined && rangeStart > 0) {
+      check(Number.isFinite(config.duration), '缺少工程时长，请为截取区间提供 --duration');
+      length = config.duration - rangeStart;
     }
     if (length !== undefined)
-      check(length > 0 && (fromPlan || !Number.isFinite(config.duration) ||
+      check(length > 0 && (!Number.isFinite(config.duration) ||
         rangeStart + length <= config.duration + 1e-7), '导出区间超出原场景时长');
-    if (audio && length !== undefined) audio = sliceAudio(audio, temp, audioStart, length);
+    if (audio && length !== undefined) audio = sliceAudio(audio, temp, shotStart + rangeStart, length);
     await renderer.validate(project, config);
     const staged = path.join(temp, 'result.mp4');
     await renderer.video(project, config, staged, audio, rate, {start:rangeStart, length});
