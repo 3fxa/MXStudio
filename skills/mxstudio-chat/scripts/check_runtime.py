@@ -34,24 +34,17 @@ def main():
     encoders, error = run_tool("MXSTUDIO_FFMPEG", "ffmpeg", "-hide_banner", "-encoders")
     names = {parts[1] for line in encoders.splitlines() if len(parts := line.split()) >= 2}
     ffmpeg = error is None and "libx264" in names
-    aac = error is None and "aac" in names
     if not ffmpeg:
         errors.append("请提供包含 libx264 的 FFmpeg，或将 MXSTUDIO_FFMPEG 指向实际可执行文件。")
     _, error = run_tool("MXSTUDIO_FFPROBE", "ffprobe", "-version")
     ffprobe = error is None
     if not ffprobe:
         errors.append("请提供 ffprobe，或将 MXSTUDIO_FFPROBE 指向实际可执行文件。")
-    _, error = run_tool("MXSTUDIO_ESPEAK", "espeak-ng", "-q", "-v", "cmn", "你好")
-    mandarin = error is None
     video = supported_python and pillow and ffmpeg and ffprobe
     report = {
         "ready_for_video": video,
-        "ready_for_video_with_audio": video and aac,
-        "local_mandarin_voice": mandarin,
         "errors": errors,
     }
-    if video and not aac:
-        report["errors"].append("当前 FFmpeg 缺少 AAC 编码器，可以生成无声成片。")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if video else 1
 

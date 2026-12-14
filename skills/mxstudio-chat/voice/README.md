@@ -1,10 +1,12 @@
 # PR 37 配音与真实时间轴
 
+本目录保留给维护者，MXStudio Chat 默认不加载此工具。日常制作请按[字幕时间轴](../references/timeline-and-reuse.md)执行。
+
 配音 CLI 和时间轴校验取自 MXStudio 的 PR 37（`adccd52`），保留清禾授权参考、Qwen3-TTS 合成、强制对齐和已生成片段复用。Chat 版补了 `MXSTUDIO_FFMPEG` 可执行路径和与 v2 工程清单的交接。清禾参考是声音模型的参考素材，生成的音轨取决于实际模型和稿件。[上游 PR 37](https://gitlink.org.cn/p75298136/MXStudio/pulls/37) · [MIT 许可](LICENSE)
 
 ## 安装配音与对齐工具
 
-制作新配音时准备 FFmpeg 和支持 `venv` 的 64 位 Python 3.11–3.13，首次安装建议使用 Python 3.12。系统已有音轨时可以直接在动画清单中填写 WAV 路径。合成环境和强制对齐环境单独安装，各自使用对应的 Transformers 依赖。[Qwen3-TTS 安装说明](https://github.com/QwenLM/Qwen3-TTS#environment-setup) · [MLX-Audio 平台要求](https://pypi.org/project/mlx-audio/0.6.5/)
+制作新配音时准备 FFmpeg 和支持 `venv` 的 64 位 Python 3.11–3.13，首次安装建议使用 Python 3.12。仅在清单中填写 WAV 路径不会自动带入音轨。维护时如需检查已有录音，清单导出需显式传入 `--with-audio`。合成环境和强制对齐环境单独安装，各自使用对应的 Transformers 依赖。[Qwen3-TTS 安装说明](https://github.com/QwenLM/Qwen3-TTS#environment-setup) · [MLX-Audio 平台要求](https://pypi.org/project/mlx-audio/0.6.5/)
 
 Torch 合成使用的音频工具还依赖 SoX。在 Ubuntu/Debian 执行 `sudo apt install sox`，在 macOS 执行 `brew install sox`。Windows 从 SoX 下载页安装 Windows 版本，将包含 `sox.exe` 的文件夹加入用户 PATH，重新打开 PowerShell。用 `sox --version` 和 `ffmpeg -version` 检查可执行文件。FFmpeg 也可以通过环境变量 `MXSTUDIO_FFMPEG` 指定。[SoX 下载](https://sourceforge.net/projects/sox/files/sox/) · [pysox 系统依赖说明](https://github.com/marl/pysox#install)
 

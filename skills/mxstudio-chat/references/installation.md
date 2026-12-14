@@ -1,6 +1,6 @@
 # 安装 mxstudio-chat 并导出第一段视频
 
-在实际制作视频的机器上安装，使用运行 Agent 的同一账户。原版动画渲染需要 Node.js 22 或以上版本、FFmpeg（含 `libx264` 和 `aac` 编码器）、ffprobe、Chromium 无头浏览器和系统中文字体。运行环境通常已提供 Node.js、Chromium、中文字体和 Agent，只缺 FFmpeg 与 ffprobe。这里用 pip 安装 static-ffmpeg 提供这两个工具，不需要 `sudo` 或系统包管理器。下面先安装 FFmpeg 和 ffprobe，再按项目锁文件安装渲染依赖。制作无声视频或使用已有 WAV 音轨时，这些工具就够了。
+在实际制作视频的机器上安装，使用运行 Agent 的同一账户。原版动画渲染需要 Node.js 22 或以上版本、FFmpeg（含 `libx264` 编码器）、ffprobe、Chromium 无头浏览器和系统中文字体。运行环境通常已提供 Node.js、Chromium、中文字体和 Agent，只缺 FFmpeg 与 ffprobe。这里用 pip 安装 static-ffmpeg 提供这两个工具，不需要 `sudo` 或系统包管理器。下面先安装 FFmpeg 和 ffprobe，再按项目锁文件安装渲染依赖。样片和成片默认无配音，无需准备语音合成环境。
 
 ## 1. 安装 FFmpeg 和 ffprobe
 
@@ -26,7 +26,7 @@ static_ffmpeg -version
 static_ffprobe -version
 ```
 
-`static_ffmpeg`、`static_ffprobe` 分别是 `ffmpeg`、`ffprobe` 的等价命令，随 pip 一起装到脚本目录。系统已自带含 `libx264` 和 `aac` 的 `ffmpeg` 与 `ffprobe` 时，可省略这一步，改用 `ffmpeg`、`ffprobe` 并跳过上面的两个环境变量。原版动画渲染还需要 Node.js 22 或以上版本；运行环境未提供 Node.js 时，按[各平台 Node.js 安装说明](https://nodejs.org/en/download)自行安装。后面的渲染自检会进一步检查编码器。
+`static_ffmpeg`、`static_ffprobe` 分别是 `ffmpeg`、`ffprobe` 的等价命令，随 pip 一起装到脚本目录。系统已自带含 `libx264` 的 `ffmpeg` 与 `ffprobe` 时，可省略这一步，改用 `ffmpeg`、`ffprobe` 并跳过上面的两个环境变量。原版动画渲染还需要 Node.js 22 或以上版本；运行环境未提供 Node.js 时，按[各平台 Node.js 安装说明](https://nodejs.org/en/download)自行安装。后面的渲染自检会进一步检查编码器。
 
 ## 2. 安装 Skill 和渲染依赖
 
@@ -77,7 +77,7 @@ node "$SKILL/scripts/render-motion.mjs" check
 
 ## 按任务选装
 
-使用下列扩展功能时再安装 Python。第 1 步已经用到 pip，说明环境有 Python；需要在其他机器补齐 Python（含创建虚拟环境所需组件）时按本表安装。3.12 同时适用于配音和备用渲染。
+使用下列扩展功能时再安装 Python。第 1 步已经用到 pip，说明环境有 Python；需要在其他机器补齐 Python（含创建虚拟环境所需组件）时按本表安装。3.12 可用于备用渲染。
 
 | 系统 | 安装 Python（含创建虚拟环境所需组件） | 后续使用的命令 |
 | --- | --- | --- |
@@ -88,7 +88,5 @@ node "$SKILL/scripts/render-motion.mjs" check
 
 | 任务 | 依赖与安装方法 |
 | --- | --- |
-| 为新稿生成配音、对齐字幕和动作 | Python 3.11–3.13、FFmpeg、语音推理和对齐模型。按声音指引选择后端，创建环境、下载模型并试音。[配音与对齐](../voice/README.md) |
 | 从只有音视频的课程转写字幕 | Python、Faster Whisper、转写模型及 FFmpeg。按选题指引在独立虚拟环境安装、下载模型并转写。[课程转写](select-course-topics.md) |
-| 生成 eSpeak NG 备用普通话草稿音轨 | Ubuntu / Debian 运行 `sudo apt-get install espeak-ng`，macOS 运行 `brew install espeak-ng`，Windows 运行 `winget install --exact --id eSpeak-NG.eSpeak-NG`。用 `espeak-ng -q -v cmn 你好` 验证；安装到自定义位置时用 `MXSTUDIO_ESPEAK` 指向可执行文件。[口播草稿](write-narration-storyboard.md) |
 | 运行备用 Pillow 动画 | Python 3.9+、Pillow 9.1+、系统中文字体和 FFmpeg，使用系统默认中文字体。用上表的 Python 执行 `-m venv .pillow`。然后用 `.pillow/bin/python`（Windows 为 `.\.pillow\Scripts\python.exe`）分别执行 `-m pip install "Pillow>=9.1"` 和 `"$SKILL/scripts/check_runtime.py"`。[备用渲染说明](produce-course-video.md) |

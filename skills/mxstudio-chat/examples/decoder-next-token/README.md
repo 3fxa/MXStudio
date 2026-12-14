@@ -27,13 +27,6 @@ node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json transition-v
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json full-v1.mp4 --cover cover-v1.png
 ```
 
-## 声音与复用
+## 字幕与复用
 
-随包范例默认无声，字幕时间来自旧课已配音版本。有该版课程音轨使用权时，将原始 `final.wav` 放在任务目录内。下列命令截取上述两镜、保留旧版实测时间，另存带音轨清单。将导出命令中的 `film.json` 改为 `voiced.json`，输出另取新名即可。成片只需通过对话交付。
-
-```sh
-ffmpeg -v error -nostdin -i final.wav -af 'atrim=start=89.75:end=122.5,asetpts=PTS-STARTPTS' -c:a pcm_s16le voice.wav
-node --input-type=module -e "import fs from 'node:fs'; const p = JSON.parse(fs.readFileSync('film.json')); p.audio = 'voice.wav'; fs.writeFileSync('voiced.json', JSON.stringify(p, null, 2), {flag:'wx'})"
-```
-
-为新稿配音时，请用户先确认口播，把选定的配音、字幕与动作绑定到同一个版本。用新音轨的实际停顿更新镜头时长和 `scene.js` 的入场拍点，重新导出短段。[配音与真实时间轴](../../voice/README.md)
+本例默认无声。改编时用确认稿替换字幕，按阅读和观察所需时间调整镜头长度和 `scene.js` 的入场时刻。[字幕时间轴与风格复用](../../references/timeline-and-reuse.md)

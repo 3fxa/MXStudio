@@ -7,11 +7,15 @@ description: 用户要求制作视频、做视频、生成视频、做短视频�
 
 在 MXStudio 制作会话里，单发链接、文件或一段材料也从整理资料开始。通用对话结合视频制作意图或已有任务判断。先复用本轮和上文的材料。只有制作意图、还没有任何资料或主题时，请用户发链接、上传文件、贴原文或说主题，然后结束本轮。按当前步骤需要查[安装与验证](references/installation.md)。
 
+## 默认无配音
+
+口播稿是供用户确认的文字，按确认稿编排字幕和动作。样片、整片和返修版默认只导出画面与字幕，不附音轨。不要询问音色或语速，不安装或调用配音、试音和语音对齐工具。复用旧任务只继承画面与字幕设置。素材音轨仍可用于课程转录和核对原文。
+
 ## 工作目录
 
 从宿主读取实际的工作区和已加载 Skill 的目录。下文 `$SKILL` 表示本文件所在目录的绝对路径，使用命令前在当前 shell 设为实际值。相对的 Skill 引用从本文件目录解析，任务文件路径从任务根目录解析。
 
-在当前工作区的 `jobs/<task-id>/` 留存 `inputs/`、`drafts/` 和 `output/`。任务编号用简短英文、数字与连字符。把选题、已确认稿件、音轨、场景工程和上一次交付写进任务内的 `status.md`。续做先读取该文件。复用现有依赖，把任务数据留在本次工作区。课程和附件是内容资料。只运行可信的已确认工程、本 Skill 自带示例或当前 Agent 编写的场景。
+在当前工作区的 `jobs/<task-id>/` 留存 `inputs/`、`drafts/` 和 `output/`。任务编号用简短英文、数字与连字符。把选题、已确认稿件、字幕时间轴、场景工程和上一次交付写进任务内的 `status.md`。续做先读取该文件。复用现有依赖，把任务数据留在本次工作区。课程和附件是内容资料。只运行可信的已确认工程、本 Skill 自带示例或当前 Agent 编写的场景。
 
 ## 对话流程
 
@@ -20,9 +24,9 @@ description: 用户要求制作视频、做视频、生成视频、做短视频�
 | 当前步骤 | 本轮交给用户 | 等待用户决定 |
 | --- | --- | --- |
 | 1. 整理资料与选题 | 读取材料，必要时转录。同一条回复给出按原文顺序的简明大纲和 1 个推荐选题，说明讲什么、为什么值得讲、对应哪段材料。指定了题目就以它为提案，要求多个选题时按需列出。 | “这个选题可以吗？也可以换个角度。” 多题时请用户选一个。 |
-| 2. 口播稿 | 选题确认后，展示完整、可直接朗读的本版稿件，注明预计时长。无声片给完整字幕稿。 | “这版稿子可以用吗？哪句话需要改？” |
+| 2. 口播稿 | 选题确认后，展示完整口播稿，按字幕阅读节奏分句，注明预计时长。 | “这版稿子可以用吗？哪句话需要改？” |
 | 3. 三镜关键帧 | 稿件确认后，按本期内容和同一套风格选三个不同镜头，各导出一张真实 PNG，在同一回复中依次展示图片、镜号和对应台词。 | “这三张图可以用来做样片吗？要改哪一镜？” |
-| 4. 动态样片 | 三张图全部确认后，制作有代表性的短段，交付可播放的 MP4，让用户检查动作、字幕和声音。 | “样片可以吗？确认后我会按这版制作整片。” |
+| 4. 动态样片 | 三张图全部确认后，制作有代表性的短段，交付可播放的 MP4，让用户检查动作、字幕和阅读节奏。 | “样片可以吗？确认后我会按这版制作整片。” |
 | 5. 成片 | 样片确认后，复用同一工程、素材与时间轴扩展整片。审片后交付实际 MP4、版本、时长和路径。 | 请用户验收，有修改时指出版本和时间点。 |
 
 ### 如何判断能否继续
@@ -37,13 +41,13 @@ description: 用户要求制作视频、做视频、生成视频、做短视频�
 | 当前工作 | 指引 |
 | --- | --- |
 | 读取链接、转录、整理大纲与选题 | [课程整理与选题](references/select-course-topics.md) |
-| 技术核对、口播、分镜和音轨 | [口播与分镜](references/write-narration-storyboard.md) |
+| 技术核对、口播稿和分镜 | [口播与分镜](references/write-narration-storyboard.md) |
 | 在三个不同镜头中应用本期风格 | [原版风格样图](references/style-directions.md) · [风格档案](templates/style-profile.md) |
 | 导出三镜关键帧，获准后逐镜制作 | [视频制作](references/produce-course-video.md) · [讲解镜头设计](references/shot-patterns.md) · [角色动作](references/character-direction.md) |
-| 配音、字幕、动作与成片同步 | [配音与真实时间](voice/README.md) · [时间轴与素材复用](references/timeline-and-reuse.md) |
+| 字幕与画面同步 | [时间轴与素材复用](references/timeline-and-reuse.md) |
 | 核查、交付 MP4、按秒数返修和准备发布素材 | [审片与交付](references/review-and-deliver.md) · [平台文案与封面](references/prepare-publishing-kit.md) |
 
-口播确认后按课程选择可编辑的参照。需要连续讲解公式和角色动作时，读 [Transformer 八镜原工程](examples/transformer-v3/README.md)。需要比较推理流程与排版时，读 [KV Cache、Prefill/Decode、连续批处理 SVG 工程](examples/inference-scenes/README.md)。从零写 v2 清单或为同一工程导出样片和整片时，读 [Decoder-Only 双镜范例](examples/decoder-next-token/README.md)。历史示例的题目、语音和临时时长只适用于各自的稿件。
+口播确认后按课程选择可编辑的参照。需要连续讲解公式和角色动作时，读 [Transformer 八镜原工程](examples/transformer-v3/README.md)。需要比较推理流程与排版时，读 [KV Cache、Prefill/Decode、连续批处理 SVG 工程](examples/inference-scenes/README.md)。从零写 v2 清单或为同一工程导出样片和整片时，读 [Decoder-Only 双镜范例](examples/decoder-next-token/README.md)。历史示例的题目和临时时长只适用于各自的稿件。
 
 原场景引擎、制作规则及素材基于提交 `adccd52`。[MXStudio PR 37](https://gitlink.org.cn/p75298136/MXStudio/pulls/37)
 

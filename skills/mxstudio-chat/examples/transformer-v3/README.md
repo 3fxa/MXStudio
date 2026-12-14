@@ -27,6 +27,6 @@ node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/att
 按[审片与交付](../../references/review-and-deliver.md)打开抽帧，再把审核过的版本发布到任务的 `output/`。
 
 - [原版分镜](storyboard.md)给出八段的讲解目的、对象承接和可核算的注意力权重。[场景源码](scene.js)实现连续运动和公式。[角色动作](actor.js)使用随包的三张原始角色图。
-- [临时时间轴](timing.js)驱动画面与底部字幕。[口播初稿](sample-script.json)保留历史稿及估计时间。为新任务配音时，先确认实际台词与声音，按新音轨调整字幕和动作，再导出有声版本。[配音与对齐](../../voice/README.md)
+- [临时时间轴](timing.js)驱动画面与底部字幕。[口播初稿](sample-script.json)保留历史稿及估计时间。改编时按确认稿安排字幕和动作，默认导出无声版。[字幕时间轴](../../references/timeline-and-reuse.md)
 - 原动画把四列权重取整示意为 `[0.4, 0.3, 0.2, 0.1]`。文字分镜末尾另外提供了用于验算的 `[0.125, 0.500, 0.250, 0.125]`。改编成正式例题时选定一组数据，从同一组分数计算权重、条长和加权输出。
 - [画面配置](config.json)可改配色和底图。[镜头索引](timeline.js)可查镜头边界。Chat 版将依赖路径收在同一目录，补了导出尺寸与帧率。改动留在任务副本，便于与原样片对照。

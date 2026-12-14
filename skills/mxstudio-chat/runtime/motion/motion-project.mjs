@@ -22,7 +22,7 @@ export function motionRuntimeUpgrade(directory) {
     return runtimeFiles;
 }
 
-export function readMotionPlan(workspace, format, relative, submitted) {
+export function readMotionPlan(workspace, format, relative, submitted, {includeAudio = false} = {}) {
   const file = safeFile(workspace, relative);
   check(fs.statSync(file).size < 2_000_000, '动画清单过大');
   const plan = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -51,6 +51,11 @@ export function readMotionPlan(workspace, format, relative, submitted) {
   check(duration <= 1200, '视频时长超出限制');
   check(typeof plan.scene === 'string' && /\.js$/.test(plan.scene), '需要 scene.js 场景入口');
   check(Array.isArray(plan.assets) && plan.assets.length <= 24, 'assets 须列出场景依赖，无依赖时用空数组');
+  // A reused visual template must not require the previous episode's recording.
+  if (!includeAudio) {
+    delete plan.audio;
+    delete plan.voice_sync;
+  }
   const dependencies = [plan.scene, ...plan.assets, ...(plan.audio ? [plan.audio] : [])];
   check(new Set(dependencies).size === dependencies.length, '工程依赖不能重复');
   for (const name of dependencies) {

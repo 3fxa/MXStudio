@@ -26,4 +26,4 @@ node "$SKILL/scripts/render-motion.mjs" project drafts/inference-scenes drafts/c
 
 在副本的 [runtime-settings.js](runtime-settings.js) 设置选项，例如 `window.XixiRuntime = { topic: 1, style: "paper", aspect: "square" };`。三种配色为 `technical`、`paper`、`editorial`，三种画幅为 `portrait`（1080×1920）、`square`（1080×1080）、`landscape`（1920×1080）。更换画幅时同步设置 [editor.json](editor.json) 的 `size`。样片确认后，导出全片时省略 `--start` 和 `--duration`。按[审片与交付](../../references/review-and-deliver.md)检查生成的 MP4，再将对应版本发布到 `output/`。
 
-为新课制作时，在当前工程中改写对象、台词、动作与时长，或从[视频制作指引](../../references/produce-course-video.md)进入带真实音轨的 v2 工程。三张原版[静态风格样图](../../references/style-directions.md)可用于和用户讨论视觉方向。
+为新课制作时，在当前工程中改写对象、台词、动作与时长，或从[视频制作指引](../../references/produce-course-video.md)进入带字幕时间轴的 v2 工程。三张原版[静态风格样图](../../references/style-directions.md)可用于和用户讨论视觉方向。

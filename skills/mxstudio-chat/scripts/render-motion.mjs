@@ -10,12 +10,13 @@ const workspace = fs.realpathSync(process.cwd());
 const ffmpeg = process.env.MXSTUDIO_FFMPEG || 'ffmpeg';
 const ffprobe = process.env.MXSTUDIO_FFPROBE || 'ffprobe';
 const usage = [
-  '在当前任务目录执行，输入与输出路径相对任务目录。',
+  '在当前任务目录执行，输入与输出路径相对任务目录。默认导出无音轨视频。',
   'render-motion.mjs check',
   'render-motion.mjs plan <画幅> <清单.json> <关键帧.png> --frame 全片秒数',
   'render-motion.mjs project <场景工程目录> <关键帧.png> --frame 全片秒数 [--size 1080x1440] [--fps 24]',
   'render-motion.mjs plan <画幅> <清单.json> <成片.mp4> [--start 秒] [--duration 秒]',
-  '  [--cover 封面.png] [--rate 倍速]（也可用 --shot N 单独导出一镜）',
+  '  [--cover 封面.png] [--rate 倍速] [--with-audio]（也可用 --shot N 单独导出一镜）',
+  '  --with-audio 仅使用清单已有音轨。',
   'render-motion.mjs project <场景工程目录> <成片.mp4> [--start 秒] [--duration 秒]',
   '  [--size 1080x1440] [--fps 24] [--audio 音轨.wav] [--cover 封面.png] [--rate 倍速]',
 ].join('\n');
@@ -46,7 +47,7 @@ async function ready() {
     },
     ffmpeg: () => {
       const encoders = tool(ffmpeg, ['-hide_banner','-encoders']);
-      check(/\blibx264\b/.test(encoders) && /\baac\b/.test(encoders), 'FFmpeg 需要 libx264 和 AAC 编码器');
+      check(/\blibx264\b/.test(encoders), 'FFmpeg 需要 libx264 编码器');
       return ffmpeg;
     },
     ffprobe: () => {
@@ -126,7 +127,7 @@ async function run() {
   const { values, positionals } = parseArgs({
     args, allowPositionals:true, options:{
       frame:{type:'string'}, shot:{type:'string'}, cover:{type:'string'}, rate:{type:'string'}, start:{type:'string'},
-      duration:{type:'string'}, size:{type:'string'}, fps:{type:'string'}, audio:{type:'string'},
+      'with-audio':{type:'boolean'}, duration:{type:'string'}, size:{type:'string'}, fps:{type:'string'}, audio:{type:'string'},
     },
   });
   const fromPlan = command === 'plan';
@@ -135,7 +136,7 @@ async function run() {
     check(values.shot === undefined || (values.start === undefined && values.duration === undefined),
       '请选择 --shot 或 --start/--duration 中的一种截取方式');
   } else {
-    check(positionals.length === 2 && values.shot === undefined, usage);
+    check(positionals.length === 2 && values.shot === undefined && !values['with-audio'], usage);
   }
   const frameTime = values.frame === undefined ? undefined : number(values.frame, {zero:true});
   if (frameTime !== undefined)
@@ -156,7 +157,8 @@ async function run() {
     if (fromPlan) {
       const [format, manifest] = positionals;
       check(Object.hasOwn(motionRatios, format), '画幅应为 portrait_3_4、portrait、landscape 或 square');
-      const plan = readMotionPlan(workspace, format, relative(manifest), null);
+      const plan = readMotionPlan(workspace, format, relative(manifest), null, {includeAudio:values['with-audio']});
+      if (values['with-audio']) check(plan.audio, '清单未指定已有音轨');
       const total = plan.shots.reduce((sum, shot) => sum + shot.seconds, 0);
       let shots = plan.shots;
       if (values.shot !== undefined) {
@@ -166,7 +168,7 @@ async function run() {
         shots = [shots[shot - 1]];
         length = shots[0].seconds;
       }
-      if (frameTime === undefined && plan.audio) {
+      if (plan.audio) {
         audio = safeFile(workspace, plan.audio);
         verifyAudio(audio, total, plan.fps);
         if (plan.voice_sync !== undefined)
@@ -184,12 +186,9 @@ async function run() {
       if (values.size !== undefined) config.size = values.size;
       if (values.fps !== undefined) config.fps = number(values.fps);
       if (!config.size || !config.fps) throw Error('无 editor.json 的工程需提供 --size 和 --fps');
-      if (frameTime === undefined) {
-        const defaultAudio = 'audio/final.wav';
-        if (values.audio !== undefined) audio = safeFile(workspace, relative(values.audio));
-        else if (fs.lstatSync(path.join(project, defaultAudio), {throwIfNoEntry:false}))
-          audio = safeFile(project, defaultAudio);
-        if (audio) verifyAudio(audio, config.duration, config.fps);
+      if (values.audio !== undefined) {
+        audio = safeFile(workspace, relative(values.audio));
+        verifyAudio(audio, config.duration, config.fps);
       }
     }
     if (frameTime !== undefined) {

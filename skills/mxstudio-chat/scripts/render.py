@@ -114,7 +114,7 @@ def probe(file):
     return json.loads(subprocess.check_output(args))
 
 
-def encode(plan_file, output, frame_time=None):
+def encode(plan_file, output, frame_time=None, *, with_audio=False):
     plan = json.loads(plan_file.read_text(encoding="utf-8-sig"))
     width, height, fps = plan["width"], plan["height"], plan["fps"]
     if not all(type(n) is int and 64 <= n <= 4096 and n % 2 == 0 for n in (width, height)):
@@ -165,7 +165,9 @@ def encode(plan_file, output, frame_time=None):
         return {"output": str(output), "width": width, "height": height, "seconds": index / fps}
 
     audio_args = []
-    if "audio" in plan:
+    if with_audio:
+        if not plan.get("audio"):
+            raise ValueError("清单未指定已有音轨。")
         audio = local_file(plan_file.parent, plan["audio"])
         meta = probe(audio)
         track = next((s for s in meta["streams"] if s["codec_type"] == "audio"), None)
@@ -221,10 +223,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="film.json 工程清单")
     parser.add_argument("output", type=Path, help="视频 .mp4 或关键帧 .png 的新路径")
-    parser.add_argument("--frame", type=float, metavar="秒", help="只导出指定全片时间的 PNG")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--frame", type=float, metavar="秒", help="只导出指定全片时间的 PNG")
+    mode.add_argument("--with-audio", action="store_true", help="使用清单已有音轨，默认导出无音轨视频")
     args = parser.parse_args()
     try:
-        report = encode(args.manifest.resolve(), args.output.absolute(), args.frame)
+        report = encode(args.manifest.resolve(), args.output.absolute(), args.frame, with_audio=args.with_audio)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"渲染失败：{exc}\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))

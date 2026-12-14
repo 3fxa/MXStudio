@@ -36,10 +36,10 @@ const recap = headLibrary.createMotion('memory', {
 
 默认站位优先从 `above/left/right/below` 选空位。目标移位或缩放后重建动作。`avoidRects` 参与最终站位的评分，移动全程仍需看路径。自定义入场点可传 `origin: {x, y}`。空间不足时调整布局；无须压缩整个主图。可用 `actor.sample(t)` 检查位置、表情和 `bounds`，用 `actor.connector(pose)` 核对指引线两端。默认画连接线，独立叠层需要隐藏时可传 `actor.render(ctx, t, {showConnector: false})`。
 
-在 `cues` 中调整标准局部时轴的运动、到位、强调、确认、结束节点，默认分别为 0.15、2.15、4.4、5.3、6.8 秒，必须递增。`duration` 将整组节点等比缩放；`startTime` 再把它平移到全片时间。使用返回的 `actor.timing` 读取最终秒数。真实语音选定后按台词重音重新对齐，换速时连同字幕和主体图解一起校准。[原动作定义](../runtime/motion/character/motions.js)和[表情清单](../runtime/motion/character/manifest.json)记录可用动作与图像锚点；安装包里的图像保存在 [xixi 目录](../xixi/)。
+在 `cues` 中调整标准局部时轴的运动、到位、强调、确认、结束节点，默认分别为 0.15、2.15、4.4、5.3、6.8 秒，必须递增。`duration` 将整组节点等比缩放；`startTime` 再把它平移到全片时间。使用返回的 `actor.timing` 读取最终秒数。按字幕关键词出现的时刻对齐动作，换速时连同字幕和主体图解一起校准。[原动作定义](../runtime/motion/character/motions.js)和[表情清单](../runtime/motion/character/manifest.json)记录可用动作与图像锚点；安装包里的图像保存在 [xixi 目录](../xixi/)。
 
 ## 画面分层与旧工程
 
-把背景、课程主体、角色和字幕分别绘制。主题色、底图路径、缩放方式和不透明度集中配置，针对实际输出检查深浅背景上的字形。声音、字幕、动作和镜头共用一份秒时间轴，以本次实际音轨为准。只在用户选定或继承系列设置时应用清禾 1.2 倍速。
+把背景、课程主体、角色和字幕分别绘制。主题色、底图路径、缩放方式和不透明度集中配置，针对实际输出检查深浅背景上的字形。字幕、动作和镜头共用一份以秒为单位的时间轴，按当前稿件的阅读节奏安排。
 
-新 v2 场景使用[场景清单和渲染命令](produce-course-video.md)。直接续作旧工程时使用它已实现的配置。例如，随包的 40 秒历史工程从工程内的配置、时间轴读取主题、角色尺寸和段落；其他旧工程若已实现 `window.MX_STUDIO_INPUT`，可复用其 `theme/background/character/timing` 及 `anchors/captions/characterCues`。旧录音的命名锚点从 0 到全片时长严格递增。更换音频须同步替换字幕、角色、停顿和相应对象落位时间。
+新 v2 场景使用[场景清单和渲染命令](produce-course-video.md)。直接续作旧工程时使用它已实现的配置。例如，随包的 40 秒历史工程从工程内的配置、时间轴读取主题、角色尺寸和段落；其他旧工程若已实现 `window.MX_STUDIO_INPUT`，可复用其 `theme/background/character/timing` 及 `anchors/captions/characterCues`。调整字幕时同步核对角色动作、停顿和相应对象落位时间。
