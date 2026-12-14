@@ -19,7 +19,20 @@ export function artifactRef({task_id, artifact_id, version, sha256}) {
   return {task_id, artifact_id, version, sha256};
 }
 
+export function importedNarration(task) {
+  if (task.plan?.start_from === 'narration')
+    return task.artifacts?.find(item => item.type === 'narration' && item.source === 'user');
+}
+
+export function narrationRevisionRef(task) {
+  return task.feedback.findLast(item => item.target_stage === 4)?.narration_source;
+}
+
 export function boundInputs(task) {
+  if (task.stage === 4) {
+    const original = importedNarration(task);
+    if (original) return [narrationRevisionRef(task) ?? artifactRef(original)];
+  }
   const types = inputsByStage[task.stage] || [];
   return (task.artifacts || []).filter(artifact =>
     artifact.state === 'current' && artifact.confirmation_status !== 'pending' && types.includes(artifact.type))
@@ -97,8 +110,14 @@ export function addCandidateArtifacts(task, candidate, previewFiles) {
 }
 
 export function acceptArtifacts(task, candidate, confirmationStatus, choice) {
-  const records = (task.artifacts || []).filter(artifact => artifact.candidate_id === candidate.candidate_id);
+  const artifacts = task.artifacts || [];
+  const records = artifacts.filter(artifact => artifact.candidate_id === candidate.candidate_id);
   for (const artifact of records) artifact.confirmation_status = confirmationStatus;
+  if (candidate.stage === 4 && records.length) {
+    for (const artifact of artifacts) {
+      if (artifact.type === 'narration' && artifact.candidate_id !== candidate.candidate_id) artifact.state = 'stale';
+    }
+  }
   if (candidate.stage === 2 && choice && records.length) addSelectedTopic(task, candidate, choice);
 }
 

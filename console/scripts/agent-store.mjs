@@ -8,7 +8,8 @@ import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage, validateVideoDelivery } from './materials.mjs';
 import { createTaskPlan, extendManualPlan, initialStage, nextManualGoal, nextStage, publishingStage,
   reachedStage, requiresReview, rewindPlan, videoExportOnly } from './task-plan.mjs';
-import { acceptArtifacts, addCandidateArtifacts, addProvidedArtifact, addSelectedTopic, boundInputs, digest } from './task-artifacts.mjs';
+import { acceptArtifacts, addCandidateArtifacts, addProvidedArtifact, addSelectedTopic, artifactRef, boundInputs, digest,
+  importedNarration, narrationRevisionRef } from './task-artifacts.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
 import { requestedTopicCount } from './topic-selection.mjs';
@@ -70,13 +71,31 @@ export function readApprovedNarration(task, directory) {
   return { candidate, artifact, bytes };
 }
 
+function matchesArtifact(ref, artifact) {
+  return ref.task_id === artifact.task_id && ref.artifact_id === artifact.artifact_id &&
+    ref.version === artifact.version && ref.sha256 === artifact.sha256;
+}
+
+function readNarrationRevision(task, directory) {
+  const ref = task.run_inputs?.[0];
+  const artifact = ref && task.artifacts.find(item => item.type === 'narration' && matchesArtifact(ref, item));
+  requireThat(artifact, '本轮返修绑定的口播版本不可用', 409);
+  const candidate = artifact.candidate_id && task.candidates.find(item => item.candidate_id === artifact.candidate_id &&
+    item.stage === 4 && item.artifacts.some(file => file.path === 'narration.md' && file.sha256 === artifact.sha256));
+  requireThat(!artifact.candidate_id || candidate, '返修引用的口播候选版本不符', 409);
+  const bytes = fs.readFileSync(safeFile(directory, artifact.path));
+  requireThat(digest(bytes) === artifact.sha256, '口播快照内容发生变化', 409);
+  return {candidate, artifact, bytes};
+}
+
 export function readNarration(task, directory) {
+  if (task.stage === 4 && task.status === 'running' && importedNarration(task))
+    return readNarrationRevision(task, directory);
   const entries = task.artifacts || [];
   const narrationRefs = task.run_inputs?.filter(ref => entries.some(item =>
     item.artifact_id === ref.artifact_id && item.type === 'narration'));
   const artifact = entries.findLast(item => item.type === 'narration' && item.state === 'current' &&
-    item.confirmation_status !== 'pending' && (!narrationRefs?.length || narrationRefs.some(ref =>
-      ref.task_id === item.task_id && ref.artifact_id === item.artifact_id && ref.version === item.version && ref.sha256 === item.sha256)));
+    item.confirmation_status !== 'pending' && (!narrationRefs?.length || narrationRefs.some(ref => matchesArtifact(ref, item))));
   requireThat(artifact || !narrationRefs?.length, '本轮绑定的口播版本不可用');
   if (!artifact) return readApprovedNarration(task, directory);
   if (artifact.candidate_id) {
@@ -137,6 +156,7 @@ function selectionRecord(task, candidate, {choice = '', note = '', source}) {
 
 function advanceTask(task) {
   const next = nextStage(task);
+  if (task.stage === 4 && importedNarration(task)) delete task.run_inputs;
   task.candidate = null;
   if (next === undefined) {
     task.status = 'complete';
@@ -612,19 +632,26 @@ export class TaskStore extends EventEmitter {
     const target = input.target_stage;
     return this.change(id, withFeedback ? 'feedback' : 'retry', task => {
       requireThat(input.run_id === task.run_id && input.revision === task.revision, '任务版本已更新，请刷新后重试', 409);
-      requireThat(reachedStage(task, target), '返修阶段无效');
+      const original = target === 4 && task.stage >= 4 ? importedNarration(task) : null;
+      requireThat(reachedStage(task, target) || (withFeedback && original), '返修阶段无效');
       if (withFeedback) {
         requireThat(input.time_seconds == null || (Number.isFinite(input.time_seconds) && input.time_seconds >= 0), '时间点无效');
         for (const key of ['shot', 'motion_revision']) requireThat(input[key] == null || (typeof input[key] === 'string' && input[key].length <= 128), '镜头或版本无效');
         const candidateId = target === task.stage && task.candidate?.candidate_id
           || stageSelection(task, target)?.candidate_id
           || null;
-        task.feedback.push({ message, run_id: task.run_id, revision: task.revision, candidate_id: candidateId, target_stage: target, shot: input.shot || null, time_seconds: input.time_seconds ?? null, motion_revision: input.motion_revision || null, at: new Date().toISOString() });
+        const narration = original && (candidateId
+          ? task.artifacts.find(item => item.type === 'narration' && item.candidate_id === candidateId)
+          : narrationRevisionRef(task) ?? artifactRef(original));
+        requireThat(!original || narration, '返修引用的口播候选版本不可用', 409);
+        task.feedback.push({ message, run_id: task.run_id, revision: task.revision, candidate_id: candidateId, target_stage: target, shot: input.shot || null, time_seconds: input.time_seconds ?? null, motion_revision: input.motion_revision || null, at: new Date().toISOString(),
+          ...(narration && {narration_source:artifactRef(narration)}) });
       }
       task.decisions = task.decisions.filter(d => d.stage < target);
       if (task.accepted) task.accepted = task.accepted.filter(item => item.stage < target);
       for (const artifact of task.artifacts || []) if (artifact.stage >= target) artifact.state = 'stale';
       if (task.plan) task.plan = rewindPlan(task.plan, target);
+      if (original && !task.plan.steps.includes(4)) task.plan = {...task.plan, steps:[4, ...task.plan.steps]};
       task.stage = target; task.status = 'cancelled'; task.candidate = null;
       delete task.run_inputs;
     }, withFeedback ? { message } : {});

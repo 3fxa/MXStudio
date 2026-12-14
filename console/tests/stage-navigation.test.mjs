@@ -116,6 +116,11 @@ test('previous stages can be browsed without approving or losing the current sta
           Object.assign(task, {stage:10, status:'running', run_id:'publishing-run', revision:2, platforms:request.body.platforms, next:null});
           Object.assign(task.plan, {goal:'publishing_materials', steps:[7,8,9,10]});
         }
+        if (url.pathname.endsWith('/feedback') && task.plan?.start_from === 'narration' && request.body.target_stage === 4) {
+          Object.assign(task, {stage:4, status:'running', run_id:'narration-revision-run', revision:3, next:null,
+            candidate:null, accepted:[], decisions:[]});
+          Object.assign(task.plan, {goal:'narration', steps:[4], review_points:[]});
+        }
         if (url.pathname.endsWith('/reveal-artifact')) {
           const opened = !failReveal && [publication.cover.sha256, publication.video.sha256].includes(request.body.sha256);
           if (!opened) res.statusCode = 503;
@@ -682,6 +687,8 @@ test('previous stages can be browsed without approving or losing the current sta
     assert.match(await narrationBody.textContent(), /缓存示例/);
     assert.equal(await narrationBody.evaluate(body => Boolean(body.closest('details'))), false);
     assert.equal(await downloadActions.count(), 0);
+    assert.equal(await feedbackInput.isVisible(), true);
+    assert.equal(await feedback.getByRole('button', {name:'发送', exact:true}).isVisible(), true);
   };
   await assertNarrationInline();
   assert.ok(requests.some(request => request.path === importedRoute));
@@ -770,7 +777,37 @@ test('previous stages can be browsed without approving or losing the current sta
   ]);
   assert.equal(requests.findLast(request => request.path.endsWith('/feedback')).body.target_stage, 7);
 
-  Object.assign(task, {stage:9, status:'complete', candidate:null,
+  const completedVideo = structuredClone(task);
+  await page.getByRole('button', {name:'✓ 口播稿'}).click();
+  await assertNarrationInline();
+  assert.equal(await advance.isVisible(), false);
+  await feedbackInput.fill('开场补一个更简单的缓存例子');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback') && response.ok()),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
+  ]);
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/feedback')).body, {
+    message:'开场补一个更简单的缓存例子', run_id:'publishing-run', revision:2, target_stage:4,
+  });
+  await page.locator('#run-operation').getByText('正在撰写口播稿').waitFor();
+  assert.equal(await feedbackInput.inputValue(), '');
+  assert.equal(await feedbackInput.isVisible(), true);
+
+  Object.assign(task, {status:'complete', next:{goal:'video', stage:7},
+    accepted:[{stage:4, candidate_id:generatedNarration.candidate_id}]});
+  task.candidates.push(generatedNarration);
+  const narrationReady = event((task.events.at(-1)?.event_id ?? 0) + 1, 'candidate', undefined, task.run_id);
+  task.events.push(narrationReady);
+  eventStream.write(`data: ${JSON.stringify(narrationReady)}\n\n`);
+  await content.getByRole('heading', {name:'缓存讲解'}).waitFor();
+  await advance.waitFor();
+  assert.equal(await narrationBody.isVisible(), false);
+  assert.equal(await feedbackInput.isVisible(), true);
+  assert.equal(await page.locator('#imported-source').getAttribute('open'), null);
+  assert.equal(await page.locator('#imported-source-label').textContent(), '原始口播稿');
+  assert.equal(await page.getByRole('button', {name:'05 视频制作'}).isEnabled(), false);
+
+  Object.assign(task, completedVideo, {stage:9, status:'complete', candidate:null,
     plan:{start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview']}});
   await page.reload();
   await reviewedFrame.waitFor();

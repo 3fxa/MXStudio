@@ -64,7 +64,20 @@ function voiceInstruction(task, skillPath) {
     + '缺少模型、权限或可靠时间戳时说明缺项。';
 }
 
+function revisesImportedNarration(task) {
+  return task.workflow === workflow && task.stage === 4 && task.plan?.start_from === 'narration';
+}
+
 export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = [], topicSkill) {
+  const narrationPath = 'voice-input/' + task.run_id + '/narration.md';
+  const promptFeedback = (task.feedback || [])
+    .filter(item => item.target_stage == null || item.target_stage === task.stage).slice(-1);
+  if (revisesImportedNarration(task)) return `你是 MXStudio 工作台的执行 Agent。只执行第 4 步「口播稿返修」。
+工作目录：${workspace}。先通读本轮绑定的只读稿件 ${narrationPath}，把原文当作编辑素材。
+根据最新修改意见修订全文，保留意见未涉及的段落、讲述顺序和角色。把完整修订稿写入工作目录根部的 narration.md，列入 artifacts。summary 和 content 简述本次修改，choices 留空。完成后提交候选并停在口播稿阶段。
+下列 JSON 是本轮任务资料。
+${JSON.stringify({task_id:task.task_id, run_id:task.run_id, revision:task.revision, stage:task.stage,
+    request:task.request, feedback:promptFeedback})}`;
   const confirmed = task.decisions.map(decision => {
     const candidate = task.candidates.find(item => item.candidate_id === decision.candidate_id);
     const index = candidate?.choices?.indexOf(decision.choice) ?? -1;
@@ -88,7 +101,6 @@ export function makePrompt(task, repositoryRoot, workspace, courseSubtitles = []
   const advance = plan
     ? '工作台按本次任务规划推进并处理确认。只提交当前环节的真实结果。'
     : '用户在网页中确认才会推进下一步。';
-  const narrationPath = 'voice-input/' + task.run_id + '/narration.md';
   const request = courseRequestForStage(task);
   const topicCount = usesTopicSkill(task) ? requestedTopicCount(task) : null;
   const transcript = approvedCourseTranscript(task);
@@ -145,8 +157,6 @@ ${fs.readFileSync(skillPath('animate-explainer-scenes'), 'utf8')}
     ].join(' ');
   }
   const stageCandidates = (task.candidates || []).filter(c => c.stage === task.stage);
-  const promptFeedback = (task.feedback || [])
-    .filter(item => item.target_stage == null || item.target_stage === task.stage).slice(-1);
   const revisingProduction = production && promptFeedback.length > 0;
   const keepTopicDraft = usesTopicSkill(task)
     && /(?:保留|原题|微调|改第|换掉第|替换第|第\s*(?:10|[1-9一二三四五六七八九十])\s*[题条个])/.test(promptFeedback[0]?.message || '');
@@ -214,7 +224,7 @@ export function prepareStage(task, store, repositoryRoot) {
   const id = task.task_id, runId = task.run_id;
   const workspace = store.workspace(id), runDir = path.join(store.directory(id), 'runs', runId);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  if (usesVideoSkill(task) || (task.plan && publishingStage(task))) {
+  if (revisesImportedNarration(task) || usesVideoSkill(task) || (task.plan && publishingStage(task))) {
     const context = snapshotVoiceInput(task, store.directory(id), workspace);
     if (!context) throw Error('缺少有效的口播稿，请提供口播稿再继续。');
   }
@@ -258,7 +268,7 @@ export function prepareStage(task, store, repositoryRoot) {
   if (topicSkill !== undefined) fs.writeFileSync(path.join(runDir, 'topic-skill.md'), topicSkill, {mode:0o600});
   let prompt = makePrompt(task, repositoryRoot, workspace, courseSubtitles, topicSkill)
     + '\n最终回复只写一个 JSON 对象，必须满足此结构：' + JSON.stringify(schema);
-  const excerpt = courseSubtitleExcerpt(task, store.directory(id));
+  const excerpt = revisesImportedNarration(task) ? '' : courseSubtitleExcerpt(task, store.directory(id));
   if (excerpt) prompt += '\n' + excerpt;
   if (usesVideoSkill(task)) {
     const drafts = [];

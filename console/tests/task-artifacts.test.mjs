@@ -125,6 +125,84 @@ test('rewinding an independently generated script preserves prior versions and i
   assert.throws(() => store.result(task.task_id, first.run_id, candidate()), /已结束或版本已过期/);
 });
 
+test('feedback revises an imported manual narration and Continue binds only the new version', t => {
+  const store = temporaryStore(t);
+  const originalText = '导入的原始稿。\r\n保留原始换行。\n';
+  const task = store.create({progression:'manual', inputs:[{type:'narration', content:originalText}]});
+  const id = task.task_id;
+  const directory = store.directory(id);
+  const original = task.artifacts[0];
+  const feedback = (base, message) => store.feedback(id, {run_id:base.run_id, revision:base.revision, target_stage:4, message});
+  const submit = (run, content) => {
+    fs.writeFileSync(path.join(store.workspace(id), 'narration.md'), content);
+    return store.result(id, run.run_id, candidate({artifacts:['narration.md']}));
+  };
+
+  const firstFeedback = feedback(task, '改一下开场');
+  assert.deepEqual(firstFeedback.plan.steps, [4]);
+  assert.equal(firstFeedback.feedback.at(-1).narration_source.sha256, original.sha256);
+  const firstRun = store.start(id);
+  assert.equal(readNarration(firstRun, directory).bytes.toString(), originalText);
+  assert.deepEqual(firstRun.events.at(-1).input_refs, firstRun.run_inputs);
+  const originalPath = path.join(directory, original.path);
+  fs.writeFileSync(originalPath, '外部进程改过的内容');
+  assert.throws(() => readNarration(firstRun, directory), /口播快照内容发生变化/);
+  fs.writeFileSync(originalPath, originalText);
+  const revised = submit(firstRun, '带新开场的口播稿。\n');
+  const current = revised.artifacts.find(item => item.type === 'narration' && item.state === 'current');
+  assert.equal(revised.status, 'complete');
+  assert.equal(revised.next.goal, 'video');
+  assert.equal(current.version, 2);
+  assert.equal(current.dependencies[0].sha256, original.sha256);
+  assert.equal(revised.artifacts[0].state, 'stale');
+  assert.equal(fs.readFileSync(originalPath, 'utf8'), originalText);
+  assert.equal(readNarration(revised, directory).artifact.sha256, current.sha256);
+
+  store.continue(id, {run_id:revised.run_id, revision:revised.revision, review_points:[], audio_mode:'silent'});
+  const video = store.start(id);
+  assert.deepEqual(video.run_inputs.map(item => item.sha256), [current.sha256]);
+  const format = video.formats[0];
+  const root = path.join(directory, 'preview', video.run_id, format);
+  const version = {id:'1-aaaaaaaa', directory:'.showreel-progress/revisions/1-aaaaaaaa/project', stage:'scenes'};
+  fs.mkdirSync(path.join(root, version.directory), {recursive:true});
+  fs.writeFileSync(path.join(root, version.directory, 'index.html'), '以前的镜头');
+  fs.writeFileSync(path.join(root, '.showreel-progress', 'status.json'), JSON.stringify({preview:version}));
+  const animated = store.result(id, video.run_id, candidate(), {previewRun:video.run_id, revisions:{[format]:version.id}, outputs:[]});
+  const reopened = feedback(animated, '只收紧结尾');
+  assert.deepEqual(reopened.plan.steps, [4]);
+  assert.equal(reopened.feedback.at(-1).candidate_id, current.candidate_id);
+  assert.equal(reopened.feedback.at(-1).narration_source.sha256, current.sha256);
+  assert.equal(reopened.artifacts.find(item => item.type === 'editable_project').state, 'stale');
+  const running = store.start(id);
+  assert.equal(readNarration(running, directory).bytes.toString(), '带新开场的口播稿。\n');
+  feedback(running, '仍保留上一轮开场');
+  const replacement = store.start(id);
+  assert.equal(readNarration(replacement, directory).artifact.sha256, current.sha256);
+  assert.throws(() => submit(running, '旧执行的结果'), /已结束或版本已过期/);
+  const final = submit(replacement, '保留开场，结尾已收紧。\n');
+  assert.equal(final.status, 'complete');
+  assert.equal(final.artifacts.find(item => item.type === 'narration' && item.state === 'current').version, 3);
+});
+
+test('feedback revising an explicit imported script retains its video goal', t => {
+  const store = temporaryStore(t);
+  const task = store.create({goal:'video', inputs:[{type:'narration', content:'原稿'}]});
+  const id = task.task_id;
+  const video = store.start(id);
+  const revision = store.feedback(id, {run_id:video.run_id, revision:video.revision, target_stage:4, message:'补充一句说明'});
+  assert.deepEqual(revision.plan.steps, [4,7,8,9]);
+  assert.equal(revision.plan.goal, 'video');
+  assert.deepEqual(revision.plan.review_points, video.plan.review_points);
+  const run = store.start(id);
+  assert.equal(readNarration(run, store.directory(id)).bytes.toString(), '原稿');
+  fs.writeFileSync(path.join(store.workspace(id), 'narration.md'), '更新版');
+  const updated = store.result(id, run.run_id, candidate({artifacts:['narration.md']}));
+  assert.equal(updated.stage, 7);
+  assert.equal(updated.status, 'idle');
+  const next = store.start(id);
+  assert.deepEqual(next.run_inputs.map(item => item.sha256), [digest('更新版')]);
+});
+
 test('a direct video fork and revision preserve validated preview inputs without adding approvals', t => {
   const store = temporaryStore(t);
   const id = store.create({goal:'video', audio_mode:'silent', inputs:[{type:'narration', content:'原稿'}]}).task_id;

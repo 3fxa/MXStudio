@@ -202,6 +202,66 @@ test('planned video progress displays the scheduled results and their readiness'
     [['导出视频与工程','ready'],['发布材料','running']]);
 });
 
+test('feedback from the imported narration step revises the script in the same task', async t => {
+  const uiToken = 'ui-test-token';
+  const api = createAgentApi({root:temporary(t), repositoryRoot, uiToken});
+  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const call = async (pathname, input) => {
+    const response = await fetch(origin + pathname, {
+      method:input === undefined ? 'GET' : 'POST', headers:{'X-Workbench-Token':uiToken, 'Content-Type':'application/json'},
+      body:input === undefined ? undefined : JSON.stringify(input),
+    });
+    assert.ok(response.ok, `${pathname} ${response.status}: ${response.ok ? '' : await response.text()}`);
+    return response;
+  };
+  const original = '这段开场后再介绍缓存。\r\n';
+  const {task:saved} = await (await call('/api/tasks', {
+    start_from:'narration', progression:'manual', inputs:[{type:'narration',content:original}],
+  })).json();
+  const base = `/api/tasks/${saved.task_id}`;
+  assert.equal(saved.status,'complete');
+  assert.equal(saved.run_id,null);
+  const {task:video} = await (await call(base + '/continue', {
+    run_id:saved.run_id, revision:saved.revision, audio_mode:'silent', review_points:[],
+  })).json();
+  assert.equal(video.stage,7);
+  const {task:revision} = await (await call(base + '/feedback', {
+    run_id:video.run_id, revision:video.revision, target_stage:4, message:'请精简开头。',
+  })).json();
+  assert.equal(revision.task_id,saved.task_id);
+  assert.equal(revision.stage,4);
+  assert.equal(revision.status,'running');
+  assert.notEqual(revision.run_id,video.run_id);
+  assert.equal(revision.run_inputs[0].sha256, saved.artifacts[0].sha256);
+  const {stage:work} = await (await call(base + '/host-stage')).json();
+  assert.match(work.prompt,/精简开头/);
+  assert.deepEqual(work.required_artifacts,['narration.md']);
+  const revisedText = '我们先看缓存怎样命中。';
+  fs.writeFileSync(path.join(work.workspace,'narration.md'),revisedText);
+  await call(base + '/host-stage', {run_id:revision.run_id, result:{...candidate(revisedText),artifacts:['narration.md']}});
+  let current;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    ({task:current} = await (await call(base)).json());
+    if (current.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve,25));
+  }
+  assert.equal(current.status,'complete',current.error);
+  assert.equal(current.stage,4);
+  assert.equal(current.next.goal,'video');
+  assert.equal(current.candidates.find(item=>item.run_id===revision.run_id).content,revisedText);
+  const originalFile = await call(`${base}/inputs/${saved.artifacts[0].artifact_id}`);
+  assert.equal(await originalFile.text(),original);
+  const {task:restartedVideo} = await (await call(base + '/continue', {
+    run_id:current.run_id, revision:current.revision, audio_mode:'silent', review_points:[],
+  })).json();
+  assert.equal(restartedVideo.stage,7);
+  assert.equal(restartedVideo.run_inputs[0].sha256,digest(revisedText));
+});
+
 test('confirmed playable sample is frozen and passed to full production', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'讲解缓存', formats:['portrait_3_4']});

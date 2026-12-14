@@ -220,7 +220,7 @@ function steps() {
   sidebar.replaceChildren(...groups.map((group, index) => {
     const button = document.createElement('button'); button.type = 'button';
     const checked = manual && group.length > 1 ? [9] : group;
-    const done = checked.every(stage => stageResult(stage) || readableSourceStage(stage));
+    const done = checked.every(stage => stageResult(stage) || (readableSourceStage(stage) && !plannedSteps?.includes(stage)));
     const target = !manual && group.includes(active) ? active : demo ? group[0]
       : group.find(stage => stage === task?.stage) ?? group.findLast(canViewStage);
     button.className = `live-step ${done ? 'done' : ''} ${group.includes(active) ? 'active' : ''}`;
@@ -436,15 +436,19 @@ function renderNarrationSource(imported) {
   });
 }
 
-function renderImportedSource(stage) {
+function renderImportedSource(stage, candidate) {
   const panel = $('#imported-source');
   const source = task?.plan?.start_from;
   const imported = task?.artifacts?.find(artifact => artifact.source === 'user' && artifact.type === source);
-  const inlineNarration = source === 'narration' && stage === 4;
+  const narration = source === 'narration';
+  const revisedNarration = narration && (candidate?.stage === 4 || Boolean(resultCandidate(4)));
+  const inlineNarration = narration && stage === 4 && !revisedNarration;
   renderNarrationSource(inlineNarration ? imported : null);
   panel.hidden = inlineNarration || !imported || !['topic', 'narration'].includes(source);
   const key = !panel.hidden ? `${task.task_id}/${imported.artifact_id}/${imported.version}` : '';
-  const currentSource = manualTask() && providedStage(stage);
+  const currentSource = manualTask() && providedStage(stage) && !revisedNarration;
+  if (key) $('#imported-source-label').textContent = narration
+    ? (revisedNarration ? '原始口播稿' : '本次使用的口播稿') : '本次使用的选题';
   if (panel.dataset.artifact === key) {
     if (panel.dataset.active !== String(currentSource)) panel.open = currentSource;
     panel.dataset.active = String(currentSource);
@@ -460,9 +464,7 @@ function renderImportedSource(stage) {
     return;
   }
 
-  const narration = source === 'narration';
   const route = `/api/tasks/${task.task_id}/inputs/${imported.artifact_id}`;
-  $('#imported-source-label').textContent = narration ? '本次使用的口播稿' : '本次使用的选题';
   body.textContent = imported.content ?? '';
   let loading = false, loaded = Boolean(imported.content);
   panel.ontoggle = async () => {
@@ -798,14 +800,17 @@ function renderStageReview(stage, reviewing) {
     $('#course-name').hidden = !name;
   }
   const importedView = readableSourceStage(stage);
-  $('#feedback-form').hidden = importedView;
-  $('#review-footer').hidden = !task || (importedView && !nextStep(stage)) || (!manualTask() && task.plan?.steps.length === 0);
+  const narrationFeedback = importedView && stage === 4;
+  const sourceOnly = importedView && !narrationFeedback;
+  $('#feedback-form').hidden = sourceOnly;
+  $('#review-footer').hidden = !task || (sourceOnly && !nextStep(stage))
+    || (!narrationFeedback && !manualTask() && task.plan?.steps.length === 0);
 }
 
 function render() {
   bilibili.sync(demo ? null : task);
   $('#demo-feedback-history').hidden = !demo || task?.stage !== 3;
-  if (viewedStage && !canViewStage(viewedStage)) viewedStage = null;
+  if (viewedStage && (viewedStage === task?.stage || !canViewStage(viewedStage))) viewedStage = null;
   $('#demo-toggle').textContent = demo ? '返回工作台' : '查看演示';
   const stage = viewedStage ?? task?.stage ?? entryStage;
   const courseView = stage === 1;
@@ -838,7 +843,7 @@ function render() {
   $('#stage-workspace').hidden = !task || (!visible && readableSourceStage(stage)) || task.plan?.steps.length === 0;
   renderStageReview(stage, reviewing);
   continueForm.hidden = !(task && settings.show(continueForm, next?.goal, task));
-  renderImportedSource(stage);
+  renderImportedSource(stage, visible);
   steps();
   renderVideoWorkspace(inVideo, visible, inlineDelivery && !manualTask());
   if (!task) {
