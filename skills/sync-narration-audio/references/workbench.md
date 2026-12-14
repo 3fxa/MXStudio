@@ -1,10 +1,10 @@
-# MXStudio 确认稿与 Motion 接入
+# MXStudio 口播稿版本与 Motion 接入
 
 工作台第 7 步的配音由当前 Agent 执行。整片只用一个音色，旁白与曦曦默认都使用清禾（`qinghe`）。用户明确指定其他声音时，同一个声音用于全部台词。未要求配音时继续无声制作。
 
-## 1. 取得确认版本
+## 1. 读取任务绑定的稿件
 
-工作台在启动第7步时，将第4步已确认的 `narration.md` 从不可变候选快照复制到本任务 `voice-input/<run_id>/`。`context.json` 记录 task_id、run_id、revision、candidate_id、候选哈希和原稿文件哈希。未确认的 workspace/narration.md 不作为配音来源；返修后使用本轮新 run_id 的输入。没有确认稿时不能开始声音生成。
+工作台启动动画制作时，将任务绑定的 `narration.md` 从不可变口播快照复制到 `voice-input/<run_id>/`。`context.json` 记录 task_id、run_id、revision 和原稿哈希。新任务包含产物 ID 与版本，历史任务可继续按确认的候选 ID 和哈希定位。用户导入的稿件可直接使用。返修时读取新 run_id 中的版本。
 
 在任务 workspace 中，使用本 Skill 内 scripts 目录的绝对路径。下例用 <SCRIPT_DIR> 表示该目录：
 
@@ -13,7 +13,7 @@ python <SCRIPT_DIR>/workbench.py prepare --context voice-input/<run_id>/context.
 python <SCRIPT_DIR>/voice_sync.py render --input voice-request-r1.json --out voice-r1
 ```
 
-prepare 会验证文件哈希并保留完整口播及角色，默认不改写读法。包含公式、制作备注的稿件会明确报错；先由 Agent 提取真正要朗读的内容并核对确认版本，不让程序猜测。自动准备的 request 带有 workbench 来源信息；修改台词时重新核对确认，不手工伪造来源哈希。第4步的稿件应以口播正文为主，画面备注放 storyboard.md。
+`prepare` 会验证文件哈希并保留完整口播及角色。含公式、代码块或制作备注的稿件需要先明确可朗读部分。配音请求携带 `workbench` 来源信息。修改台词时使用新的口播产物版本。画面备注单独保存在 `storyboard.md`。
 
 模型与环境按 engines.md 提前准备；下载命令先复用本地缓存，不会在 render 时偷偷下载。工作台后台只能在任务 workspace 写入，因此安装环境、登记个人声音及下载权重应在运行工作台前完成。清禾的参考录音随包分发，运行时只读，无需在用户数据目录额外注册。
 
@@ -29,7 +29,7 @@ render 默认要求强制对齐模型。缺少模型或对齐失败时返回具�
 python <SCRIPT_DIR>/workbench.py bind-motion --workspace . --context voice-input/<run_id>/context.json --bundle voice-r1 --plan motion/portrait-draft.json --out motion/portrait.json
 ```
 
-适配器验证确认稿来源、音频/字幕/事件哈希和实际时长，把全局字幕切为每镜的局部时间，写入 audio 相对 WAV 路径。输出 voice_sync 元数据保留候选 ID、对齐方法/粒度和事件，供画面/角色复核。镜头跨度不符、音频-only、旧版本对齐、不同确认稿或输出覆盖均拒绝，不整体倍速或伪造时刻。
+适配器验证稿件版本、音频、字幕和事件哈希与实际时长，把全局字幕切为每镜的局部时间，写入 `audio` 相对 WAV 路径。输出 `voice_sync` 记录绑定的口播产物版本、对齐方法、时间粒度和事件。历史稿件保留候选 ID。重复覆盖、未对齐音轨、不同口播版本和镜头时长不符都会报错。
 
 ## 3. 返回与审阅
 

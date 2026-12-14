@@ -161,7 +161,7 @@ def normalize(source, target, rate=1.0):
     audio_info(target)
 
 
-def prepare(args):
+def prepare(args, *, workbench=None):
     source = Path(args.source)
     if source.suffix.lower() == '.json':
         request = read(source)
@@ -196,6 +196,8 @@ def prepare(args):
                    'confirmed': args.confirmed, 'source_sha256': file_hash(source),
                    'script_sha256': digest(lines), 'lines': lines,
                    'voices': {'narrator': args.narrator, 'xixi': args.character}, 'cues': []}
+        if workbench is not None:
+            request['workbench'] = workbench
         validate_request(request)
     if Path(args.out).exists():
         raise VoiceError('Request output exists; choose a new revision filename')

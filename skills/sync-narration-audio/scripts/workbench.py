@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confirmed-script and real-audio adapters for MXStudio. No model inference here."""
+"""Versioned narration and real-audio adapters for MXStudio."""
 import argparse
 import json
 import math
@@ -8,7 +8,7 @@ import sys
 from types import SimpleNamespace
 
 from voice_sync import prepare, read, dump
-from timing import VoiceError, file_hash, audio_info, identifier
+from timing import VoiceError, file_hash, audio_info, identifier, workbench_artifact_binding
 
 DEFAULT_WORKBENCH_VOICE = 'qinghe'
 
@@ -27,30 +27,29 @@ def inside(root, relative):
     return current
 
 
-def confirmed_input(context_file):
+def bound_input(context_file):
     context_file = Path(context_file).resolve()
     context = read(context_file)
-    if context.get('schema_version') != 1 or context.get('confirmed') is not True:
-        raise VoiceError('An approved workbench script is required')
+    if context.get('schema_version') != 1 or not (workbench_artifact_binding(context) or context.get('confirmed') is True):
+        raise VoiceError('A workbench narration version is required')
     source = inside(context_file.parent, context['script_file'])
     if file_hash(source) != context['source_sha256']:
-        raise VoiceError('Approved script hash differs from snapshot')
+        raise VoiceError('Narration hash differs from snapshot')
     return context, source
 
 
 def prepare_workbench(args):
-    context, source = confirmed_input(args.context)
+    context, source = bound_input(args.context)
     identifier(args.narrator)
     if args.character is not None and args.character != args.narrator:
         raise VoiceError('工作台配音只使用一个音色，请用 --voice 选择整片音色')
-    result = prepare(SimpleNamespace(source=str(source), out=args.out,
+    provenance = {key: context[key] for key in (
+        'task_id', 'run_id', 'revision', 'candidate_id', 'candidate_sha256',
+        'artifact_id', 'artifact_version', 'source_sha256') if key in context}
+    return prepare(SimpleNamespace(source=str(source), out=args.out,
         script_id='workbench-' + context['task_id'], revision=str(context['revision']),
-        confirmed=True, narrator=args.narrator, character=args.narrator))
-    request = read(args.out)
-    request['workbench'] = {key: context[key] for key in (
-        'task_id', 'run_id', 'revision', 'candidate_id', 'candidate_sha256', 'source_sha256')}
-    dump(args.out, request)
-    return result
+        confirmed=context.get('confirmed') is True, narrator=args.narrator, character=args.narrator),
+        workbench=provenance)
 
 
 def bind_motion(args):
@@ -69,10 +68,11 @@ def bind_motion(args):
     script = read(inside(workspace, str(Path(args.bundle) / 'script.json')))
     if manifest.get('script_sha256') != script.get('script_sha256'):
         raise VoiceError('Audio and script versions differ')
-    context, _ = confirmed_input(inside(workspace, args.context))
+    context, _ = bound_input(inside(workspace, args.context))
     provenance = script.get('workbench', {})
-    if any(provenance.get(key) != context[key] for key in ('task_id', 'candidate_id', 'candidate_sha256', 'source_sha256')):
-        raise VoiceError('Audio was not generated from this approved workbench script')
+    keys = ('artifact_id', 'artifact_version') if workbench_artifact_binding(context) else ('candidate_id', 'candidate_sha256')
+    if any(not context.get(key) or provenance.get(key) != context[key] for key in ('task_id', 'source_sha256', *keys)):
+        raise VoiceError('Audio was not generated from this bound workbench narration')
     captions = read(inside(workspace, str(Path(args.bundle) / 'captions.json')))
     events = read(inside(workspace, str(Path(args.bundle) / 'cue-events.json')))
     if any(data.get('audio_sha256') != sha for data in (captions, events)):
@@ -103,9 +103,10 @@ def bind_motion(args):
         offset = end
     plan['audio'] = audio.relative_to(workspace).as_posix()
     plan['voice_sync'] = {'schema_version': 1, 'audio_sha256': sha,
-        'script_sha256': manifest['script_sha256'], 'candidate_id': context['candidate_id'],
+        'script_sha256': manifest['script_sha256'],
         'method': alignment.get('method'), 'granularity': alignment.get('granularity'),
         'events': events['events'], 'reviewed': False}
+    plan['voice_sync'].update({key: context[key] for key in (*keys, 'source_sha256')})
     output = workspace / args.out
     if Path(args.out).is_absolute() or '..' in Path(args.out).parts or output.exists():
         raise VoiceError('Choose a new workspace-relative output filename')

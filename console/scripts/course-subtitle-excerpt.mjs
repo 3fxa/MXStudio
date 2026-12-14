@@ -90,7 +90,8 @@ export function courseSubtitleExcerpt(task, taskDirectory, message) {
   const approved = approvedCourseTranscript(task);
   if (!approved) return '';
 
-  const topic = task.decisions.find(item => item.stage === 2)?.choice || '';
+  const topic = task.artifacts?.findLast(item => item.type === 'topic' && item.state === 'current')?.content
+    || task.decisions.find(item => item.stage === 2)?.choice || '';
   const cues = sourceCues(task, taskDirectory, approved.candidate.run_id);
   const matches = [...new Set(excerpt(cues, directive, topic))].map(cue => ({
     time:cue.time, subtitle:cue.text.slice(0, 180)

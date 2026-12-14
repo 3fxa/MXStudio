@@ -20,7 +20,7 @@
 | POST /api/host/models/register | 宿主启动时登记 `{current_model, models}`。每次登记都恢复为跟随该会话 |
 | POST /api/host/models | 网页提交 `{selected_model}`。可选已登记的模型 ID，或传 `null` 恢复跟随会话 |
 | GET /api/tasks | 列出本机任务 |
-| POST /api/tasks | 创建。使用 `course_material` 提交课程链接、原文或字幕，使用 `request` 提交制作要求，两项至少填写一项。另可传 `platforms`、`formats`。旧客户端仍可通过 `request` 提交整段内容。 |
+| POST /api/tasks | 按输入和交付目标创建任务。`auto_start: true` 在创建后立即启动。旧客户端可继续使用 `course_material` 或 `request`。 |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
 | POST /api/tasks/{task_id}/start | 启动或重试当前阶段。课程字幕扫码后可传原 `run_id` 防止重复启动，也可传 `skip_bilibili_login: true` 使用现有课程资料 |
@@ -30,6 +30,7 @@
 | POST /api/bilibili/logout | 清除本机工作台的 B 站登录状态。请求体 `{}` |
 | GET /api/tasks/{task_id}/events?after=N | SSE，递增event_id；也接受Last-Event-ID |
 | POST /api/tasks/{task_id}/approve | 确认当前候选并开始下一阶段 |
+| POST /api/tasks/{task_id}/continue | 按用户操作将已完成的逐步任务延伸到下一个创作环节，传当前 `run_id` 和 `revision`，从选题继续时可传 `choice` |
 | POST /api/tasks/{task_id}/feedback | 停止当前执行，保存意见，返修指定阶段 |
 | POST /api/tasks/{task_id}/retry | 传 `run_id`、`revision`、已到达的 `target_stage`，从该阶段重新生成 |
 | POST /api/tasks/{task_id}/fork | 传 `run_id`、`revision`、`target_stage` 和 UUID `client_request_id`。新建分叉任务并启动目标阶段。同编号及同参数返回同一任务 |
@@ -37,18 +38,41 @@
 | POST /api/tasks/{task_id}/motion | 打开本任务原生 Motion 进度窗；可传 `format` 和 `view_stage`（5 或 6）查看历史风格候选或动态短段 |
 | GET /api/tasks/{task_id}/motion-state | 读取原生制作进度、镜头、版本 |
 | GET /api/tasks/{task_id}/artifacts/{candidate_id}/{sha256} | 下载候选附件快照，不能执行HTML/JS |
-| GET /api/tasks/{task_id}/publishing-materials/{candidate_id} | 读取第 9 步小红书候选的 `title`、`content`、`raw_copy` 与附件 `cover`、`video`。附件有 `path` 和 `sha256`，缺失时为 `null` |
+| GET /api/tasks/{task_id}/inputs/{artifact_id} | 下载已导入的文件快照，响应前核对内容哈希 |
+| GET /api/tasks/{task_id}/publishing-materials/{candidate_id} | 读取小红书发布候选（旧流程第 9 步，逐步流程第 10 步）的 `title`、`content`、`raw_copy` 与附件 `cover`、`video`。附件有 `path` 和 `sha256`，缺失时为 `null` |
 | POST /api/tasks/{task_id}/reveal-artifact | 传 `candidate_id` 和 `sha256`。在工作台所在电脑的文件管理器中定位候选的封面或视频，成功返回 `opened: true` |
 | GET /api/tasks/{task_id}/host-stage | 读取当前任务状态和待执行阶段，无可领取阶段时 `stage` 为 `null` |
 | POST /api/tasks/{task_id}/host-stage | 使用 `{run_id, result}` 提交本轮候选或阻塞原因。指定了制作模型的阶段提交候选还需传入同级 `model`，接收成功返回 202 |
 
 `platforms`：xhs / bili / douyin / channels，多选；`formats`：portrait / portrait_3_4 / landscape / square，多选。新任务保存 `workflow: mxstudio-materials-v1`。旧任务按其原阶段编号解释。新任务不接受草稿保存选项。
 
+## 制作入口与产物
+
+显式任务通过 `start_from` 指定入口，`goal` 指定本次交付。`request` 保存制作要求。课程输入填 `course_material`。已有选题填 `inputs: [{"type":"topic","content":"选题正文"}]`，已有口播稿填 `inputs: [{"type":"narration","content":"口播正文"}]`，也可由 CLI 从文件读取。`review_points` 可指定 `course_outline`、`topics`、`research_plan`、`narration`、`short_preview`、`editable_project`、`final_preview` 和 `publishing_materials`，也可传空数组。默认的课程完整流程保留原有确认节点。视频任务可提供 `audio_mode: "generate"` 或 `"silent"`。
+
+| 能力 | 所需输入 | 产物 | 本次可用方式 |
+| --- | --- | --- | --- |
+| 课程理解 | 课程链接、原文或字幕 | 大纲、可取得的逐字稿 | `course` 入口，`course_outline` 目标 |
+| 选题 | 课程资料 | 选题列表及各题知识点 | `course` → `topics`，生成后即可交付列表 |
+| 研究计划 | 已选选题 | 讲解结构、技术依据 | `topic` → `research_plan`，也可沿完整课程流程生成 |
+| 口播写作 | 已选选题或研究计划 | `narration.md` | `topic` → `narration`，完整流程也支持从计划写稿 |
+| 分镜设计 | 口播稿 | 镜头清单、台词及画面时序 | 与动画制作一起执行 |
+| 配音 | 已绑定版本的口播稿 | 音轨、字幕、时间戳 | 有声视频的制作输入 |
+| 动画制作 | 口播稿和适用的音画素材 | 可编辑动画工程 | `narration` 入口可直接制作，按需制作动态短段 |
+| 视频渲染 | 动画工程、画幅和预览版本 | 预览、各画幅 MP4 | `video` 目标交付 MP4 和 `MXStudio-project.zip` |
+| 视频审查 | 整片预览 | 对应版本、镜头、秒数的反馈 | 最终预览和反馈接口 |
+| 视频返修 | 工程候选、反馈 | 新工程及预览版本 | 反馈指定已执行环节，旧候选保留 |
+| 发布材料 | 口播稿、确认的预览及目标平台 | 封面、各平台文案、视频 | `publishing_materials` 目标或原课程完整流程 |
+
+`task.plan` 保存入口、目标、参与制作的步骤和确认点。步骤编号沿用历史接口，调用方可从 `plan.steps` 得知本任务有哪些阶段。`task.artifacts` 记录产物 ID、类型、来源、版本、内容或任务相对路径、哈希、依赖和确认状态。导入材料以用户提供的版本为制作依据。`task.decisions` 是用户确认，`task.accepted` 是工作台校验通过后采用的候选引用。`candidate`、`advanced`、`completed` 等事件分别反映等待确认、自动进入本次目标内部的下一步或完成。省略显式任务字段时保留旧客户端的阶段和审批行为。
+
+网页新任务使用 `progression: "manual"`。例如从左侧口播稿入口创建时传 `start_from: "narration"` 和原稿，原稿保存后当前任务为 `complete`。此时 `task.next` 告知下一项可开始的创作环节。只有调用 `/continue` 才会延伸当前任务。进入视频制作时可在同一次请求指定 `formats`、`audio_mode` 和 `review_points`，进入发布材料时可指定 `platforms`。视频制作包含动画、预览和导出，完成后可下载成片和工程。继续到发布材料时复用该视频版本。
+
 界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步制作代表短段后直接提交工程供用户确认视觉风格，Agent 不自行截图、看图或播放检查；工作台仍做必要的文件校验和预览渲染，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
 
-小红书材料页读取当前或已交付的第 9 步候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希，调用方无需传入文件系统路径。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
+小红书材料页读取当前或已交付的发布候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
 
-视频阶段由本机 runner 接收当前 Agent 的结构化结果并完成原生渲染，未经过该渲染的直接结果提交不能通过视频阶段。所有真实任务的创作决策仍由网页确认。
+视频阶段由本机 runner 校验 Agent 的动画结果并完成原生渲染。显式任务的最终预览由工作台准备，`video` 目标的导出也由工作台直接执行。启用预览确认时，工作台等待用户决定。
 
 确认请求示例
 
@@ -80,7 +104,7 @@
 
 正式任务第 1–2 步使用 `select-course-topics`。第 1 步取得字幕或已有转写时，将去掉时间戳的完整逐字稿保存为 `course/<run_id>/course-transcript.md` 并列入 `artifacts`，`content` 按讲授顺序列出课程大纲，简记来源、资料范围及缺口。界面同时显示大纲和逐字稿附件快照。B 站字幕由工作台直接获取，当前 Agent 根据取得的资料整理课程输入。第 2 步优先使用已确认的逐字稿，候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
-第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文，配音和平台文案参考同一份确认稿。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。第 7 步从已确认短段的附件快照接续制作。
+第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文。配音、动画、平台文案可以使用已导入的原稿或已确认的生成稿。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。安排了动态短段时，第 7 步从对应快照接续制作。
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
@@ -112,7 +136,7 @@
 
 ## 本地 voice-sync 接入
 
-第7步启动时，执行器通过 `console/scripts/voice-context.mjs` 校验第4步确认记录与 narration.md 附件哈希，写入本轮 workspace/voice-input/<run_id>/narration.md 和 context.json。副本携带任务、run、候选和原稿版本，不读取正在编辑的草稿，不生成新的审批。没有确认稿时不伪造内容。
+视频制作启动时，执行器通过 `console/scripts/voice-context.mjs` 校验绑定口播稿的快照哈希，写入本轮 `workspace/voice-input/<run_id>/narration.md` 和 `context.json`。导入稿从产物记录解析，生成稿从确认的候选快照解析。两条路径都以绑定版本处理配音和返修。
 
 用户要求配音时，Agent 调用 [voice-sync](../skills/sync-narration-audio/SKILL.md) 和 [工作台适配脚本](../skills/sync-narration-audio/references/workbench.md)。声音先生成并对齐，画面再按真实时间编排，bind-motion 把同版本 WAV、字幕与动作锚点接到 motion/<format>.json，由既有制作器继续预览与导出。未要求配音时不触发生成。缺少模型/权限/可靠时间戳时报告具体阻塞，不把已有无声预演时间冒充实录。
 

@@ -3,8 +3,8 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { workflow } from '../public/production-workflow.mjs';
-import { digest, requireThat, safeFile } from './agent-store.mjs';
+import { digest, requireThat, safeFile, selectedCandidate } from './agent-store.mjs';
+import { publishingStage } from './task-plan.mjs';
 
 const runCommand = promisify(execFile);
 
@@ -31,11 +31,10 @@ function parseCopy(markdown) {
 }
 
 function delivery(task, candidateId) {
-  requireThat(task.workflow === workflow && task.stage === 9 && task.platforms.includes('xhs'), '当前任务没有小红书发布材料', 404);
-  const approved = task.status === 'complete' && task.decisions.find(item => item.stage === 9);
-  const candidate = task.status === 'waiting' ? task.candidate : approved && task.candidates.find(item =>
-    item.candidate_id === approved.candidate_id && item.sha256 === approved.sha256);
-  requireThat(candidate?.stage === 9 && candidate.candidate_id === candidateId && /^[a-f0-9-]{36}$/.test(candidateId),
+  requireThat(publishingStage(task) && task.platforms.includes('xhs'), '当前任务没有小红书发布材料', 404);
+  const candidate = task.status === 'waiting' ? task.candidate
+    : task.status === 'complete' && selectedCandidate(task, task.stage);
+  requireThat(candidate?.stage === task.stage && candidate.candidate_id === candidateId && /^[a-f0-9-]{36}$/.test(candidateId),
     '发布材料版本已更新，请刷新后重试', 409);
   const find = name => candidate.artifacts.find(item => item.path === name);
   const video = ['portrait_3_4', ...task.formats].map(format => find(`video-${format}.mp4`)).find(Boolean) || null;

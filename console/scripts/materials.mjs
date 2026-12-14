@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
-import { zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 export function imageType(file) {
   if (
@@ -53,29 +53,21 @@ export function validateStage(task, choices, files, preview) {
   }
 }
 
-// Package exactly the validated snapshot bytes, never the mutable workspace or a model-supplied archive.
-export function createMaterials(task, files) {
-  const required = [
-    ...task.formats.map((f) => "video-" + f + ".mp4"),
-  ];
-  const cover = files.find(
-    (f) => /^cover\.(png|jpe?g)$/i.test(f.path) && imageType(f),
-  );
-  if (!cover) throw Error("材料包缺少有效封面");
-  required.push(cover.path, ...task.platforms.map((p) => "copy-" + p + ".md"));
-  const members = required.map((name) => {
+function requiredMembers(files, required, label) {
+  return required.map((name) => {
     const matches = files.filter((f) => f.path === name);
     if (
       matches.length !== 1 ||
       !matches[0].bytes.length ||
       (name.endsWith(".md") && !matches[0].bytes.toString("utf8").trim())
     )
-      throw Error("材料包缺少唯一有效的 " + name);
+      throw Error(label + "缺少唯一有效的 " + name);
     return matches[0];
   });
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "mxstudio-materials-"),
-  );
+}
+
+function validateVideos(task, members) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mxstudio-videos-"));
   try {
     for (const member of members.filter(({ path }) => path.endsWith(".mp4")))
       fs.writeFileSync(path.join(directory, member.path), member.bytes);
@@ -90,10 +82,8 @@ export function createMaterials(task, files) {
           "file,pipe",
           "-f",
           "mov",
-          "-select_streams",
-          "v:0",
           "-show_entries",
-          "stream=width,height:format=duration",
+          "stream=codec_type,width,height:format=duration",
           "-of",
           "json",
           video,
@@ -103,7 +93,7 @@ export function createMaterials(task, files) {
       if (probe.error?.code === "ENOENT")
         throw Error("需要安装 ffprobe 以检查成片");
       const info = probe.status === 0 && JSON.parse(probe.stdout);
-      const { width, height } = info?.streams?.[0] || {};
+      const { width, height } = info?.streams?.find(stream => stream.codec_type === "video") || {};
       const [w, h] = { portrait: [9, 16], portrait_3_4: [3, 4], landscape: [16, 9], square: [1, 1] }[
         format
       ];
@@ -114,10 +104,42 @@ export function createMaterials(task, files) {
         !(Number(info?.format?.duration) > 0)
       )
         throw Error("成片不可播放或画幅不符：" + format);
+      if (task.plan?.audio_mode === "generate" && !info.streams.some(stream => stream.codec_type === "audio"))
+        throw Error("成片缺少配音轨：" + format);
     }
-    const entries = Object.fromEntries(members.map(({ path, bytes }) => [path, bytes]));
-    return { path: "MXStudio.zip", bytes: zipSync(entries, { level: 0 }), members };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+}
+
+const videoFiles = task => task.formats.map(format => `video-${format}.mp4`);
+
+// Package exactly the validated snapshot bytes, never the mutable workspace or a model-supplied archive.
+export function createMaterials(task, files) {
+  const cover = files.find(file => /^cover\.(png|jpe?g)$/i.test(file.path) && imageType(file));
+  if (!cover) throw Error("材料包缺少有效封面");
+  const names = [...videoFiles(task), cover.path, ...task.platforms.map(platform => `copy-${platform}.md`)];
+  const members = requiredMembers(files, names, "材料包");
+  validateVideos(task, members);
+  const entries = Object.fromEntries(members.map(({ path, bytes }) => [path, bytes]));
+  return { path: "MXStudio.zip", bytes: zipSync(entries, { level: 0 }), members };
+}
+
+export function validateVideoDelivery(task, files) {
+  const members = requiredMembers(files, [...videoFiles(task), "MXStudio-project.zip"], "视频交付");
+  const entries = new Set();
+  try {
+    unzipSync(members.at(-1).bytes, {filter(entry) {
+      if (entry.originalSize > 0) entries.add(entry.name);
+      return false;
+    }});
+  } catch {
+    throw Error("可编辑工程 ZIP 无法读取");
+  }
+  const sources = [...entries].filter(name => name.startsWith("source/"));
+  if (!entries.has("narration.md") || !sources.some(name => /\.m?js$/i.test(name)) || task.formats.some(format =>
+    !sources.some(name => name.endsWith(`/${format}.json`)) ||
+    ["index.html", "editor.json", "scene.json"].some(file => !entries.has(`preview/${format}/${file}`))))
+    throw Error("可编辑工程 ZIP 缺少工程入口或配置");
+  validateVideos(task, members);
 }

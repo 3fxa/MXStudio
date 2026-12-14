@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
 import { courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
+import { selectedCandidate } from "./agent-store.mjs";
 
 const subtitleTiming = /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m;
 const webVttHeader = /^\uFEFF?WEBVTT(?:[ \t][^\n]*)?$/m;
@@ -14,10 +15,7 @@ export function hasSubtitleCues(text) {
 
 export function approvedCourseTranscript(task) {
   if (task.workflow !== workflow) return;
-  const decision = task.decisions?.find(item => item.stage === 1);
-  if (!decision) return;
-  const candidate = task.candidates?.find(item => item.stage === 1
-    && item.candidate_id === decision.candidate_id && item.sha256 === decision.sha256);
+  const candidate = selectedCandidate(task, 1);
   const artifact = candidate?.artifacts?.find(file => file.path === courseTranscriptPath(candidate.run_id));
   if (artifact) return { candidate, artifact };
 }

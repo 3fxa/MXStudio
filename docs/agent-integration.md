@@ -6,7 +6,7 @@
 
 在源码或安装包的根目录运行。首次使用按[安装说明](install.md)准备依赖。由宿主直接执行 `node scripts/start.mjs --background --port 0`，再用宿主的浏览器打开启动器返回的完整链接。同一任务目录再次启动会复用当前服务。
 
-1. 用户在网页创建或选择任务。运行 `node scripts/host.mjs list` 找到对应的任务编号。
+1. 用户在网页创建或选择任务，运行 `node scripts/host.mjs list` 找到对应的任务编号。Agent 也可以直接创建并启动任务。
 2. 运行 `node scripts/host.mjs wait <task_id>`。有工作时读取返回的 `stage.prompt`、`schema`、`workspace` 和 `required_artifacts`。已有任务可随时用 `read <task_id>` 查询。单次等待最多约 45 秒，返回空阶段时按任务状态决定是否继续等待。
 3. 在本轮工作目录完成制作，按该阶段的 schema 将候选或阻塞原因存为 JSON。运行 `node scripts/host.mjs submit <task_id> <run_id> <结果.json>`。工作台校验结果、冻结附件，并在视频阶段渲染预览。
 4. 用户在网页查看候选并选择确认或返修。持续制作时继续等待同一个任务，按新一轮的运行编号提交。若收到 409，应重新读取当前阶段，避免用旧稿覆盖返修稿。
@@ -14,6 +14,34 @@
 CLI 自动读取工作台的本机连接信息。直接使用 HTTP 的宿主也可以通过同一端口读取任务、获取阶段、提交结果。请求体和事件流见 [工作台接口](workbench-api.md)。设置自定义数据目录时，服务和 CLI 使用相同的 `XIXI_DATA_DIR`。服务重启后，网页可重试中断的任务。提交响应中断时，先用 `read` 确认原任务状态和当前运行编号。
 
 结果对象包含 `kind`、`summary`、`content`、`choices`、`artifacts`。选题的 `choice_details` 与选项一一对应。附件路径相对于本轮工作目录，所缺的输入或执行条件写入 `blocked` 结果。
+
+## 从已有口播稿直接制作
+
+将任务 JSON 和原稿放在宿主可读取的位置。例如 `task.json` 引用同目录下的 `narration.md`。
+
+```json
+{
+  "schema_version": 1,
+  "start_from": "narration",
+  "inputs": [{"type": "narration", "file": "narration.md"}],
+  "goal": "video",
+  "formats": ["portrait_3_4"],
+  "audio_mode": "generate",
+  "review_points": ["final_preview"]
+}
+```
+
+```sh
+node scripts/host.mjs create /path/to/task.json --start
+node scripts/host.mjs wait <task_id>
+node scripts/host.mjs get <task_id>
+```
+
+CLI 将 `inputs[].file` 相对于任务 JSON 解析并读取。HTTP 调用和 CLI 均可直接传 `inputs[].content`。工作台保存原稿快照，按其版本制作动画与配音。`final_preview` 会停在最终预览，可在确认前按镜头或秒数提出返修。用户授权自动完成时可传 `review_points: []`。任务目标为 `video` 时工作台直接导出 MP4 和可编辑工程 ZIP，调用 `get` 可读取附件 ID，网页和 [候选附件接口](workbench-api.md) 均可下载。
+
+其他入口使用 `start_from: "course"` 或 `"topic"`。课程资料填 `course_material`，已有选题填 `inputs: [{"type":"topic","content":"选题正文"}]`。例如指定 `goal: "topics"` 只获取选题，指定 `goal: "narration"` 从已给选题直接写稿。省略新字段可使用原有完整流程。
+
+如果用户希望先保存当前结果，再决定是否继续，创建时增加 `progression: "manual"`。`get` 返回当前结果及 `task.next`。用户确认继续时，运行 `node scripts/host.mjs continue <task_id> <next.json>`，在 `next.json` 中传当前 `run_id`、`revision`，以及本步需要的选题或制作设置。工作台网页用同一个接口处理「下一步」。
 
 ## 选择制作模型
 

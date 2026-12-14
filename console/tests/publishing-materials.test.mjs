@@ -9,6 +9,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { digest } from '../scripts/agent-store.mjs';
+import { publishingMaterials } from '../scripts/publishing-materials.mjs';
+import { workflow } from '../public/production-workflow.mjs';
+import { renderMedia } from '../scripts/motion-render.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const title = '为什么缓存可以减少重复计算？';
@@ -156,4 +159,51 @@ test('legacy unstructured copy is returned for manual use', async t => {
   const result = await response.json();
   assert.equal(result.raw_copy, markdown);
   assert.equal(result.title, '');
+});
+
+test('manual progression serves the Stage 10 accepted materials without an approval record', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-manual-publishing-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  const video = {candidate_id:randomUUID(), stage:9, sha256:'video'};
+  const materials = {candidate_id:randomUUID(), stage:10, sha256:'materials', artifacts:[
+    {path:'copy-xhs.md', sha256:digest(copy)},
+    {path:'video-portrait_3_4.mp4', sha256:digest(videoBytes)},
+    {path:'cover.png', sha256:digest(coverBytes)},
+  ]};
+  const files = path.join(directory, 'candidates', materials.candidate_id);
+  fs.mkdirSync(files, {recursive:true});
+  fs.writeFileSync(path.join(files, digest(copy)), copy);
+  const task = {workflow, stage:10, status:'complete',
+    plan:{progression:'manual', goal:'publishing_materials', steps:[7,8,9,10]},
+    decisions:[], accepted:[video, materials], candidates:[video, materials], platforms:['xhs'], formats:['portrait_3_4']};
+  const result = publishingMaterials(task, directory, materials.candidate_id);
+  assert.equal(result.title, title);
+  assert.equal(result.video.sha256, digest(videoBytes));
+  assert.throws(() => publishingMaterials(task, directory, video.candidate_id), /版本已更新/);
+});
+
+test('manual publishing keeps the original video bytes and renders a cover from the selected preview', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-publishing-render-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  const preview = {stage:8, candidate_id:randomUUID(), preview_run:randomUUID(), motion_revisions:{square:'1000-0123abcd'}};
+  const project = path.join(directory, 'preview', preview.preview_run, 'square', '.showreel-progress', 'revisions',
+    preview.motion_revisions.square, 'project');
+  fs.mkdirSync(project, {recursive:true});
+  fs.writeFileSync(path.join(project, 'editor.json'), JSON.stringify({size:'96x96', fps:4, duration:1}));
+  fs.writeFileSync(path.join(project, 'index.html'),
+    '<!doctype html><body style="margin:0;background:#432890"><script>window.DUR=1;window.READY=true;window.render=()=>{};</script>');
+  const video = {stage:9, candidate_id:randomUUID(), preview_run:preview.preview_run, sha256:'exported',
+    artifacts:[{path:'video-square.mp4', sha256:digest(videoBytes)}]};
+  const frozen = path.join(directory, 'candidates', video.candidate_id, video.artifacts[0].sha256);
+  fs.mkdirSync(path.dirname(frozen), {recursive:true});
+  fs.writeFileSync(frozen, videoBytes);
+  const task = {workflow, stage:10, status:'running', run_id:randomUUID(), formats:['square'],
+    plan:{progression:'manual', goal:'publishing_materials', steps:[7,8,9,10]}, candidates:[video], decisions:[], accepted:[video]};
+  const events = [];
+  const output = await renderMedia({task, directory, approved:preview, report:message => events.push(message)});
+  assert.deepEqual(output.outputs.map(file => file.path), ['video-square.mp4', 'cover.png']);
+  assert.equal(output.outputs[0].file, frozen);
+  assert.deepEqual(fs.readFileSync(output.outputs[0].file), videoBytes);
+  assert.equal(fs.readFileSync(output.outputs[1].file).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.deepEqual(events, ['正在读取已导出的视频', '正在生成封面']);
 });

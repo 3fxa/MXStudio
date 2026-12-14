@@ -1,8 +1,20 @@
 import path from 'node:path';
 import { requireThat } from './agent-store.mjs';
 import { readCourse } from './course-input.mjs';
-import { courseTranscriptPath } from '../public/production-workflow.mjs';
+import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
+import { publishingStage, videoExportOnly } from './task-plan.mjs';
+
+function workbenchResult(task) {
+  if (task.workflow !== workflow || !task.plan) return null;
+  if (task.stage === 8) return {
+    kind:'candidate', summary:'整片预览', content:'已基于本次动画工程生成整片预览，可播放检查画面、字幕和音轨。', choices:[], artifacts:[],
+  };
+  if (videoExportOnly(task)) return {
+    kind:'candidate', summary:'视频与可编辑工程', content:'已导出所选画幅的 MP4，工程压缩包包含对应的源码、素材和口播稿。', choices:[], artifacts:[],
+  };
+  return null;
+}
 
 // The calling agent reads a stage and writes artifacts in its local workspace.
 // The workbench retains ownership of revisions, human approval and rendering.
@@ -19,15 +31,22 @@ export class HostRunner extends StageRunner {
     const {id, runId} = stage;
     const job = {runId, stage, courseAbort:new AbortController(), stopped:false, ready:false};
     this.jobs.set(id, job);
-    job.done = this.prepareInput(task, job, skipLogin).catch(error => {
+    const builtIn = workbenchResult(task);
+    const progress = (message, client_event_id) => {
+      if (!job.stopped) this.store.progress(id, runId, {message, client_event_id});
+    };
+    job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
+    }).finally(() => {
+      if (builtIn && this.jobs.get(id) === job) this.jobs.delete(id);
     });
   }
 
   async prepareInput(task, job, skipLogin) {
     const {id, runId, runDir} = job.stage;
-    job.required = task.stage === 9 ? task.platforms.map(p => 'copy-' + p + '.md')
+    const needsCopy = publishingStage(task) || (task.workflow !== workflow && task.stage === 9);
+    job.required = needsCopy ? task.platforms.map(p => 'copy-' + p + '.md')
       : task.stage === 4 ? ['narration.md'] : [];
     if (task.stage === 1) {
       const previous = task.candidates.findLast(c => c.stage === 1)?.run_id;

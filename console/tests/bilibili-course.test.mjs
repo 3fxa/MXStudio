@@ -293,7 +293,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const material = page.getByLabel('课程资料', {exact:true});
   const overLimit = '课'.repeat(100_001);
   await request.fill(overLimit);
-  await page.getByRole('button', { name: '开始创作' }).click();
+  await page.getByRole('button', { name: '整理课程资料' }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
   assert.equal((await request.inputValue()).length, overLimit.length);
   assert.equal(api.store.list().length, 0);
@@ -310,7 +310,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.equal(await material.inputValue(), previousMaterial);
   await request.fill('额外要求：用竖屏。');
 
-  await page.getByRole('button', { name: '开始创作' }).click();
+  await page.getByRole('button', { name: '整理课程资料' }).click();
   await page.getByRole('heading', { name: '课程大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.getByText('已提交课程资料',{exact:true}).isVisible(), true);
@@ -323,7 +323,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await material.fill(courseUrl);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#stage-workspace').isVisible(), false);
-  await page.getByRole('button', { name: '开始创作' }).click();
+  await page.getByRole('button', { name: '整理课程资料' }).click();
   await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
   assert.ok(await panel.evaluate(element => Boolean(element.closest('#run-progress'))));
   assert.equal(await page.locator('.output-options').isVisible(), false);
@@ -342,7 +342,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');
   assert.equal((await courseSource.innerText()).trim(), '测试课程名称');
-  assert.equal(await selectedTask.textContent(), '测试课程名称 · 等待你确认');
+  assert.equal(await selectedTask.textContent(), '测试课程名称 · 当前步骤已完成');
   assert.equal(launches[1].task_id, launches[2].task_id);
   assert.notEqual(launches[1].run_id, launches[2].run_id);
   assert.equal(launches[1].course_material, courseUrl);

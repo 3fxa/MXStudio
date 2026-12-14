@@ -30,9 +30,19 @@ def identifier(value):
     return value
 
 
+def workbench_artifact_binding(context):
+    if not isinstance(context, dict):
+        return False
+    return (isinstance(context.get('artifact_id'), str) and bool(context['artifact_id'])
+            and type(context.get('artifact_version')) is int and context['artifact_version'] > 0
+            and bool(re.fullmatch(r'[a-f0-9]{64}', str(context.get('source_sha256')))))
+
+
 def validate_request(request):
-    if request.get('schema_version') != 1 or request.get('confirmed') is not True:
-        raise VoiceError('A confirmed schema_version=1 script is required')
+    workbench = request.get('workbench')
+    bound = workbench_artifact_binding(workbench) and workbench['source_sha256'] == request.get('source_sha256')
+    if request.get('schema_version') != 1 or not (request.get('confirmed') is True or bound):
+        raise VoiceError('A confirmed script or a bound workbench artifact is required')
     identifier(request.get('script_id'))
     if not str(request.get('revision', '')).strip():
         raise VoiceError('Script revision is required')
@@ -51,7 +61,8 @@ def validate_request(request):
         if line['speaker'] not in request.get('voices', {}):
             raise VoiceError('No voice selected for ' + line['speaker'])
     if request.get('script_sha256') != digest(lines):
-        raise VoiceError('Script changed after confirmation; prepare a new confirmed revision')
+        origin = 'confirmation' if request.get('confirmed') is True else 'binding'
+        raise VoiceError('Script changed after ' + origin + '; prepare a new revision')
     cue_ids = set()
     for cue in request.get('cues', []):
         cid = identifier(cue.get('cue_id'))

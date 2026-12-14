@@ -69,6 +69,39 @@ test('production prompts route video stages to their video skills', () => {
   verifyRouting(root);
 });
 
+test('direct production reads bound narration without an earlier short or topic', () => {
+  const task = {workflow, stage:7, run_id:'current-run', decisions:[], candidates:[],
+    request:'用原稿制作一支有声视频',
+    plan:{start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview'], audio_mode:'generate'}};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+  assert.match(prompt, /从稿件直接拆镜并制作动画工程/);
+  assert.match(prompt, /本次需要配音并完成真实音轨对齐/);
+  assert.doesNotMatch(prompt, /第4步确认|待选|读取 approved-sample/);
+});
+
+test('manual publishing reads bound narration and leaves exported video handling to the workbench', () => {
+  const task = {workflow, stage:10, run_id:'current-run', decisions:[], candidates:[],
+    request:'准备发布材料',
+    plan:{start_from:'narration', goal:'publishing_materials', progression:'manual', steps:[7,8,9,10], review_points:[]}};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /发布材料/);
+  assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+  assert.match(prompt, /只提交这些文案附件/);
+  assert.match(prompt, /工作台复用已导出的视频/);
+});
+
+test('manual research receives only the topic selected from generated options', () => {
+  const topics = {candidate_id:'options', stage:2, sha256:'hash', choices:['选中的缓存主题','其他主题']};
+  const task = {workflow, stage:3, decisions:[], candidates:[topics], accepted:[topics], request:'',
+    plan:{start_from:'course', goal:'research_plan', progression:'manual', steps:[1,2,3], review_points:[]},
+    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', details:'用具体请求解释缓存命中'}]};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /选中的缓存主题/);
+  assert.match(prompt, /用具体请求解释缓存命中/);
+  assert.doesNotMatch(prompt, /其他主题/);
+});
+
 test('script stages receive the approved topic and feedback for the current stage', () => {
   const task = {workflow, stage:4, request:'测试课程',
     decisions:[{stage:2, choice:'平均耗时', candidate_id:'topics'}, {stage:3, candidate_id:'plan'}],
