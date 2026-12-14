@@ -67,11 +67,13 @@ node "$SKILL/scripts/render-motion.mjs" check
 
 运行环境已提供 Agent；自行部署时按对应 CLI 文档安装并登录。以 Codex 为例，在 `mxstudio-work` 目录启动 `codex`（Windows 用 `codex.cmd`），按提示登录。无桌面的 Linux 可先运行 `codex login --device-auth`，在另一台设备打开提示的网址完成登录；账户或组织需启用设备码登录。[Codex 登录说明](https://developers.openai.com/codex/auth#login-on-headless-devices)
 
-在 Codex 对话中输入 `/skills`，确认列表里有 `mxstudio-chat`。发送下面的消息即可验证从对话到文件的整条流程。[内置双镜样例](../examples/decoder-next-token/README.md)
+在 Codex 对话中输入 `/skills`，确认列表里有 `mxstudio-chat`。可以先发“帮我做个视频”，附一小段原文。正常情况下第一轮只给资料大纲和推荐选题，选定后展示稿件，确认稿件后展示三个不同镜头的图片，每一步都等你回复。
+
+如需单独测试已有工程的渲染与下载，可在新对话运行下面的样例自检。[内置双镜样例](../examples/decoder-next-token/README.md)
 
 > $mxstudio-chat 请用自带的 Decoder-Only 双镜样例，直接导出第二镜的无声 MP4，检查画幅、帧率和实际时长，告诉我成片路径。
 
-正常结果为 1080×1440、24 fps、12.25 秒，打开答复指向的 `jobs/<任务名>/output/*.mp4` 即可观看。在远程 Linux 上运行时，可用平台文件下载功能。有 SSH 访问权限时，也可以在本地终端执行 `scp 用户@主机:/实际路径/video.mp4 .`，把示例中的路径换成答复的实际文件。后续制作仍在同一对话中确认口播、样片和整片。
+正常结果为 1080×1440、24 fps、12.25 秒，打开答复指向的 `jobs/<任务名>/output/*.mp4` 即可观看。在远程 Linux 上运行时，可用平台文件下载功能。有 SSH 访问权限时，也可以在本地终端执行 `scp 用户@主机:/实际路径/video.mp4 .`，把示例中的路径换成答复的实际文件。样例自检只验证渲染和交付。制作新片时按[分步流程](../SKILL.md#对话流程)确认。
 
 ## 按任务选装
 

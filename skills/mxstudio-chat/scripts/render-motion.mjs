@@ -12,6 +12,8 @@ const ffprobe = process.env.MXSTUDIO_FFPROBE || 'ffprobe';
 const usage = [
   '在当前任务目录执行，输入与输出路径相对任务目录。',
   'render-motion.mjs check',
+  'render-motion.mjs plan <画幅> <清单.json> <关键帧.png> --frame 全片秒数',
+  'render-motion.mjs project <场景工程目录> <关键帧.png> --frame 全片秒数 [--size 1080x1440] [--fps 24]',
   'render-motion.mjs plan <画幅> <清单.json> <成片.mp4> [--start 秒] [--duration 秒]',
   '  [--cover 封面.png] [--rate 倍速]（也可用 --shot N 单独导出一镜）',
   'render-motion.mjs project <场景工程目录> <成片.mp4> [--start 秒] [--duration 秒]',
@@ -123,7 +125,7 @@ async function run() {
   check(command === 'plan' || command === 'project', usage);
   const { values, positionals } = parseArgs({
     args, allowPositionals:true, options:{
-      shot:{type:'string'}, cover:{type:'string'}, rate:{type:'string'}, start:{type:'string'},
+      frame:{type:'string'}, shot:{type:'string'}, cover:{type:'string'}, rate:{type:'string'}, start:{type:'string'},
       duration:{type:'string'}, size:{type:'string'}, fps:{type:'string'}, audio:{type:'string'},
     },
   });
@@ -135,13 +137,17 @@ async function run() {
   } else {
     check(positionals.length === 2 && values.shot === undefined, usage);
   }
+  const frameTime = values.frame === undefined ? undefined : number(values.frame, {zero:true});
+  if (frameTime !== undefined)
+    check(Object.keys(values).every(key => ['frame','size','fps'].includes(key)),
+      '--frame 只导出 PNG，不能同时指定视频、音轨或截取选项');
   const rate = values.rate === undefined ? 1 : number(values.rate);
   check(playbackRates.includes(rate), '视频导出倍速应为 1、1.2、1.5 或 2');
   const rangeStart = values.start === undefined ? 0 : number(values.start, {zero:true});
   let length = values.duration === undefined ? undefined : number(values.duration);
   const { readMotionPlan, createMotionProject, motionRatios } = await import('../runtime/motion/motion-project.mjs');
   const { SceneRenderer } = await import('../runtime/motion/scene-renderer.mjs');
-  const target = output(positionals.at(-1), '.mp4');
+  const target = output(positionals.at(-1), frameTime === undefined ? '.mp4' : '.png');
   const cover = values.cover === undefined ? null : output(values.cover, '.png');
   const temp = fs.mkdtempSync(path.join(path.dirname(target), '.mxstudio-render-'));
   const renderer = new SceneRenderer();
@@ -160,7 +166,7 @@ async function run() {
         shots = [shots[shot - 1]];
         length = shots[0].seconds;
       }
-      if (plan.audio) {
+      if (frameTime === undefined && plan.audio) {
         audio = safeFile(workspace, plan.audio);
         verifyAudio(audio, total, plan.fps);
         if (plan.voice_sync !== undefined)
@@ -178,11 +184,23 @@ async function run() {
       if (values.size !== undefined) config.size = values.size;
       if (values.fps !== undefined) config.fps = number(values.fps);
       if (!config.size || !config.fps) throw Error('无 editor.json 的工程需提供 --size 和 --fps');
-      const defaultAudio = 'audio/final.wav';
-      if (values.audio !== undefined) audio = safeFile(workspace, relative(values.audio));
-      else if (fs.lstatSync(path.join(project, defaultAudio), {throwIfNoEntry:false}))
-        audio = safeFile(project, defaultAudio);
-      if (audio) verifyAudio(audio, config.duration, config.fps);
+      if (frameTime === undefined) {
+        const defaultAudio = 'audio/final.wav';
+        if (values.audio !== undefined) audio = safeFile(workspace, relative(values.audio));
+        else if (fs.lstatSync(path.join(project, defaultAudio), {throwIfNoEntry:false}))
+          audio = safeFile(project, defaultAudio);
+        if (audio) verifyAudio(audio, config.duration, config.fps);
+      }
+    }
+    if (frameTime !== undefined) {
+      const staged = path.join(temp, 'frame.png');
+      await renderer.withProject(project, config, async (frame, duration) => {
+        check(frameTime < duration, '关键帧时间须小于工程时长');
+        fs.writeFileSync(staged, await frame(frameTime));
+      });
+      fs.linkSync(staged, target);
+      console.log(JSON.stringify({output:path.relative(workspace, target), size:config.size, seconds:frameTime}));
+      return;
     }
     if (length === undefined && rangeStart > 0) {
       check(Number.isFinite(config.duration), '缺少工程时长，请为截取区间提供 --duration');

@@ -1,13 +1,13 @@
 # 动画、字幕与成片
 
-从已确认的口播和分镜出发。新稿先做有代表性的 20–30 秒样片，较短任务按实际台词截取。用准备交付的画幅与音轨制作样片。用户在对话确认后，在同一个场景工程里扩展完整视频。用户已经确认过短段或明确授权直接出整片时沿用相应决定。
+每次开始都先看任务的 `status.md`。口播确认后先交付三张关键帧，等用户确认整组后才能制作动态样片。样片也要单独展示并等用户确认，之后才扩展整片。
 
 ## 选模板与安排镜头
 
-1. 先查本次对话的附件、已确认的同系列工程和画幅。需要从头定风格的正式视频，按同一段原文制作三个候选关键帧，可参考[工程蓝图、扁平插画和撞色海报原图](style-directions.md)。用户已确认模板时直接按该版制作动态短段。
+1. 先查本次对话的附件、已确认的同系列工程和画幅，沿用指定风格。没有模板时，参考[风格示例](style-directions.md)选择适合这条内容的一种。选开场问题、核心过程和结论等三个不同镜头，统一画幅、配色、角色和字幕样式。短稿可按三个视觉动作分镜。用户明确限制不足三镜时，先说明冲突，询问是否拆镜。
 2. 按[动态讲解画面制作](scene-direction.md)逐段安排观看焦点，用[镜头表达方法](shot-patterns.md)选动作。可参考 [Transformer v3 的 40 秒原工程](../examples/transformer-v3/README.md)观察四个词如何变成矩阵、匹配分数、权重再汇成输出。KV Cache、Prefill/Decode 与连续批处理另有[可编辑的六镜 SVG 范例](../examples/inference-scenes/README.md)。根据本期口播替换对象与数据。
 3. 用[实现与审片](motion-timing.md)核对逐句状态变化、跨镜位置和动作落点；用[曦曦动作与站位](character-direction.md)排入角色。画幅按已确认要求，无指定可从 1080×1440、24 fps 的 3:4 画布开始。浅底紫绿是历史系列的一种选择，适用于用户指定沿用原基准的任务。
-4. 配音、字幕、角色和镜头共用[同一条音画时间轴](timeline-and-reuse.md)。需要新配音或强制对齐时使用[声音工具](../voice/README.md)。交付样片时一并保留使用的口播、场景、风格帧与已选音轨。后续扩展和返修引用该版本。
+4. 配音、字幕、角色和镜头共用[同一条音画时间轴](timeline-and-reuse.md)。三张图获确认后，需要新配音或强制对齐时使用[声音工具](../voice/README.md)。交付样片时一并保留使用的口播、场景、风格帧与已选音轨。后续扩展和返修引用该版本。
 
 ## 原版场景清单
 
@@ -25,7 +25,9 @@
   "scene": "drafts/v1/scene.js",
   "assets": [],
   "shots": [
-    {"name": "浏览器把图片写入缓存", "seconds": 4, "captions": [[0, 2.5, "浏览器把收到的图片存进本地缓存。"]]}
+    {"name": "第一次访问", "seconds": 4, "captions": [[0, 3.5, "浏览器向服务器请求图片。"]]},
+    {"name": "保存副本", "seconds": 4, "captions": [[0, 3.5, "服务器允许缓存，浏览器存下一份。"]]},
+    {"name": "第二次访问", "seconds": 4, "captions": [[0, 3.5, "副本还新鲜，可以直接用本地的图片。"]]}
   ]
 }
 ```
@@ -36,13 +38,31 @@
 
 角色使用 `headLibrary.createMotion('explain', {...})`，可指定 `viewport: {width, height}`、`targetRect: {x, y, width, height}`、`size`、`startTime`、`duration`、`placement` 和字幕区域的 `avoidRects`。每帧在主画面之后调用返回对象的 `render(ctx, t)`。可用动作还包括 `memory`、`inspiration`、`emphasis`、`warning` 和 `greeting`，其中开场与告别使用 `variant: 'opening'` 或 `'farewell'`。
 
-## 在任务目录后台渲染
+## 口播确认后只导出关键帧
 
-从任务根目录运行，`$SKILL` 为已安装 Skill 的绝对路径。首次使用或自检缺项时，按[安装与验证](installation.md)准备对应系统的工具。
+在任务根目录运行，`$SKILL` 为已安装 Skill 的绝对路径。缺少依赖时按[安装与验证](installation.md)准备。先用分镜确定每镜主体清晰、动作落定的时刻，避开转场。下例对应上面三镜的全片时间，各取一张 PNG。实际制作按本片的镜号和时间替换。
 
 ```sh
-node "$SKILL/scripts/render-motion.mjs" check
+node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 drafts/v1/manifest.json drafts/shot-01-v1.png --frame 3
+node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 drafts/v1/manifest.json drafts/shot-02-v1.png --frame 7
+node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 drafts/v1/manifest.json drafts/shot-03-v1.png --frame 11
+```
+
+旧工程也可以用 `node "$SKILL/scripts/render-motion.mjs" project drafts/approved-project drafts/shot-01-v1.png --frame 3`。`--frame` 的单位是秒，从零开始，小于工程时长，只生成 PNG。没配音时用暂定的字幕时间，不必准备音轨。
+
+逐张检查主体、字幕和遮挡。在同一条回复按镜号展示三张图，注明对应台词和画面变化。用可打开的图片、附件或文件链接。图片不足、无法查看或仅有文字分镜时，先解决交付问题。记录三张图的路径与版本，问用户是否认可整组，然后结束本轮。只改某一镜时保留另外两张，重新展示当前整组。
+
+## 三张图确认后制作样片
+
+用已选画幅和声音制作有代表性的 20–30 秒短段。短稿选取其中的关键部分，避免把整片当作样片。审片后交付短段 MP4 并等用户确认。下例只取第一镜。
+
+```sh
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 drafts/v1/manifest.json drafts/sample-v1.mp4 --shot 1
+```
+
+## 样片确认后导出整片
+
+```sh
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 drafts/v1/manifest.json drafts/video-v1.mp4 --cover drafts/cover-v1.png
 ```
 
@@ -58,4 +78,4 @@ node "$SKILL/scripts/render-motion.mjs" project drafts/approved-project drafts/s
 
 ### 简单动画备用路径
 
-原版渲染依赖无法准备时，可以在当前环境用 Python/Pillow 绘制基础画面。参考[备用清单](../examples/film.json)和[逐帧场景](../examples/scene.py)。运行 `python3 "$SKILL/scripts/check_runtime.py"`，再调用 `python3 "$SKILL/scripts/render.py" drafts/film.json drafts/sample-v1.mp4`。此方式需要系统中文字体和 FFmpeg。遇到要求复用旧浏览器场景或声音的任务时，先说明当前缺少的依赖与实际能交付的范围。
+原版渲染依赖无法准备时，可以在当前环境用 Python/Pillow 绘制基础画面。参考[备用清单](../examples/film.json)和[逐帧场景](../examples/scene.py)。用 `python3 "$SKILL/scripts/render.py" drafts/film.json drafts/shot-01-v1.png --frame 3` 逐镜出图。三张图确认后再用短段清单运行 `python3 "$SKILL/scripts/render.py" drafts/sample.json drafts/sample-v1.mp4`。此方式需要系统中文字体和 FFmpeg。遇到要求复用旧浏览器场景或声音的任务时，先说明当前缺少的依赖与实际能交付的范围。

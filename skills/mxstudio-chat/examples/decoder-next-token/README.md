@@ -9,7 +9,7 @@
 
 ## 从对话导出样片和整片
 
-先按[渲染环境说明](../../runtime/motion/README.md)准备依赖。将本目录中的 `film.json`、`scene.js` 复制到新的任务目录，切换到该目录。以下命令中的 `$SKILL` 指向本 Skill 的绝对路径。
+以下命令用于内置工程自检，或在新片已通过三镜关键帧确认后参考。先按[渲染环境说明](../../runtime/motion/README.md)准备依赖。将本目录中的 `film.json`、`scene.js` 复制到新的任务目录，切换到该目录。以下命令中的 `$SKILL` 指向本 Skill 的绝对路径。
 
 ```sh
 node "$SKILL/scripts/render-motion.mjs" plan portrait_3_4 film.json sample-v1.mp4 --shot 1

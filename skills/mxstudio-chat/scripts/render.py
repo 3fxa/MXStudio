@@ -1,4 +1,4 @@
-"""Encode a trusted, locally authored Pillow scene and its timed captions to MP4."""
+"""Render a trusted Pillow scene and its timed captions to MP4 or a single PNG."""
 import argparse
 import hashlib
 import json
@@ -114,7 +114,7 @@ def probe(file):
     return json.loads(subprocess.check_output(args))
 
 
-def encode(plan_file, output):
+def encode(plan_file, output, frame_time=None):
     plan = json.loads(plan_file.read_text(encoding="utf-8-sig"))
     width, height, fps = plan["width"], plan["height"], plan["fps"]
     if not all(type(n) is int and 64 <= n <= 4096 and n % 2 == 0 for n in (width, height)):
@@ -123,8 +123,11 @@ def encode(plan_file, output):
         raise ValueError("fps 须为 1–60 范围内的整数。")
     total_frames, cues = timeline(plan, fps)
     duration = total_frames / fps
-    if output.suffix.lower() != ".mp4":
-        raise ValueError("输出文件需要 .mp4 后缀。")
+    extension = ".png" if frame_time is not None else ".mp4"
+    if output.suffix.lower() != extension:
+        raise ValueError(f"输出文件需要 {extension} 后缀。")
+    if frame_time is not None and not 0 <= frame_time < duration:
+        raise ValueError("关键帧时间须从 0 开始并小于工程时长。")
     if output.exists():
         raise FileExistsError(f"交付文件已存在，请使用新版本名：{output}")
 
@@ -136,6 +139,30 @@ def encode(plan_file, output):
     render = runpy.run_path(str(scene), init_globals={"MXSTUDIO_ASSETS": ASSETS}).get("render")
     if not callable(render):
         raise ValueError("场景需要定义 render(t, width, height, font)。")
+
+    cue = 0
+
+    def draw_frame(index):
+        nonlocal cue
+        frame = render(index / fps, width, height, font)
+        if not isinstance(frame, Image.Image) or frame.mode != "RGB" or frame.size != (width, height):
+            raise ValueError(f"第 {index} 帧须为 {width}×{height} 的 Pillow RGB 图像。")
+        while cue < len(cues) and index >= cues[cue][1]:
+            cue += 1
+        if cue < len(cues) and index >= cues[cue][0]:
+            patch = subtitle_patch(cues[cue][2], width, height)
+            frame = frame.copy()
+            frame.paste(patch, ((width - patch.width) // 2, height - patch.height - round(height * 0.025)), patch)
+        return frame
+
+    if frame_time is not None:
+        index = min(int(frame_time * fps), total_frames - 1)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=output.parent, prefix=".mxstudio-render-") as work:
+            staged = Path(work) / "frame.png"
+            draw_frame(index).save(staged)
+            os.link(staged, output)
+        return {"output": str(output), "width": width, "height": height, "seconds": index / fps}
 
     audio_args = []
     if "audio" in plan:
@@ -160,18 +187,9 @@ def encode(plan_file, output):
                 "-i", "pipe:0", *audio_args, "-c:v", "libx264", "-crf", "19", "-preset", "veryfast",
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(encoded)]
         with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
-            cue = 0
             try:
                 for index in range(total_frames):
-                    frame = render(index / fps, width, height, font)
-                    if not isinstance(frame, Image.Image) or frame.mode != "RGB" or frame.size != (width, height):
-                        raise ValueError(f"第 {index} 帧须为 {width}×{height} 的 Pillow RGB 图像。")
-                    while cue < len(cues) and index >= cues[cue][1]:
-                        cue += 1
-                    if cue < len(cues) and index >= cues[cue][0]:
-                        patch = subtitle_patch(cues[cue][2], width, height)
-                        frame = frame.copy()
-                        frame.paste(patch, ((width - patch.width) // 2, height - patch.height - round(height * 0.025)), patch)
+                    frame = draw_frame(index)
                     encoder.stdin.write(frame.tobytes())
                 encoder.stdin.close()
                 if encoder.wait() != 0:
@@ -202,10 +220,11 @@ def encode(plan_file, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="film.json 工程清单")
-    parser.add_argument("output", type=Path, help="新成片的 .mp4 路径")
+    parser.add_argument("output", type=Path, help="视频 .mp4 或关键帧 .png 的新路径")
+    parser.add_argument("--frame", type=float, metavar="秒", help="只导出指定全片时间的 PNG")
     args = parser.parse_args()
     try:
-        report = encode(args.manifest.resolve(), args.output.absolute())
+        report = encode(args.manifest.resolve(), args.output.absolute(), args.frame)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"渲染失败：{exc}\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))

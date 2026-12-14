@@ -7,7 +7,20 @@
 ```sh
 mkdir -p drafts
 cp -R "$SKILL/examples/transformer-v3" drafts/transformer-v3
+node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/shot-01-v1.png --frame 6
+node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/shot-04-v1.png --frame 20
+node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/shot-07-v1.png --frame 33
+```
+
+上面三张图分别取自开场、匹配和回顾。改编时先确认本期口播，再按本期时间轴选点出图。向用户展示三张图，等整组确认后再制作样片。
+
+```sh
 node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/attention-sample-v1.mp4 --start 8 --duration 21
+```
+
+给用户看过样片并收到确认后，再导出整片。
+
+```sh
 node "$SKILL/scripts/render-motion.mjs" project drafts/transformer-v3 drafts/attention-full-v1.mp4
 ```
 
