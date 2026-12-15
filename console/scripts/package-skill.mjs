@@ -49,15 +49,15 @@ const runtimeEntries = [
   ...[
     'package-skill.mjs','host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','course-subtitle-excerpt.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
-    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs',
+    'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs','task-artifacts.mjs','task-plan.mjs',
     'task-attention-sound.mjs','assets/task-attention.wav',
   ].map(name=>'console/scripts/'+name),
   ...[
     'agent-workbench.test.mjs','host-models.test.mjs','bilibili-course.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
-    'voice-context.test.mjs','topic-selection.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs',
+    'voice-context.test.mjs','topic-selection.test.mjs','skill-runtime-paths.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs','task-artifacts.test.mjs',
   ].map(name=>'console/tests/'+name),
   ...[
-    'app.js','bilibili-login.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','publication-copy.mjs','styles.css',
+    'app.js','bilibili-login.mjs','index.html','live.css','live.html','live.js','legacy-feedback.mjs','demo-materials.zip','demo-data.mjs','production-workflow.mjs','publication-copy.mjs','styles.css','task-creation.mjs',
     'third-party/marked/marked.esm.js','third-party/marked/LICENSE.md',
     'third-party/dompurify/purify.es.mjs','third-party/dompurify/LICENSE',
     ...['NOTICE.txt','editor.css','editor.js','index.html','progress.js','transport.js','viewport.css','viewport.js','workbench-preview.css'].map(name=>'motion/editor/'+name),

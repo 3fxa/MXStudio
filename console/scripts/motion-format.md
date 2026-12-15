@@ -55,9 +55,9 @@ export function createScene({ctx, width, height, duration, headLibrary}) {
 
 ## 配音、预览与历史
 
-配音从 `voice-input/<run_id>/context.json` 读取第4步确认稿，按 [voice-sync 工作台接口](../../skills/sync-narration-audio/references/workbench.md) 生成音轨并对齐。先依据真实音轨调整镜头，再用 `workbench.py bind-motion` 输出最终清单。`audio` 指向任务内WAV；`voice_sync` 记录候选ID、原稿、音频哈希、对齐粒度和事件，渲染前校验其对应当前确认稿。临时字幕时间须在候选说明，无音轨不能声称已试听或完成音画同步。
+配音从 `voice-input/<run_id>/context.json` 读取任务绑定的口播版本。先依据真实音轨调整镜头，再用 `workbench.py bind-motion` 输出最终清单。`audio` 指向任务内的 WAV。`voice_sync` 记录稿件产物 ID、版本、原稿与音频哈希、对齐粒度和事件，渲染前核对绑定。历史清单可继续按确认的候选 ID 验证。候选说明应标明临时字幕时间。[voice-sync 工作台接口](../../skills/sync-narration-audio/references/workbench.md)
 
-工作台冻结提交文件，逐镜做确定性渲染校验、发布预览，再组装全片。第8步使用已确认工程快照进行审片；第9步导出同一快照和音轨。模型不自行启动浏览器或重复导出；结构检查、浏览器渲染与人工实际观看分别记录。
+工作台冻结提交文件，逐镜做确定性渲染校验、发布预览，再组装全片。审片使用本次任务选定的工程快照。视频导出使用同一快照和音轨，交付 MP4 和包含源码、素材及原稿的工程压缩包。视频完成后继续准备发布材料时，工作台验证并复用已导出的 MP4，从同一预览工程生成封面。
 
 播放条可选 1×、1.2×、1.5× 或 2×。工作台按任务保存所选倍速，在整片审阅通过时将倍速写入确认记录。导出时画面、字幕和音轨采用同一倍速，音轨保留音高。预览时间线按原稿时间定位，方便按镜头和时间点反馈。
 

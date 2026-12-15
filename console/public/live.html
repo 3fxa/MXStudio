@@ -37,20 +37,42 @@
         <div id="stage-view" role="region" aria-label="当前步骤内容" tabindex="0">
           <div id="notice" role="status" aria-live="polite"></div>
           <form id="create-form" class="live-card">
-            <h1>课程输入</h1>
-            <label for="course-material">课程资料</label>
-            <div class="course-editor">
-              <textarea id="course-material" rows="3" placeholder="粘贴课程链接、原文或字幕"></textarea>
-              <label class="course-import" for="course-file">导入课程原文或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+            <h1 id="entry-heading" tabindex="-1">课程输入</h1>
+            <div data-start-input="course">
+              <label for="course-material">课程资料</label>
+              <div class="course-editor">
+                <textarea id="course-material" rows="3" placeholder="粘贴课程链接、原文或字幕"></textarea>
+                <label class="course-import" for="course-file">导入课程原文或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+              </div>
+            </div>
+            <div data-start-input="topic" hidden>
+              <label for="topic-input">选题</label>
+              <div class="course-editor">
+                <textarea id="topic-input" rows="2" placeholder="输入你想讲清楚的问题，可附上已有的知识点"></textarea>
+              </div>
+            </div>
+            <div data-start-input="narration" hidden>
+              <label for="narration-input">口播稿</label>
+              <div class="course-editor">
+                <textarea id="narration-input" rows="4" placeholder="粘贴完整口播稿"></textarea>
+                <label class="course-import" for="narration-file">导入口播稿<input id="narration-file" type="file" accept=".txt,.md,.markdown"></label>
+                <span id="narration-file-name" role="status"></span>
+              </div>
             </div>
             <label for="request">制作要求（选填）</label>
             <div class="course-editor">
-              <textarea id="request" rows="2" placeholder="例如，做一条 60 秒竖屏视频，给我 3 个选题"></textarea>
+              <textarea id="request" rows="2" placeholder="例如，给我 3 个适合新手的选题"></textarea>
             </div>
-            <div class="output-options">
-              <fieldset><legend>发布平台</legend><label><input type="checkbox" name="platforms" value="xhs" checked>小红书</label><label><input type="checkbox" name="platforms" value="bili">B 站</label><label><input type="checkbox" name="platforms" value="douyin">抖音</label><label><input type="checkbox" name="platforms" value="channels">视频号</label></fieldset>
-              <fieldset><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait_3_4" checked>竖屏 3:4</label><label><input type="checkbox" name="formats" value="portrait">竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
-            </div>
+            <div id="create-options"><div id="output-options" class="output-options" hidden>
+              <fieldset id="platform-options"><legend>发布平台</legend><label><input type="checkbox" name="platforms" value="xhs" checked>小红书</label><label><input type="checkbox" name="platforms" value="bili">B 站</label><label><input type="checkbox" name="platforms" value="douyin">抖音</label><label><input type="checkbox" name="platforms" value="channels">视频号</label></fieldset>
+              <fieldset id="format-options"><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait_3_4" checked>竖屏 3:4</label><label><input type="checkbox" name="formats" value="portrait">竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
+              <fieldset id="audio-options"><legend>配音</legend><select name="audio_mode" aria-label="配音"><option value="generate">生成配音</option><option value="silent">制作无声视频</option></select></fieldset>
+              <fieldset id="review-options">
+                <legend>需要确认的预览</legend>
+                <label><input type="checkbox" name="review_points" value="short_preview">动态短段</label>
+                <label><input type="checkbox" name="review_points" value="final_preview">整片预览</label>
+              </fieldset>
+            </div></div>
             <div class="live-actions"><button id="start-course" class="button primary" type="submit">开始创作</button></div>
           </form>
           <div id="course-source" hidden>
@@ -58,6 +80,11 @@
             <details id="course-text" class="course-input-review" hidden><summary>已提交课程资料</summary><pre id="course-text-body"></pre></details>
             <details id="course-requirements" class="course-input-review" hidden><summary>已提交制作要求</summary><pre id="course-requirements-body"></pre></details>
           </div>
+          <details id="imported-source" class="course-input-review" hidden><summary id="imported-source-label"></summary><pre id="imported-source-body"></pre></details>
+          <section id="narration-reading" aria-labelledby="narration-reading-title" hidden>
+            <h2 id="narration-reading-title">口播稿</h2>
+            <div id="narration-reading-body" class="candidate-markdown"></div>
+          </section>
           <section id="run-progress" class="live-card run-progress" aria-label="执行进度" hidden>
             <p id="run-operation" role="status"></p>
             <div id="run-draft" hidden><p class="run-draft-label">模型输出草稿 · 生成中，尚未完成</p><pre id="run-draft-text"></pre></div>
@@ -101,6 +128,7 @@
               </section>
             </div>
           </div>
+          <form id="continue-form" class="live-card" hidden></form>
           <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
         </div>
         <div id="review-footer" hidden>
@@ -111,6 +139,7 @@
             </div>
           </form>
           <button id="approve-button" form="approve-form" class="button primary" type="submit" lang="en" hidden>Next</button>
+          <button id="continue-button" form="continue-form" class="button primary" type="submit" hidden>下一步</button>
         </div>
       </section>
     </section>

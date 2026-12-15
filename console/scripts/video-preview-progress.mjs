@@ -8,15 +8,19 @@ const videoStages = [
 ];
 
 export function videoPreviewProgress(task, media, samplePreview) {
-  const activeStep = videoStages.find(([number]) => number === task.stage);
+  const manual = task.plan?.progression === 'manual';
+  const available = manual ? [...videoStages, [10, 'publishing', '发布材料']] : videoStages;
+  const plannedSteps = task.plan ? available.filter(([number]) => task.plan.steps.includes(number)) : available;
+  const activeStep = plannedSteps.find(([number]) => number === task.stage);
+  const finished = new Set([...task.decisions, ...(task.accepted || [])].map(result => result.stage));
   const lastProgress = task.events.findLast(event => event.type === 'progress' && event.run_id === task.run_id);
-  const stages = videoStages.map(([number, id, name]) => {
-    const confirmed = task.decisions.some(decision => decision.stage === number);
+  const stages = plannedSteps.map(([number, id, name]) => {
     const current = task.stage === number;
-    const status = confirmed ? 'ready' : current
+    const status = finished.has(number) ? 'ready' : current
       ? ({running:'running', waiting:'waiting', failed:'failed', interrupted:'failed', cancelled:'failed'}[task.status] || 'pending')
       : 'pending';
-    const row = {id, name, status, message:''};
+    const videoDelivery = id === 'delivery' && (manual || task.plan?.goal === 'video');
+    const row = {id, name:videoDelivery ? '导出视频与工程' : name, status, message:''};
     if (current) {
       if (status === 'running') row.message = lastProgress?.message || '正在准备制作资料';
       if (status === 'waiting') row.message = '等待你确认当前版本';

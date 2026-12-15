@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { makePrompt } from '../scripts/stage-runner.mjs';
+import { TaskStore, digest } from '../scripts/agent-store.mjs';
+import { makePrompt, prepareStage } from '../scripts/stage-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function verifyRouting(repositoryRoot) {
@@ -67,6 +68,64 @@ function verifyRouting(repositoryRoot) {
 
 test('production prompts route video stages to their video skills', () => {
   verifyRouting(root);
+});
+
+test('direct production reads bound narration without an earlier short or topic', () => {
+  const task = {workflow, stage:7, run_id:'current-run', decisions:[], candidates:[],
+    request:'用原稿制作一支有声视频',
+    plan:{start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview'], audio_mode:'generate'}};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+  assert.match(prompt, /从稿件直接拆镜并制作动画工程/);
+  assert.match(prompt, /本次需要配音并完成真实音轨对齐/);
+  assert.doesNotMatch(prompt, /第4步确认|待选|读取 approved-sample/);
+});
+
+test('imported narration feedback receives the complete frozen script and current revision instruction', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-narration-revision-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  const store = new TaskStore(directory);
+  const narration = '保留原来讲的例子。\r\n\r\n结尾提醒读者检查缓存。\r\n';
+  const imported = store.create({progression:'manual', inputs:[{type:'narration', content:narration}]});
+  const id = imported.task_id;
+  store.continue(id, {run_id:null, revision:0, audio_mode:'silent'});
+  const video = store.start(id);
+  fs.writeFileSync(path.join(store.workspace(id), 'narration.md'), '不应使用的工作稿');
+  const message = '请只把最后一句改得更口语化。';
+  store.feedback(id, {target_stage:4, run_id:video.run_id, revision:video.revision, message});
+  const revision = store.start(id);
+  const {prompt, workspace} = prepareStage(revision, store, root);
+  const input = path.join('voice-input', revision.run_id, 'narration.md');
+  assert.equal(fs.readFileSync(path.join(workspace, input), 'utf8'), narration);
+  const context = JSON.parse(fs.readFileSync(path.join(workspace, path.dirname(input), 'context.json'), 'utf8'));
+  assert.equal(context.source_sha256, digest(narration));
+  assert.ok(prompt.includes(input.split(path.sep).join('/')));
+  assert.ok(prompt.includes(message));
+  assert.match(prompt, /完整修订稿写入工作目录根部的 narration\.md/);
+  assert.match(prompt, /停在口播稿阶段/);
+  assert.doesNotMatch(prompt, /第 3 步|已确认的选题|不应使用的工作稿/);
+});
+
+test('manual publishing reads bound narration and leaves exported video handling to the workbench', () => {
+  const task = {workflow, stage:10, run_id:'current-run', decisions:[], candidates:[],
+    request:'准备发布材料',
+    plan:{start_from:'narration', goal:'publishing_materials', progression:'manual', steps:[7,8,9,10], review_points:[]}};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /发布材料/);
+  assert.match(prompt, /voice-input\/current-run\/narration\.md/);
+  assert.match(prompt, /只提交这些文案附件/);
+  assert.match(prompt, /工作台复用已导出的视频/);
+});
+
+test('manual research receives only the topic selected from generated options', () => {
+  const topics = {candidate_id:'options', stage:2, sha256:'hash', choices:['选中的缓存主题','其他主题']};
+  const task = {workflow, stage:3, decisions:[], candidates:[topics], accepted:[topics], request:'',
+    plan:{start_from:'course', goal:'research_plan', progression:'manual', steps:[1,2,3], review_points:[]},
+    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', details:'用具体请求解释缓存命中'}]};
+  const prompt = makePrompt(task, root, '/workspace');
+  assert.match(prompt, /选中的缓存主题/);
+  assert.match(prompt, /用具体请求解释缓存命中/);
+  assert.doesNotMatch(prompt, /其他主题/);
 });
 
 test('script stages receive the approved topic and feedback for the current stage', () => {

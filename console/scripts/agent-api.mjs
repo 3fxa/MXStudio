@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { TaskStore, digest, requireThat, safeFile, textField } from './agent-store.mjs';
+import { TaskStore, digest, requireThat, safeFile, selectedCandidate, textField } from './agent-store.mjs';
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
 import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
@@ -22,6 +22,23 @@ const json = (res, status, value) => {
 const taskRequestBodyLimit = maxTaskRequestLength * 6 + 1024;
 const validModelId = value => typeof value === 'string' && value.length > 0 &&
   value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
+function download(res, filename, bytes) {
+  // Keep authored HTML and JS inert on the workbench origin.
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(filename))}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  });
+  res.end(bytes);
+}
+function motionCandidate(task, stage) {
+  const selected = selectedCandidate(task, stage);
+  if (selected || task.plan) return selected;
+  // Early workbench records can reference a preview without a candidate digest.
+  const id = task.decisions.find(decision => decision.stage === stage)?.candidate_id;
+  return id && task.candidates.find(candidate => candidate.candidate_id === id);
+}
 async function body(req, limit = 256000, limitMessage = '请求过大') {
   requireThat(req.headers['content-type']?.split(';')[0] === 'application/json', '需要 application/json', 415);
   let size = 0; const chunks = [];
@@ -61,6 +78,21 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
+  let closing = false;
+  function advance(event) {
+    // The runner finishes publishing and releases the previous run before launch.
+    setImmediate(() => {
+      if (closing) return;
+      const task = store.get(event.task_id);
+      if (task.status !== 'idle' || task.run_id !== event.run_id || task.revision !== event.revision || task.stage !== event.stage) return;
+      start(task.task_id);
+    });
+  }
+  store.on('advanced', advance);
+  for (const task of store.list()) {
+    const pending = task.events.findLast(event => ['advanced','approved','continued'].includes(event.type));
+    if (task.plan && task.status === 'idle' && pending) advance(pending);
+  }
   async function stopRun(id, runId) {
     bilibiliSession.cancel(id + '/' + runId);
     await runner.stop(id);
@@ -127,15 +159,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     requireThat(task.stage >= 5, '进入视频制作后可打开工作区');
     requireThat(viewStage === undefined || [5,6].includes(viewStage), '视频制作查看阶段无效');
     if (viewStage !== undefined) requireThat(viewStage <= task.stage, '该制作阶段尚未开始');
+    if (viewStage !== undefined && task.plan) requireThat(task.plan.steps.includes(viewStage), '此任务未安排该制作阶段');
     if ((viewStage === 6 || (viewStage === undefined && task.stage === 6)) && task.video_flow === 'mx-studio-short-preview') {
-      const candidate = task.candidates.find(c => c.candidate_id === task.decisions.find(d => d.stage === 6)?.candidate_id);
+      const candidate = motionCandidate(task, 6);
       const run = task.stage === 6 ? task.run_id : candidate?.preview_run;
       requireThat(run, '短段制作开始后可打开预览');
       return path.join(store.directory(task.task_id), 'preview', run, format);
     }
     const earlyStage = viewStage ?? (task.stage < 7 ? task.stage : null);
     if (earlyStage) return path.join(store.directory(task.task_id),'preview','preproduction',format,String(earlyStage));
-    const run = task.stage === 7 ? task.run_id : task.candidates.find(c => c.candidate_id === task.decisions.find(d=>d.stage===7)?.candidate_id)?.preview_run;
+    const run = task.stage === 7 ? task.run_id : motionCandidate(task, 7)?.preview_run;
     requireThat(run, '视频制作开始后可打开预览');
     return path.join(store.directory(task.task_id),'preview',run,format);
   }
@@ -273,7 +306,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
           const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
-          json(res, 201, { task: store.create(input) });
+          requireThat(input.auto_start === undefined || typeof input.auto_start === 'boolean', '启动设置无效');
+          const task = store.create(input);
+          json(res, 201, { task: input.auto_start && task.status === 'idle' ? start(task.task_id) : task });
         }
         return true;
       }
@@ -334,15 +369,22 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       if (materials && req.method === 'GET') {
         json(res, 200, publishingMaterials(task, store.directory(id), materials[1])); return true;
       }
+      const imported = /^inputs\/([a-f0-9-]{36})$/.exec(action);
+      if (imported && req.method === 'GET') {
+        const file = task.artifacts?.find(item => item.artifact_id === imported[1] &&
+          item.source === 'user' && item.path && /^[a-f0-9]{64}$/.test(item.sha256));
+        requireThat(file, '导入文件不存在', 404);
+        const bytes = fs.readFileSync(safeFile(store.directory(id), file.path));
+        requireThat(digest(bytes) === file.sha256, '导入文件校验失败', 409);
+        download(res, file.path, bytes); return true;
+      }
       const artifact = /^artifacts\/([a-f0-9-]{36})\/([a-f0-9]{64})$/.exec(action);
       if (artifact && req.method === 'GET') {
         const candidate = task.candidates.find(c => c.candidate_id === artifact[1]);
         const file = candidate?.artifacts.find(a => a.sha256 === artifact[2]);
         requireThat(file, '附件不存在', 404);
         const bytes = fs.readFileSync(safeFile(store.directory(id), `candidates/${artifact[1]}/${artifact[2]}`));
-        // Always download untrusted HTML/JS instead of executing it on the UI origin.
-        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file.path))}`, 'X-Content-Type-Options': 'nosniff' });
-        res.end(bytes); return true;
+        download(res, file.path, bytes); return true;
       }
       requireThat(req.method === 'POST', '方法不支持', 405);
       const data = await body(req);
@@ -357,7 +399,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           else bilibiliSession.cancel(id + '/' + current.run_id);
           json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true }) });
         }
-        else if (action === 'approve') {
+        else if (action === 'continue') {
+          const {task:planned, duplicate} = store.continue(id, data);
+          const next = !duplicate && planned.status === 'idle' ? start(id) : planned;
+          json(res, 200, {task:next, duplicate});
+        } else if (action === 'approve') {
           const result = store.answer(id, data);
           if (!result.duplicate && result.task.status === 'idle') { await stopRun(id, result.task.run_id); start(id); }
           json(res, 200, { task: store.get(id), duplicate: result.duplicate });
@@ -390,6 +436,8 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     return true;
   }
   return { handle, store, runner, uiToken, async close() {
+    closing = true;
+    store.off('advanced', advance);
     await runner.close();
     for (const response of streams) response.end();
     for (const feed of earlyMotion.values()) store.removeListener(feed.taskId,feed.listener);

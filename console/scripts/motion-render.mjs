@@ -5,11 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { zipSync } from "fflate";
 import { SceneRenderer } from "./scene-renderer.mjs";
 import { updateProgress } from "../../vendor/motion-showreel/scripts/lib/editor-progress.mjs";
-import { digest, readApprovedNarration, safeFile } from "./agent-store.mjs";
+import { digest, readNarration, safeFile, selectedCandidate } from "./agent-store.mjs";
 import { normalizeArtifactPath } from "./runtime-paths.mjs";
 import { readMotionPlan, createMotionProject } from "./motion-project.mjs";
+import { requiresReview, videoExportOnly } from "./task-plan.mjs";
 
 function check(ok, message) {
   if (!ok) throw Error(message);
@@ -50,7 +52,8 @@ async function publish(renderer, root, source, stage, name, options = {}) {
     const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
     const shots = (state.shots || []).filter(s => !options.shot || s.id !== options.shot);
     if (options.shot) shots.push({id:options.shot, name, preview, updatedAt:at});
-    const status = options.shot ? (shots.length === options.total ? 'ready' : 'running') : 'waiting';
+    const status = options.shot ? (shots.length === options.total ? 'ready' : 'running')
+      : options.waiting === false ? 'ready' : 'waiting';
     updateProgress(root, {stage, status, reopen:status === 'waiting',
       message:options.message || name, ...(options.shot ? {done:shots.length, total:options.total} : {})},
       {preview, previews:[...(state.previews || []), preview], shots});
@@ -86,6 +89,65 @@ function checkedRevision(root, id) {
     ),
   );
 }
+
+function sameNarration(sync, narration) {
+  if (!sync || !narration) return false;
+  if (sync.artifact_id) return sync.artifact_id === narration.artifact.artifact_id
+    && sync.artifact_version === narration.artifact.version && sync.source_sha256 === narration.artifact.sha256;
+  return Boolean(narration.candidate && sync.candidate_id === narration.candidate.candidate_id);
+}
+
+function archiveProject(task, directory, runDir, projects) {
+  const narration = readNarration(task, directory);
+  const authored = selectedCandidate(task, 7);
+  check(narration && authored, '缺少视频工程或对应的口播稿');
+  const entries = Object.create(null);
+  entries['narration.md'] = narration.bytes;
+  entries['README.md'] = Buffer.from(
+    '# MXStudio 视频工程\n\n`source/` 保存已导出版本的 MXStudio 制作文件，包含动画清单、场景代码、素材和时间轴。'
+    + '编辑后可在 `source/` 目录中运行 `node <MXStudio目录>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径>` 检查实际渲染。\n\n'
+    + '`preview/<画幅>/` 是导出所用的渲染快照。场景代码和素材位于 `assets/content/`，'
+    + '时间轴配置为 `scene.json`，有声版本的音轨位于 `audio/final.wav`。继续使用这条任务返修整片时，在工作台预览中提交修改意见。\n',
+  );
+  for (const file of authored.artifacts) {
+    const relative = normalizeArtifactPath(file.path);
+    const bytes = fs.readFileSync(safeFile(directory, `candidates/${authored.candidate_id}/${file.sha256}`));
+    check(digest(bytes) === file.sha256, '动画工程附件发生变化');
+    entries['source/' + relative] = bytes;
+  }
+  for (const [format, project] of projects)
+    for (const entry of fs.readdirSync(project, {recursive:true, withFileTypes:true})) {
+      if (entry.isDirectory()) continue;
+      const relative = path.relative(project, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+      entries[`preview/${format}/${relative}`] = fs.readFileSync(safeFile(project, relative));
+    }
+  const name = 'MXStudio-project.zip';
+  const file = path.join(runDir, name);
+  fs.writeFileSync(file, zipSync(entries, {level:1}));
+  return {path:name, file};
+}
+
+async function renderCover(renderer, project, config, runDir, report) {
+  report('正在生成封面');
+  const file = path.join(runDir, 'cover.png');
+  await renderer.poster(project, config, Math.min(config.duration / 2, 1), file);
+  return {path:'cover.png', file};
+}
+
+function exportedVideos(task, directory, previewRun, report) {
+  const exported = selectedCandidate(task, 9);
+  check(exported?.preview_run === previewRun, '缺少与整片预览对应的已导出视频');
+  report('正在读取已导出的视频');
+  return task.formats.map(format => {
+    const name = `video-${format}.mp4`;
+    const artifact = exported.artifacts.find(item => item.path === name);
+    check(/^[a-f0-9]{64}$/.test(artifact?.sha256 || ''), '缺少已导出的视频：' + format);
+    const file = safeFile(directory, `candidates/${exported.candidate_id}/${artifact.sha256}`);
+    check(digest(fs.readFileSync(file)) === artifact.sha256, '已导出的视频发生变化：' + format);
+    return {path:name, file};
+  });
+}
+
 export async function renderMedia(input) {
   const renderer = new SceneRenderer();
   try { return await renderStages(input, renderer); }
@@ -100,6 +162,8 @@ async function renderStages({
 }, renderer) {
   const outputs = [];
   const revisions = {};
+  const videoOnly = videoExportOnly(task);
+  const projects = new Map();
   const runDir = path.join(directory, "runs", task.run_id);
   fs.mkdirSync(runDir, { recursive:true });
   if (task.stage === 6 && task.video_flow !== 'mx-studio-short-preview') {
@@ -132,6 +196,17 @@ async function renderStages({
     }
     return { outputs, revisions };
   }
+  if (task.stage === 10) {
+    const format = task.formats[0];
+    const previewRun = approved?.preview_run;
+    check(/^[a-f0-9-]{36}$/.test(previewRun || ''), '缺少成片对应的预览工程');
+    outputs.push(...exportedVideos(task, directory, previewRun, report));
+    const root = path.join(directory, 'preview', previewRun, format);
+    const project = checkedRevision(root, approved.motion_revisions?.[format]);
+    const config = JSON.parse(fs.readFileSync(safeFile(project, 'editor.json'), 'utf8'));
+    outputs.push(await renderCover(renderer, project, config, runDir, report));
+    return {outputs, revisions, previewRun};
+  }
   for (const format of task.formats) {
     const previewRun = task.stage === 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview') ? task.run_id : approved?.preview_run;
     check(/^[a-f0-9-]{36}$/.test(previewRun || ""), "缺少已确认工程");
@@ -151,10 +226,14 @@ async function renderStages({
         check(/\.wav$/i.test(plan.audio) && fs.statSync(audio).size <= 64 * 1024 * 1024,
           "需提供任务内的 WAV 混音");
       }
+      if (task.stage === 7 && task.plan?.audio_mode === 'generate')
+        check(audio && plan.voice_sync, '有声视频需要从本轮口播稿生成并绑定已对齐的配音');
+      if (task.stage === 7 && task.plan?.audio_mode === 'silent')
+        check(!audio, '本次任务选择无声制作');
       if (plan.voice_sync !== undefined) {
-        const narration = readApprovedNarration(task, directory);
-        check(narration && plan.voice_sync?.candidate_id === narration.candidate.candidate_id,
-          "配音对应的口播版本已过期，请按当前确认稿重新绑定");
+        const narration = readNarration(task, directory);
+        check(sameNarration(plan.voice_sync, narration),
+          "配音对应的口播版本已过期，请按本轮口播稿重新绑定");
         check(audio && digest(fs.readFileSync(audio)) === plan.voice_sync.audio_sha256,
           "配音文件与已绑定的音轨版本不符，请重新绑定");
       }
@@ -178,7 +257,7 @@ async function renderStages({
         fs.copyFileSync(audio, path.join(full, "audio/final.wav"));
       }
       revisions[format] = await publish(renderer, root, full, 'scenes', task.stage === 6 ? '代表短段' : '整片',
-        {message:task.stage === 6 ? '短段已生成，等待确认' : '镜头已完成，等待确认'});
+        {waiting:requiresReview(task), message:task.stage === 6 ? '短段已生成' : '整片镜头已完成'});
     } else {
       const previous = checkedRevision(
         root,
@@ -189,22 +268,25 @@ async function renderStages({
       );
       if (task.stage === 8) {
         report(format + " · 正在生成审片预览");
-        revisions[format] = await publish(renderer, root, previous, 'review', '整片预览', {final:true});
+        revisions[format] = await publish(renderer, root, previous, 'review', '整片预览',
+          {final:true, waiting:requiresReview(task)});
       } else {
         const out = path.join(runDir, "video-" + format + ".mp4");
         const audio = path.join(previous, "audio/final.wav");
-        const playbackRate = task.decisions.find(decision => decision.stage === 8)?.playback_rate ?? 1;
-        report("正在导出已确认的 " + format + " 版本 · " + playbackRate + "×");
+        const playbackRate = task.decisions.find(decision => decision.stage === 8)?.playback_rate
+          ?? (task.plan ? task.playback_rate : undefined) ?? 1;
+        report("正在导出 " + format + " 版本 · " + playbackRate + "×");
         await renderer.video(previous, config, out, fs.existsSync(audio) ? safeFile(previous, 'audio/final.wav') : null, playbackRate);
         outputs.push({ path: path.basename(out), file: out });
-        if (!outputs.some((f) => f.path === "cover.png")) {
-          report("正在生成封面");
-          const cover = path.join(runDir, "cover.png");
-          await renderer.poster(previous, config, Math.min(config.duration / 2, 1), cover);
-          outputs.push({ path: "cover.png", file: cover });
-        }
+        if (videoOnly) projects.set(format, previous);
+        else if (!outputs.some(f => f.path === 'cover.png'))
+          outputs.push(await renderCover(renderer, previous, config, runDir, report));
       }
     }
+  }
+  if (videoOnly) {
+    report('正在打包可编辑工程');
+    outputs.push(archiveProject(task, directory, runDir, projects));
   }
   return {
     outputs,
@@ -219,12 +301,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     fs.readFileSync(path.join(directory, "task.json"), "utf8"),
   );
   check(task.status === "running" && task.run_id === id, "已过期的渲染任务");
-  const decision = task.decisions.find((d) => d.stage === task.stage - 1);
-  const approved = task.candidates.find(
-    (c) =>
-      c.candidate_id === decision?.candidate_id &&
-      c.sha256 === decision?.sha256,
-  );
+  const approved = task.stage === 8 ? selectedCandidate(task, 7)
+    : task.stage >= 9 ? selectedCandidate(task, 8) : undefined;
   const result = await renderMedia({
     task,
     workspace: submitted ? path.join(directory, 'runs', id, 'submission', 'files') : path.join(directory, "workspace"),

@@ -31,7 +31,7 @@ node scripts/start.mjs --background --open --port 0
 
 ## 试用与接续
 
-将 [网页缓存课程样例](example-course.md) 粘贴到网页，选择画幅与目标平台，逐步确认选题、口播、代表短段和整片，然后打开发布材料。使用 B 站课程时，可按页面提示扫码获取字幕，也可提供课程原文或字幕文件。需要配音时准备相应音源。
+在左侧选择「课程输入」，粘贴课程样例并整理资料，每步完成后按需点击「下一步」。已有口播稿时直接选择「口播稿」，保存后再决定是否制作视频。使用 B 站课程时，可按页面提示扫码获取字幕，也可提供课程原文或字幕文件。制作视频时可选择画幅、配音和预览确认。[网页缓存课程样例](example-course.md)
 
 默认任务目录位于用户目录下的 `.mxstudio/workbench/executors/host`。要接续保存在其他工作台目录中的任务，在启动工作台和调用 `scripts/host.mjs` 时都使用同一个 `XIXI_DATA_DIR`，指向包含 `tasks` 的目录。工作台重启后可在网页「我的任务」接续。Linux 或 WSL 如提示 Chromium 缺少共享库，在控制台依赖目录运行 `npx playwright install-deps chromium`，并安装可用的中文字体。
 

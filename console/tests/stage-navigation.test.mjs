@@ -73,17 +73,54 @@ test('previous stages can be browsed without approving or losing the current sta
     video:{path:'video-portrait.mp4', sha256:'f'.repeat(64)},
   };
   const requests = [];
+  const narrationId = '6e511d8a-ad44-4c98-a593-79d43c44ca26';
+  const importedNarration = '# 缓存示例\r\n\r\n记住已经处理的信息，就可以少做一次重复计算。\r\n';
+  const importedRoute = `/api/tasks/${taskId}/inputs/${narrationId}`;
+  const generatedNarration = candidate(4, '生成说明，稿件在附件中。');
+  generatedNarration.artifacts = [{path:'narration.md', sha256:'a'.repeat(64)}];
+  const generatedRoute = `/api/tasks/${taskId}/artifacts/${generatedNarration.candidate_id}/${generatedNarration.artifacts[0].sha256}`;
+  const generatedScript = '## 缓存讲解\n\n从缓存读取已经算好的结果。\n\n下一次请求可以沿用这次的结果。';
+  const exported = candidate(9, '视频已导出');
+  exported.artifacts = [
+    {path:'video-portrait_3_4.mp4', sha256:'e'.repeat(64)},
+    {path:'MXStudio-project.zip', sha256:'d'.repeat(64)},
+  ];
+  const packageFile = {path:'MXStudio.zip', sha256:'1'.repeat(64)};
+  const delivered = candidate(10, '发布材料已生成');
+  delivered.artifacts = [publication.cover, exported.artifacts[0], packageFile, {path:'copy-xhs.md', sha256:'0'.repeat(64)}];
+  const attachmentRoute = (result, file) => `/api/tasks/${taskId}/artifacts/${result.candidate_id}/${file.sha256}`;
+  const reviewedRevision = '1000-0123abcd';
+  const reviewedMotion = `/motion/scene/index.html?revision=${reviewedRevision}`;
   let eventStream, refreshFailures = 0, failReveal = false;
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
     const request = {method:req.method,path:url.pathname};
     requests.push(request);
-    if (['feedback','approve','reveal-artifact'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST') {
+    const creating = url.pathname === '/api/tasks' && req.method === 'POST';
+    if (creating || (['feedback','approve','continue','reveal-artifact'].some(action => url.pathname === `/api/tasks/${taskId}/${action}`) && req.method === 'POST')) {
       let body = '';
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         request.body = JSON.parse(body);
         res.setHeader('Content-Type','application/json');
+        if (creating) Object.assign(task, {
+          stage:4, status:'complete', run_id:null, revision:0, decisions:[], candidates:[], candidate:null, accepted:[], events:[], error:null,
+          request:request.body.request, formats:[], platforms:[], next:{goal:'video', stage:7},
+          plan:{start_from:'narration', goal:'narration', progression:'manual', steps:[], review_points:[]},
+          artifacts:[{artifact_id:narrationId, type:'narration', source:'user', version:1}],
+        });
+        if (url.pathname.endsWith('/continue') && task.stage === 4) {
+          Object.assign(task, {stage:7, status:'running', run_id:'video-run', revision:1, formats:request.body.formats, next:null});
+          Object.assign(task.plan, {goal:'video', steps:[7,8,9], review_points:request.body.review_points});
+        } else if (url.pathname.endsWith('/continue') && task.stage === 9) {
+          Object.assign(task, {stage:10, status:'running', run_id:'publishing-run', revision:2, platforms:request.body.platforms, next:null});
+          Object.assign(task.plan, {goal:'publishing_materials', steps:[7,8,9,10]});
+        }
+        if (url.pathname.endsWith('/feedback') && task.plan?.start_from === 'narration' && request.body.target_stage === 4) {
+          Object.assign(task, {stage:4, status:'running', run_id:'narration-revision-run', revision:3, next:null,
+            candidate:null, accepted:[], decisions:[]});
+          Object.assign(task.plan, {goal:'narration', steps:[4], review_points:[]});
+        }
         if (url.pathname.endsWith('/reveal-artifact')) {
           const opened = !failReveal && [publication.cover.sha256, publication.video.sha256].includes(request.body.sha256);
           if (!opened) res.statusCode = 503;
@@ -96,7 +133,11 @@ test('previous stages can be browsed without approving or losing the current sta
     if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{id:'host',available:true}]}));
     if (url.pathname === '/api/host/models') return res.end(JSON.stringify({current_model:null, models:[], selected_model:null}));
     if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
-    if (url.pathname === `/api/tasks/${taskId}/motion`) return res.end(JSON.stringify({url:'/motion/scene/index.html'}));
+    if (url.pathname === `/api/tasks/${taskId}/motion`) {
+      const publishedPreview = task.plan && task.candidates.some(item =>
+        item.stage === 8 && item.motion_revisions?.portrait_3_4 === reviewedRevision);
+      return res.end(JSON.stringify({url:publishedPreview ? reviewedMotion : '/motion/scene/index.html'}));
+    }
     if (url.pathname === `/api/tasks/${taskId}`) {
       if (refreshFailures > 0) {
         refreshFailures--;
@@ -107,7 +148,12 @@ test('previous stages can be browsed without approving or losing the current sta
     }
     if (url.pathname === transcriptRoute) return res.end(transcript);
     if (url.pathname === planRoute) return res.end(researchPlan);
-    if (url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-9`) return res.end(JSON.stringify(publication));
+    if (url.pathname === importedRoute) return res.end(importedNarration);
+    if (url.pathname === generatedRoute) return res.end(generatedScript);
+    if ([exported, delivered].some(result => result.artifacts.some(file => url.pathname === attachmentRoute(result, file))))
+      return res.end('版本固定的测试附件');
+    if ([9, 10].some(stage => url.pathname === `/api/tasks/${taskId}/publishing-materials/candidate-${stage}`))
+      return res.end(JSON.stringify(publication));
     if (url.pathname === `/api/tasks/${taskId}/events`) {
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       res.write(': connected\n\n');
@@ -486,7 +532,7 @@ test('previous stages can be browsed without approving or losing the current sta
   Object.assign(task, { stage: 9, candidate: materials });
   await page.reload();
   await page.getByRole('button', { name:'下载完整材料包 ZIP' }).waitFor();
-  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['video-portrait.mp4', '下载完整材料包 ZIP']);
+  assert.deepEqual((await page.locator('#artifacts button').allTextContents()).sort(), ['下载完整材料包 ZIP', '下载竖屏 9:16 MP4']);
 
   Object.assign(task, {stage:8, candidate:candidate(8,'整片已生成'), status:'waiting'});
   await page.reload();
@@ -542,7 +588,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publication.content);
   assert.equal(await page.locator('#candidate-reading').isVisible(), false);
   assert.equal(await page.locator('#keyframes img').count(), 0);
-  assert.equal(await page.getByRole('button', {name:'下载完整材料包 ZIP'}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:'下载完整材料包 ZIP'}).isVisible(), true);
   await checkNextPosition();
 
   const coverRow = publicationPanel.getByRole('button', {name:'打开封面所在文件夹'});
@@ -579,7 +625,8 @@ test('previous stages can be browsed without approving or losing the current sta
   materials.artifacts.push({path:'video-landscape.mp4', sha256:'d'.repeat(64)});
   await page.reload();
   await titleRow.waitFor();
-  assert.deepEqual(await page.locator('#artifacts button').allTextContents(), ['下载完整材料包 ZIP']);
+  assert.deepEqual((await page.locator('#artifacts button').allTextContents()).sort(),
+    ['下载完整材料包 ZIP', '下载横屏 16:9 MP4', '下载竖屏 9:16 MP4']);
 
   Object.assign(task, {stage:1, candidate:null, decisions:[], status:'running'});
   task.events = [
@@ -603,4 +650,183 @@ test('previous stages can be browsed without approving or losing the current sta
   await page.setViewportSize({width:320,height:800});
   assert.equal((await issues.innerText()).trim(), 'Issue');
   assert.ok(await page.locator('.live-header').evaluate(header => header.scrollWidth <= innerWidth));
+
+  Object.assign(task, {stage:7, status:'running', candidate:null, candidates:[generatedNarration], decisions:[],
+    accepted:[{stage:4, candidate_id:generatedNarration.candidate_id}],
+    plan:{start_from:'course', goal:'video', progression:'manual', steps:[1,2,3,4,7,8,9], review_points:[]}});
+  await page.reload();
+  await currentStep.filter({hasText:'视频制作'}).waitFor();
+  await page.getByRole('button', {name:'✓ 口播稿'}).click();
+  await content.getByRole('heading', {name:'缓存讲解'}).waitFor();
+  assert.deepEqual(await content.locator('p').allTextContents(), ['从缓存读取已经算好的结果。', '下一次请求可以沿用这次的结果。']);
+  assert.doesNotMatch(await content.textContent(), /生成说明/);
+  assert.ok(requests.some(request => request.path === generatedRoute));
+  const downloadActions = page.getByRole('button', {name:/^下载/});
+  assert.equal(await downloadActions.count(), 0);
+
+  await newTask.click();
+  await page.getByRole('button', {name:'04 口播稿'}).click();
+  assert.equal(await page.getByRole('heading', {name:'口播稿',exact:true}).isVisible(), true);
+  assert.equal(await page.locator('#course-material').isVisible(), false);
+  assert.equal(await page.locator('#platform-options').isVisible(), false);
+  assert.equal(await page.getByLabel('配音', {exact:true}).isVisible(), false);
+  await page.locator('#narration-file').setInputFiles({name:'稿件.md', mimeType:'text/markdown', buffer:Buffer.from(importedNarration)});
+  await page.getByText('稿件.md', {exact:true}).waitFor();
+  assert.equal(await page.locator('#narration-input').inputValue(), importedNarration.replaceAll('\r\n', '\n'));
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/tasks') && response.request().method() === 'POST' && response.ok()),
+    page.getByRole('button', {name:'保存口播稿'}).click(),
+  ]);
+  assert.deepEqual(requests.find(request => request.method === 'POST' && request.path === '/api/tasks').body, {
+    progression:'manual', start_from:'narration', goal:'narration', request:'', inputs:[{type:'narration', content:importedNarration}], auto_start:true,
+  });
+  await currentStep.filter({hasText:'口播稿'}).waitFor();
+  const narrationBody = page.locator('#narration-reading-body');
+  const assertNarrationInline = async () => {
+    await narrationBody.filter({hasText:'记住已经处理的信息，就可以少做一次重复计算。'}).waitFor();
+    assert.match(await narrationBody.textContent(), /缓存示例/);
+    assert.equal(await narrationBody.evaluate(body => Boolean(body.closest('details'))), false);
+    assert.equal(await downloadActions.count(), 0);
+    assert.equal(await feedbackInput.isVisible(), true);
+    assert.equal(await feedback.getByRole('button', {name:'发送', exact:true}).isVisible(), true);
+  };
+  await assertNarrationInline();
+  assert.ok(requests.some(request => request.path === importedRoute));
+  assert.equal(requests.some(request => request.path.endsWith('/continue')), false);
+  assert.equal(await page.getByLabel('配音', {exact:true}).inputValue(), 'generate');
+  const advance = page.getByRole('button', {name:'下一步',exact:true});
+  await page.getByLabel('整片预览', {exact:true}).check();
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/continue') && response.ok()),
+    advance.click(),
+  ]);
+  assert.deepEqual(requests.find(request => request.path.endsWith('/continue')).body, {
+    run_id:null, revision:0, formats:['portrait_3_4'], review_points:['final_preview'], audio_mode:'generate',
+  });
+  await currentStep.filter({hasText:'视频制作'}).waitFor();
+  assert.deepEqual(await page.locator('#steps button').allTextContents(), ['01课程输入', '02选题', '03研究与计划', '✓口播稿', '05视频制作', '06发布材料']);
+
+  await page.setViewportSize({width:1280,height:720});
+  const project = {...candidate(7,'动画完成'), preview_run:'project-run'};
+  const previewResult = {...candidate(8,'整片可预览'), preview_run:project.preview_run,
+    motion_revisions:{portrait_3_4:reviewedRevision}};
+  Object.assign(task, {stage:8, status:'waiting', candidate:previewResult, candidates:[project, previewResult],
+    accepted:[{stage:7, candidate_id:project.candidate_id, source:'workflow'}]});
+  await page.reload();
+  await page.getByRole('button', {name:'确认并导出'}).waitFor();
+  const reviewedFrame = page.locator(`#motion-frame[src="${reviewedMotion}"]`);
+  await reviewedFrame.waitFor();
+
+  task.candidates.push(exported);
+  task.accepted.push({stage:9, candidate_id:exported.candidate_id, source:'workflow'});
+  task.decisions.push({stage:8, candidate_id:previewResult.candidate_id});
+  Object.assign(task, {stage:9, status:'complete', candidate:null, next:{goal:'publishing_materials', stage:10}});
+  const videoDownload = page.getByRole('button', {name:'下载竖屏 3:4 MP4'});
+  const projectDownload = page.getByRole('button', {name:'下载可编辑工程 ZIP'});
+  const materialsDownload = page.getByRole('button', {name:'下载完整材料包 ZIP'});
+  const assertManualVideoPreview = async () => {
+    await reviewedFrame.waitFor();
+    assert.equal(await page.getByRole('button', {name:'查看整片预览'}).count(), 0);
+    assert.equal(await downloadActions.count(), 0);
+  };
+  await page.reload();
+  await assertManualVideoPreview();
+  assert.equal(await publicationPanel.isVisible(), false);
+  await feedbackInput.fill('将标题往上一点');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback') && response.ok()),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
+  ]);
+  assert.equal(requests.findLast(request => request.path.endsWith('/feedback')).body.target_stage, 7);
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/continue') && response.ok()),
+    advance.click(),
+  ]);
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/continue')).body, {run_id:'video-run', revision:1, platforms:['xhs']});
+  await currentStep.filter({hasText:'发布材料'}).waitFor();
+  assert.equal(await downloadActions.count(), 0);
+
+  task.candidates.push(delivered);
+  task.accepted.push({stage:10, candidate_id:delivered.candidate_id, source:'workflow'});
+  Object.assign(task, {status:'complete', candidate:null});
+  await page.reload();
+  await publicationPanel.getByText(publication.title).waitFor();
+  assert.equal(await downloadActions.count(), 3);
+  for (const [button, result, file] of [
+    [videoDownload, exported, exported.artifacts[0]],
+    [projectDownload, exported, exported.artifacts[1]],
+    [materialsDownload, delivered, packageFile],
+  ]) {
+    const [download, response] = await Promise.all([
+      page.waitForEvent('download'),
+      page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/' + file.sha256)),
+      button.click(),
+    ]);
+    assert.equal(new URL(response.url()).pathname, attachmentRoute(result, file));
+    assert.equal(download.suggestedFilename(), file.path);
+    assert.equal(response.ok(), true);
+  }
+  await page.getByRole('button', {name:'✓ 口播稿'}).click();
+  await assertNarrationInline();
+  await page.getByRole('button', {name:'✓ 视频制作'}).click();
+  await assertManualVideoPreview();
+  await feedbackInput.fill('用上一个视频版本修改字幕');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback') && response.ok()),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
+  ]);
+  assert.equal(requests.findLast(request => request.path.endsWith('/feedback')).body.target_stage, 7);
+
+  const completedVideo = structuredClone(task);
+  await page.getByRole('button', {name:'✓ 口播稿'}).click();
+  await assertNarrationInline();
+  assert.equal(await advance.isVisible(), false);
+  await feedbackInput.fill('开场补一个更简单的缓存例子');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/feedback') && response.ok()),
+    feedback.getByRole('button', {name:'发送', exact:true}).click(),
+  ]);
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/feedback')).body, {
+    message:'开场补一个更简单的缓存例子', run_id:'publishing-run', revision:2, target_stage:4,
+  });
+  await page.locator('#run-operation').getByText('正在撰写口播稿').waitFor();
+  assert.equal(await feedbackInput.inputValue(), '');
+  assert.equal(await feedbackInput.isVisible(), true);
+
+  Object.assign(task, {status:'complete', next:{goal:'video', stage:7},
+    accepted:[{stage:4, candidate_id:generatedNarration.candidate_id}]});
+  task.candidates.push(generatedNarration);
+  const narrationReady = event((task.events.at(-1)?.event_id ?? 0) + 1, 'candidate', undefined, task.run_id);
+  task.events.push(narrationReady);
+  eventStream.write(`data: ${JSON.stringify(narrationReady)}\n\n`);
+  await content.getByRole('heading', {name:'缓存讲解'}).waitFor();
+  await advance.waitFor();
+  assert.equal(await narrationBody.isVisible(), false);
+  assert.equal(await feedbackInput.isVisible(), true);
+  assert.equal(await page.locator('#imported-source').getAttribute('open'), null);
+  assert.equal(await page.locator('#imported-source-label').textContent(), '原始口播稿');
+  assert.equal(await page.getByRole('button', {name:'05 视频制作'}).isEnabled(), false);
+
+  Object.assign(task, completedVideo, {stage:9, status:'complete', candidate:null,
+    plan:{start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview']}});
+  await page.reload();
+  await reviewedFrame.waitFor();
+  await videoDownload.waitFor();
+  await projectDownload.waitFor();
+  assert.deepEqual(await Promise.all([reviewedFrame, videoDownload, projectDownload].map(item => item.isVisible())),
+    [true, true, true]);
+
+  Object.assign(task, {stage:2,status:'complete',run_id:'topics-run',revision:3,candidates:[topics],candidate:null,
+    decisions:[],accepted:[{stage:2,candidate_id:topics.candidate_id}],next:{goal:'research_plan',stage:3,choices:topics.choices},
+    plan:{start_from:'course',goal:'topics',progression:'manual',steps:[1,2],review_points:[]}});
+  await page.reload();
+  await advance.waitFor();
+  const availableTopics = page.locator('#choices').getByRole('radio');
+  assert.equal(await availableTopics.evaluateAll(inputs => inputs.some(input => input.checked)), false);
+  await availableTopics.nth(1).check();
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/continue') && response.ok()),
+    advance.click(),
+  ]);
+  assert.deepEqual(requests.findLast(request => request.path.endsWith('/continue')).body, {run_id:'topics-run',revision:3,choice:topics.choices[1]});
 });

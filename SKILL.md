@@ -23,7 +23,7 @@ node scripts/start.mjs --background --port 0
 
 若要安装到其他助手，从源码或发行包运行 `node scripts/install.mjs --skills-dir "<助手的技能父目录>"`。启动器按锁文件安装渲染依赖并准备 Chromium。任务默认保存在 `~/.mxstudio/workbench/executors/host`，也可通过 `XIXI_DATA_DIR` 指定位置。所有命令使用相同设置。
 
-1. 用户在网页创建或接续任务。执行 `node scripts/host.mjs list` 获取任务编号，按用户指定的课程选择任务。
+1. 用户在网页创建或接续任务时，执行 `node scripts/host.mjs list` 获取任务编号。Agent 可用 `node scripts/host.mjs create <task.json> --start` 直接创建并启动指定目标的任务。[输入、目标及 CLI 示例](docs/agent-integration.md)
 2. 执行 `node scripts/host.mjs wait <task_id>` 并读取本轮的 `stage.model`。为 `null` 时由当前会话执行；为模型 ID 时，用宿主支持的执行或委派工具，把该 ID 作为实际的 `model` 参数传入，连同 `stage.prompt`、`workspace`、`schema` 和 `required_artifacts` 一并交给该模型，等待它完成。在给定目录校对本轮附件，按用户授权使用音源。
 3. 将实际结果对象保存成 JSON，执行 `node scripts/host.mjs submit <task_id> <run_id> <结果文件路径>`。指定模型成功执行时，追加 `--model <实际执行的模型 ID>`。继承时仅在确知实际模型的情况下提供该参数。遇到指定模型不可调用、委派失败或无法核实是否由其完成时，按本轮 schema 提交 `kind: "blocked"`，写明原因，省略未经核实的模型。把用户选的 ID 抄进命令不能代替执行。工作台校验并冻结提交内容，后续确认或返修使用网页反馈和新的 run_id。
 4. wait 每次最多等 45 秒。用户正在操作时可继续等待；会话恢复后用同一任务编号接续。用户仅要求打开页面时交付链接即可。需要持续制作时保持会话运行，直到任务完成、被取消或需要用户处理失败。
@@ -45,9 +45,9 @@ node scripts/start.mjs --background --port 0
 | 审查口播、视频、发布材料或工作台改动，复核返修 | [review-deliverables](skills/review-deliverables/SKILL.md) |
 | 准备各平台的标题、文案、封面及成片交接 | [prepare-publishing-kit](skills/prepare-publishing-kit/SKILL.md) |
 
-工作台的主流程为课程输入 → 选题 → 研究与计划 → 口播稿 → 视频制作 → 材料包。确认口播后，当前 Agent 先制作动态短段供用户审看。Motion Showreel 的预览框显示当前制作阶段、镜头和可播放版本。
+工作台左侧显示课程输入 → 选题 → 研究与计划 → 口播稿 → 视频制作 → 发布材料。网页用户可以从已有材料对应的环节进入，每一步完成后按需点击「下一步」。Agent 已明确获准完成某个制作目标时，可通过 CLI 按指定输入和目标启动。Motion Showreel 的预览框显示实际制作阶段、镜头和可播放版本。
 
-工作台按当前版本记录每次确认。确认动态短段后沿用其工程制作完整视频。用户可按镜头或秒数返修。第 8 步确认预览后，第 9 步从对应版本导出所选画幅的 MP4 和封面，当前 Agent 根据已确认口播准备平台文案。
+工作台按当前版本记录每次确认。已有动态短段时可沿用其工程制作完整视频。用户可按镜头或秒数返修。成片目标交付所选画幅的 MP4 和可编辑工程，材料包目标另外准备封面和平台文案。
 
 小红书文案在同一张卡片内逐行点击复制，点击封面或视频会打开文件所在的文件夹。用户在小红书创作中心手动粘贴文案、上传素材和发布。其他平台可下载对应材料包。
 

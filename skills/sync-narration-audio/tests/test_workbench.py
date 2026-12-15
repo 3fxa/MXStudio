@@ -36,7 +36,9 @@ class WorkbenchTests(unittest.TestCase):
             segments[line['line_id']] = audio
             rows.append({'line_id': line['line_id'], 'audio_sha256': file_hash(audio),
                          'words': [{'text': line['spoken_text'], 'start': .1, 'end': i + .9}]})
-        deliver(self.request, segments, {'method': 'fixture', 'granularity': 'phrase', 'lines': rows}, self.root / 'bundle')
+        self.segments = segments
+        self.timing = {'method': 'fixture', 'granularity': 'phrase', 'lines': rows}
+        deliver(self.request, self.segments, self.timing, self.root / 'bundle')
         self.plan = {'fps': 60, 'width': 1080, 'height': 1920,
             'shots': [{'name': 'a', 'seconds': 1.6, 'layers': []}, {'name': 'b', 'seconds': 1.6, 'layers': []}]}
         cli.dump(self.root / 'plan.json', self.plan)
@@ -70,7 +72,29 @@ class WorkbenchTests(unittest.TestCase):
     def test_other_approved_candidate_is_rejected(self):
         self.context['candidate_id'] = 'c2'
         cli.dump(self.root / 'context.json', self.context)
-        with self.assertRaisesRegex(VoiceError, 'this approved'):
+        with self.assertRaisesRegex(VoiceError, 'this bound'):
+            workbench.bind_motion(self.args)
+
+    def test_imported_version_binds_without_an_approval(self):
+        del self.context['candidate_id'], self.context['candidate_sha256']
+        self.context.update(confirmed=False, artifact_id='narration-fixture', artifact_version=1)
+        cli.dump(self.root / 'context.json', self.context)
+        args = SimpleNamespace(context=self.root / self.args.context, out=self.root / 'imported-request.json',
+                               narrator=workbench.DEFAULT_WORKBENCH_VOICE, character=None)
+        workbench.prepare_workbench(args)
+        request = cli.read(args.out)
+        self.assertFalse(request['confirmed'])
+        self.assertNotIn('candidate_id', request['workbench'])
+        deliver(request, self.segments, self.timing, self.root / 'imported')
+        self.args.bundle = 'imported'
+        workbench.bind_motion(self.args)
+        sync = cli.read(self.root / 'bound.json')['voice_sync']
+        self.assertEqual(sync['artifact_id'], self.context['artifact_id'])
+        self.assertEqual(sync['artifact_version'], 1)
+        self.assertEqual(sync['source_sha256'], self.context['source_sha256'])
+        self.context['artifact_version'] = 2
+        cli.dump(self.root / 'context.json', self.context)
+        with self.assertRaisesRegex(VoiceError, 'this bound'):
             workbench.bind_motion(self.args)
 
     def test_wrong_audio_and_unaligned_bundle_are_rejected(self):
