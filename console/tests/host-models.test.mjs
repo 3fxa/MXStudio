@@ -111,4 +111,7 @@ test('the workbench selects host models for newly claimed stages and can resume 
   await call(register, {current_model:'next-session', models:[]});
   await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === '跟随会话 · next-session');
   assert.equal(await select.inputValue(), '');
+  await call(register, {current_model:'reader', models:[], automatic_hermes:true});
+  await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === 'Hermes 自动整理与选题 · reader');
+  assert.match(await page.locator('#host-model-help').textContent(),/自动领取资料和选题/);
 });

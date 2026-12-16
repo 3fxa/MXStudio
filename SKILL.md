@@ -7,6 +7,10 @@ description: 安装、打开或排查 MXStudio 科普视频工作台。用户说
 
 从此 SKILL.md 所在目录解析下文的脚本。主 Skill 负责启动工作台、领取任务和提交结果。八个子 Skill 随主包安装，在进入相应阶段时按下表读取。
 
+## 执行方式
+
+由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。工作台为资料整理、选题自动启动各自的 Hermes CLI 会话。网页显示「Hermes 自动整理与选题」时不要重复领取这两步，后续步骤按宿主模式执行。用户要求手动领取时改用 `--host`。
+
 ## 由当前 Agent 执行
 
 由加载本 Skill 的会话协调创作。宿主需要能运行本机命令、读写任务工作目录并访问本机 HTTP。新机器按[安装说明](docs/install.md)一次性准备依赖。已经安装的工作台可直接打开。

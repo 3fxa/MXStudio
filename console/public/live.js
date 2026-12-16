@@ -78,13 +78,13 @@ function bindHostModels() {
   const modelRequest = data => request('/api/host/models', data, false, AbortSignal.timeout(8000));
   let state, reading = false, saving = false, revision = 0;
   function render(next) {
-    if (!state || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
-      const inherit = next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
+    if (!state || next.automatic_hermes !== state.automatic_hermes || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
+      const inherit = next.automatic_hermes ? 'Hermes 自动整理与选题 · ' + (next.current_model || '默认模型') : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
       select.replaceChildren(new Option(inherit, ''), ...next.models.map(model => new Option(model, model)));
       error.textContent = '';
     }
     if (state && state.selected_model !== next.selected_model) error.textContent = '';
-    help.textContent = next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
+    help.textContent = next.automatic_hermes && !next.selected_model ? 'Hermes 自动领取资料和选题，后续步骤由宿主会话领取。' : next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
     state = next;
     if (select.value !== (next.selected_model ?? '')) select.value = next.selected_model ?? '';
     select.disabled = false;
@@ -246,7 +246,9 @@ function renderVideoWorkspace(inVideo, candidate, terminalDelivery) {
 }
 function taskOptionLabel(task) {
   const start = task.plan?.start_from;
-  const status = task.plan?.progression === 'manual' && task.status === 'complete' && task.next ? '当前步骤已完成' : statuses[task.status];
+  const waiting = task.status === 'running' && (task.awaiting_host ||
+    task.events?.findLast(e => e.run_id === task.run_id && e.type === 'progress')?.client_event_id === 'host-ready');
+  const status = waiting ? '待领取' : task.plan?.progression === 'manual' && task.status === 'complete' && task.next ? '当前步骤已完成' : statuses[task.status];
   if (start === 'topic' || start === 'narration') {
     const source = task.artifacts?.find(artifact => artifact.type === start && artifact.source === 'user');
     const label = source?.content?.trim().split('\n')[0].slice(0, 26) || task.request?.slice(0, 26) || (start === 'topic' ? '已有选题' : '导入口播稿');
@@ -737,6 +739,10 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
 function runOperation(task) {
   const lastStart = task.events.findLast(event => event.run_id === task.run_id && event.type === 'started')?.event_id || 0;
   const latest = task.events.findLast(event => event.run_id === task.run_id && event.event_id > lastStart && event.type === 'progress' && !event.message.startsWith('实时草稿：'));
+  if (latest?.client_event_id === 'host-ready' && !task.execution_model)
+    return '任务已保存，等待宿主 Agent 领取。请在启动工作台的会话中发送「继续 MXStudio 任务 ' + task.task_id + '」。无需重复提交。';
+  if (latest?.client_event_id?.startsWith('hermes-') && !task.events.some(e =>
+    e.run_id === task.run_id && e.client_event_id === 'subtitle-ready')) return latest.message;
   if (task.stage !== 1 && latest?.message && !/数据块|生成工具参数/.test(latest.message)) return latest.message;
   if (task.stage === 1 || task.stage === 2) {
     const progress = task.events.filter(event => event.run_id === task.run_id && event.type === 'progress');

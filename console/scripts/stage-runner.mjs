@@ -11,7 +11,7 @@ import { approvedReading, courseRequestForStage, needsTranscript, courseSubtitle
 import { courseSubtitleExcerpt } from './course-subtitle-excerpt.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
 
-function stopProcess(child, signal = 'SIGTERM') {
+export function stopProcess(child, signal = 'SIGTERM') {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
   try {
     if (process.platform !== 'win32') process.kill(-child.pid, signal);

@@ -291,6 +291,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
     runner.prepareInput = async (task,job,skipLogin) => {
       await prepare(task,job,skipLogin);
       if (!job.ready) return;
+      runner.read(task.task_id);
       const result = await respond(job);
       runner.submit(task,{run_id:job.runId,result,agent_id:'fixture-'+task.stage});
     };

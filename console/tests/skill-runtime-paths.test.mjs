@@ -220,3 +220,57 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.deepEqual(task.next.choices,choices);
   assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });
+
+test('Hermes takes both material stages without a host poll, each in a fresh CLI process', {skip:process.platform === 'win32'}, async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
+  const cwd = path.resolve(import.meta.dirname,'../..');
+  const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
+  delete env.HERMES_SESSION_ID;
+  function run(script,...args) {
+    const result = spawnSync(process.execPath,['scripts/' + script + '.mjs',...args],{
+      cwd,env,encoding:'utf8',timeout:12000,windowsHide:true,
+    });
+    assert.equal(result.status,0,result.stderr || result.error?.message);
+    return result.stdout;
+  }
+  t.after(async () => {
+    run('start','--stop');
+    for (let i=0; i<40 && fs.existsSync(path.join(data,'server.lock')); i++) await delay(50);
+    fs.rmSync(data,{force:true,recursive:true});
+  });
+  fs.writeFileSync(path.join(data,'hermes'),`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const model = args[args.indexOf('--model')+1];
+if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
+const prompt = fs.readFileSync(0,'utf8');
+const first = prompt.includes('只执行第 1 步');
+const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
+const artifacts = [];
+if (first) {
+  const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
+  fs.writeFileSync(file,'缓存减少重复请求。');
+  artifacts.push(file);
+} else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
+console.log(JSON.stringify({type:'system',subtype:'init',model}));
+console.log(JSON.stringify({type:'tool_use',name:'read_file'}));
+console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:0,
+  text:JSON.stringify({kind:'candidate',summary:'已整理',content:'缓存原理',choices,artifacts,
+    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));
+`,{mode:0o700});
+  run('start','--background','--no-open','--hermes','--current-model','registered');
+  const host = (...args) => JSON.parse(run('host', ...args));
+  const file = path.join(data,'input.json');
+  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记',request:'给我 3 个选题'}));
+  let {task} = host('create',file,'--start');
+  for(let i=0;i<40 && ['idle','running'].includes(task.status);i++) {
+    await delay(100);
+    task = host('get',task.task_id).task;
+  }
+  assert.equal(task.status,'complete',task.error);
+  assert.equal(task.next.choices.length,3);
+  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,2);
+  assert.ok(task.candidates.every(c=>c.model==='registered'));
+  assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
+  assert.ok(task.events.some(e=>e.client_event_id==='hermes-tool-1'));
+});

@@ -48,7 +48,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile,
+  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticHermes = false, hermesModel = null,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -70,12 +70,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     store = new TaskStore(path.join(root, 'tasks'));
     runner = runnerFactory ? runnerFactory(store) : new HostRunner({store, repositoryRoot, bilibiliSession});
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
-  let hostModels = {current_model:null, models:[], selected_model:null};
+  let hostModels = {current_model:hermesModel, models:[], selected_model:null, ...(automaticHermes && {automatic_hermes:true})};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id);
-    try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
+    try {
+      runner.launch(task, {...options,
+        hermes:hostModels.automatic_hermes && hostModels.selected_model === null ? {model:hostModels.current_model} : null,
+      });
+    } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
   let closing = false;
@@ -272,10 +276,13 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/host/models/register') {
         requireThat(req.method === 'POST', '方法不支持', 405);
-        const {current_model, models} = await body(req);
+        const {current_model, models, automatic_hermes = false} = await body(req);
         requireThat(current_model === null || validModelId(current_model), '宿主当前模型标识无效');
         requireThat(Array.isArray(models) && models.every(validModelId), '宿主模型清单无效');
-        hostModels = {current_model, models:[...new Set(models)], selected_model:null};
+        requireThat(typeof automatic_hermes === 'boolean', 'Hermes 自动执行设置无效');
+        requireThat(!automatic_hermes || !current_model || !current_model.startsWith('-'), 'Hermes 模型标识无效');
+        hostModels = {current_model, models:[...new Set(models)], selected_model:null,
+          ...(automatic_hermes && {automatic_hermes:true})};
         json(res, 200, hostModels); return true;
       }
       if (url.pathname === '/api/host/models') {
@@ -302,7 +309,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         json(res, 200, { bilibili_connected: false }); return true;
       }
       if (url.pathname === '/api/tasks') {
-        if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
+        if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => {
+          if (task.status === 'running' && events.findLast(e => e.run_id === task.run_id && e.type === 'progress')?.client_event_id === 'host-ready')
+            task.awaiting_host = true;
+          return task;
+        }) });
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
           const input = await body(req, taskRequestBodyLimit, '资料过大，附件合计最多 32 MB。');

@@ -4,6 +4,7 @@ import { needsTranscript } from './course-input.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
+import { runHermes } from './hermes-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
 
 function workbenchResult(task) {
@@ -29,7 +30,7 @@ export class HostRunner extends StageRunner {
 
   methods = inputMethods;
 
-  launch(task, {skipLogin = false, resumeBilibili = false} = {}) {
+  launch(task, {skipLogin = false, resumeBilibili = false, hermes = null} = {}) {
     const methods = task.stage === 1 && task.workflow === workflow
       ? this.methods.filter(method => !(skipLogin && method.kind === 'bilibili_subtitles') &&
         method.matches(task.course_material ?? task.request, task)) : [];
@@ -42,12 +43,40 @@ export class HostRunner extends StageRunner {
       if (!job.stopped) this.store.progress(id, runId, {message, client_event_id});
     };
     job.progress = progress;
+    // Only the two autonomous material stages can use the local Hermes CLI.
+    job.hermes = stage.agent ? hermes : null;
+    job.automatic = !!job.hermes && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
     }).finally(() => {
-      if (builtIn && this.jobs.get(id) === job) this.jobs.delete(id);
+      if ((builtIn || job.automatic) && this.jobs.get(id) === job) this.jobs.delete(id);
     });
+  }
+
+  executeHermes = runHermes;
+
+  async produce(task, job, progress) {
+    progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
+    let result;
+    while (!job.stopped) {
+      const prompt = job.stage.prompt + '\n本轮必要附件：' + JSON.stringify(job.required);
+      const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
+      if (job.stopped) return;
+      requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),
+        'Hermes 未创建独立会话，请重试');
+      job.agentId = reply.agentId;
+      job.model = reply.model;
+      result = reply.result;
+      if (job.stopped) return;
+      const method = job.methods.find(item => item.kind === result?.kind);
+      if (!method) break;
+      if (!await this.useMethod(task, job, method)) return;
+      progress('Hermes 正在整理大纲和正文', 'hermes-resume');
+    }
+    if (job.stopped) return;
+    const frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
+    await this.complete(task, job, frozen.result, progress, frozen.artifactRoot);
   }
 
   async useMethod(task, job, method) {
@@ -89,6 +118,7 @@ export class HostRunner extends StageRunner {
       if (pending && !await this.useMethod(task, job, pending)) return;
     }
     recordTopicPrompt(task, runDir, job.stage.prompt);
+    if (job.automatic) return this.produce(task, job, job.progress);
     job.ready = true;
     this.store.progress(id, runId, {message:'等待当前 Agent 执行本阶段', client_event_id:'host-ready'});
   }
@@ -96,7 +126,10 @@ export class HostRunner extends StageRunner {
   read(id, selectedModel = null) {
     const job = this.jobs.get(id);
     if (!job?.ready || job.stopped || job.submitted) return null;
-    if (!Object.hasOwn(job, 'model')) job.model = selectedModel;
+    if (!Object.hasOwn(job, 'model')) {
+      job.model = selectedModel;
+      job.progress('当前 Agent 已领取本阶段', 'host-claimed');
+    }
     const {runId, workspace, prompt, schema, agent} = job.stage;
     return {task_id:id, run_id:runId, workspace, prompt, schema, agent, required_artifacts:job.required, model:job.model};
   }
