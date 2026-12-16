@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
 
 test('the local task directory is independent of the port and accepts a custom location', () => {
@@ -14,6 +16,47 @@ test('the local task directory is independent of the port and accepts a custom l
   assert.equal(workbenchPaths({XIXI_PORT:'64701'}).data, data);
   const custom = path.resolve('custom team location');
   assert.equal(workbenchPaths({XIXI_DATA_DIR:custom}).data, custom);
+});
+
+test('local launches open the system browser once, including on reuse, unless suppressed', async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-browser-'));
+  const launcher = path.resolve(import.meta.dirname, '../../scripts/start.mjs');
+  // Exercise the real service and model registration without launching a desktop app.
+  const stub = path.join(data, 'capture-opener.mjs');
+  fs.writeFileSync(stub, `
+    import processes from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const spawn = processes.spawn;
+    processes.spawn = (command, args, options) => {
+      if (command === process.execPath) return spawn(command, args, options);
+      console.log(JSON.stringify([command, ...args]));
+      return spawn(process.execPath, ['-e', ''], options);
+    };
+    syncBuiltinESMExports();
+  `);
+  function run(...args) {
+    const result = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, launcher, ...args], {
+      env:{...process.env, XIXI_DATA_DIR:data, XIXI_PORT:'0'}, encoding:'utf8', timeout:12000, windowsHide:true,
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    return result.stdout.trim().split(/\r?\n/);
+  }
+  t.after(async () => {
+    try {
+      run('--stop');
+      for (let i = 0; i < 40 && fs.existsSync(path.join(data, 'server.lock')); i++) await delay(50);
+    } finally {
+      fs.rmSync(data, {recursive:true, force:true});
+    }
+  });
+  const command = {darwin:'open', win32:'explorer.exe'}[process.platform] ?? 'xdg-open';
+  const lines = run('--background');
+  const link = lines[0].match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}$/)?.[0];
+  assert.ok(link);
+  assert.deepEqual(lines, [lines[0], JSON.stringify([command, link])]);
+  assert.deepEqual(run('--background', '--open'), lines);
+  assert.deepEqual(run('--background', '--no-open'), [lines[0]]);
+  assert.deepEqual(run('--port', '0').slice(-1), [lines[0]]);
 });
 
 test('a second launch reuses the authenticated workbench and its existing task list', { timeout:20000 }, async t => {

@@ -4,7 +4,7 @@
 
 ## 领取与提交
 
-在源码或安装包的根目录运行。首次使用按[安装说明](install.md)准备依赖。由宿主直接执行 `node scripts/start.mjs --background --port 0`，再用宿主的浏览器打开启动器返回的完整链接。同一任务目录再次启动会复用当前服务。
+在源码或安装包的根目录运行。首次使用按[安装说明](install.md)准备依赖。由宿主直接执行 `node scripts/start.mjs --background --open --port 0`。启动器在新建或复用服务后调用用户的系统默认浏览器，Agent 无需再开侧栏。只需要本机链接时将 `--open` 换成 `--no-open`。远程会话按[主 Skill](../SKILL.md)使用前台服务和宿主预览入口。
 
 1. 用户在网页创建或选择任务，运行 `node scripts/host.mjs list` 找到对应的任务编号。Agent 也可以直接创建并启动任务。
 2. 运行 `node scripts/host.mjs wait <task_id>`。有工作时读取返回的 `stage.prompt`、`schema`、`workspace` 和 `required_artifacts`。已有任务可随时用 `read <task_id>` 查询。单次等待最多约 45 秒，返回空阶段时按任务状态决定是否继续等待。

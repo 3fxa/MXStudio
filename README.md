@@ -13,7 +13,7 @@ node start.mjs --setup --check
 node start.mjs --background --open --port 0
 ```
 
-以后打开工作台只需第二条命令。工作台在后台运行，打开的网页里可从「我的任务」接续制作。[安装到助手的说明](docs/install.md)
+以后打开工作台只需第二条命令。Agent 在本机启动或复用工作台时，会用这台电脑的系统默认浏览器打开网页，可从「我的任务」接续制作。仅需后台服务时将 `--open` 换成 `--no-open`。[安装到助手的说明](docs/install.md)
 
 ## 从哪里开始
 

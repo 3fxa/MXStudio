@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { consoleRoot, server, requireRuntime, checkEnvironment, prepare } from './environment.mjs';
 
 const args = process.argv.slice(2).filter(arg => arg !== '--host');
-let port = process.env.XIXI_PORT || undefined, open = false, check = false, setup = false;
+let port = process.env.XIXI_PORT || undefined, open, check = false, setup = false;
 let background = false, stop = false;
 let currentModel = null;
 const availableModels = new Set();
@@ -21,6 +21,7 @@ for (let i = 0; i < args.length; i++) {
     else availableModels.add(id);
   }
   else if (args[i] === '--open') open = true;
+  else if (args[i] === '--no-open') open = false;
   else if (args[i] === '--check') check = true;
   else if (args[i] === '--setup') setup = true;
   else if (args[i] === '--background') background = true;
@@ -29,6 +30,8 @@ for (let i = 0; i < args.length; i++) {
 }
 if (stop && args.length !== 1) throw Error('--stop 请单独使用。');
 if (background && (setup || check)) throw Error('请先单独执行 --setup 或 --check，再启动后台工作台。');
+// Local Agent launches run in the background. Remote foreground sessions provide their own preview.
+open ??= background;
 if (port !== undefined && (!/^\d+$/.test(port) || Number(port) > 65535)) throw Error('端口应为0–65535');
 requireRuntime();
 if (setup) prepare();
@@ -60,7 +63,7 @@ async function showWorkbench(link) {
   if (open) {
     const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
     const opener = spawn(command, [link], { stdio:'ignore', windowsHide:true });
-    const reportFailure = () => console.error('自动打开失败，请使用上面的链接。');
+    const reportFailure = () => console.error('工作台已启动，无法自动打开系统默认浏览器。请在浏览器中打开上面的完整链接。');
     opener.once('error', reportFailure);
     opener.once('exit', code => { if (code && process.platform !== 'win32') reportFailure(); });
   }

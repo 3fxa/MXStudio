@@ -21,7 +21,9 @@ node scripts/start.mjs --setup --check
 node scripts/start.mjs --background --open --port 0
 ```
 
-第一条命令仅在首次安装、更新依赖或排障时执行。第二条命令在后台启动或复用工作台，并打开网页，命令退出后仍可使用。由 Agent 启动时，可省略 `--open` 并用宿主的浏览器打开完整链接。后台启动失败时，诊断信息保存在任务数据目录的 `workbench.log`。要停止服务，运行 `node scripts/start.mjs --stop`，有自定义任务目录时沿用同一个 `XIXI_DATA_DIR`。
+第一条命令仅在首次安装、更新依赖或排障时执行。第二条命令在后台启动或复用工作台，命令退出后仍可使用。后台启动默认调用系统默认浏览器，macOS 使用 `open`，Windows 使用 `explorer.exe`，Linux 使用 `xdg-open`。浏览器无法自动打开时，可手动打开命令输出的完整链接。
+
+只需后台服务时将 `--open` 换成 `--no-open`。前台运行默认不打开浏览器，适合远程预览。后台启动失败时，诊断信息保存在任务数据目录的 `workbench.log`。要停止服务，运行 `node scripts/start.mjs --stop`，有自定义任务目录时沿用同一个 `XIXI_DATA_DIR`。
 
 ## 打开工作台时注册模型
 
