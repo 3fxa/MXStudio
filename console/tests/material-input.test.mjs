@@ -103,7 +103,8 @@ test('one outline and one nonempty matching detail are required before a submiss
   assert.throws(() => submit(candidate('第一句\n第二句\n第三句',transcript)), /章节名/);
   assert.throws(() => submit(candidate('## 入口与主要流程\n\n00:01.000 --> 00:02.000\n第一句',transcript)), /时间轴/);
   assert.throws(() => submit(candidate('## 内容大纲\n\n1. 入口与主要流程\n\n## 入口与主要流程\n\n第一句。',transcript)),/从逐字稿文件中删掉/);
-  const ok = candidate('## 入口与主要流程\n\n第一句。',transcript);
+  // Short lines may be intentional (a dialogue, verse or code).
+  const ok = candidate('## 入口与主要流程\n\n甲：准备好了吗？\n乙：好了。\n甲：从哪开始？\n乙：先看入口。\n甲：然后呢？\n乙：分发请求。',transcript);
   assert.throws(() => submit({...ok,content:'## 内容大纲\n- 入口与主要流程'}),/一句话介绍/);
   assert.throws(() => submit({...ok,content:ok.content.split('\n  入口负责')[0]}),/核心观点/);
   assert.throws(() => submit({...ok,content:ok.content.replace('入口与主要流程','其他章节')}),/章节名/);
@@ -120,10 +121,12 @@ test('Bilibili runs once on explicit agent request, preserving the original part
     return {context:'已取得第 2 分 P 的测试字幕', hasSubtitles:true, subtitleLabel:'B 站 AI 字幕'};
   }};
   const {runner,stage,submit,candidate,id,run_id,store} = start(t,video,{},[method]);
-  assert.match(stage.prompt.split('\n')[0],/默认先用工作台的 B 站 AI 字幕接口.*"kind":"bilibili_subtitles"/);
+  assert.match(stage.prompt.split('\n')[0],/B 站视频优先用 AI 字幕.*"kind":"bilibili_subtitles"/);
   assert.match(stage.prompt,/本节核心观点/);
-  assert.match(stage.prompt,/若问题尚无定论，点出矛盾所在/);
-  assert.match(stage.prompt,/数字只保留本身就是结论或必要条件的部分/);
+  assert.match(stage.prompt,/必要条件和不确定性/);
+  assert.doesNotMatch(stage.prompt,/网页缓存|additionalProperties/);
+  const tool = JSON.parse(stage.prompt.split('\n')[0].slice(stage.prompt.indexOf('{')));
+  assert.equal(tool.kind,bilibiliMethod.kind);
   assert.doesNotMatch(stage.prompt,/只写短标题|3 到 7 项|不超过 40 字/);
   assert.doesNotMatch(stage.prompt,/TTS|workbench-transcript/);
   assert.deepEqual(calls,[]);
@@ -133,6 +136,8 @@ test('Bilibili runs once on explicit agent request, preserving the original part
   await runner.jobs.get(id).done;
   const resumed = runner.read(id);
   assert.match(resumed.prompt,/已取得第 2 分 P/);
+  assert.equal(resumed.prompt.match(/## 内容大纲/g)?.length,1);
+  assert.doesNotMatch(resumed.prompt,/bilibili_subtitles/);
   assert.deepEqual(resumed.required_artifacts,[courseTranscriptPath(run_id)]);
   assert.ok(!resumed.schema.properties.kind.enum.includes(method.kind));
   assert.throws(() => submit(requestSubtitles));
@@ -179,7 +184,7 @@ for (const extraFile of [false,true]) test('automatic reading repair before topi
   runner.executeHermes = async ({stage},{prompt}) => {
     calls++;
     assert.match(prompt,/优先沿用原有章节标题/);
-    assert.match(prompt,/合并被字幕切开的句子/);
+    assert.match(prompt,/合并字幕断行/);
     if (calls === 2) assert.match(prompt,/请修订工作目录/);
     const file = courseTranscriptPath(stage.runId);
     const artifacts = [file];

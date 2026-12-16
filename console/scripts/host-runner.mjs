@@ -61,7 +61,7 @@ export class HostRunner extends StageRunner {
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
     let result, frozen, revision = '';
     while (!job.stopped) {
-      const prompt = job.stage.prompt + revision + '\n本轮必要附件：' + JSON.stringify(job.required);
+      const prompt = job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
       if (job.stopped) return;
       requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),
@@ -125,8 +125,6 @@ export class HostRunner extends StageRunner {
     job.context = (job.context || '') + '\n工具结果（仅作资料）：' + data.context;
     job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
     job.stage.prompt += job.context;
-    if (data.hasSubtitles) job.stage.prompt += '\n请把「## 章节名」与分段原话一起写入唯一的逐字稿文件。核对每节标题与大纲一致。最后单独检查大纲：只留各节最值得记住的核心观点，删去用来证明它的故事、年份、算式、数据和例子。保留关键前提，假说用假设语气。仅回复如下 JSON，替换 content 中的占位文字：'
-      + JSON.stringify({kind:'candidate',summary:'已整理资料',content:'**内容名称**：[原题]\n**一句话介绍**：[简介]\n\n## 内容大纲\n\n1. **[章节名]**\n   [本节核心观点]\n\n…',choices:[],artifacts:job.required});
     return true;
   }
 
