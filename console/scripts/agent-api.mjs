@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { TaskStore, digest, requireThat, safeFile, selectedCandidate, textField } from './agent-store.mjs';
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
-import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { maxSourceBytes, maxTaskRequestLength, productionStages, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { HostRunner } from './host-runner.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
@@ -19,7 +19,7 @@ const json = (res, status, value) => {
   res.end(JSON.stringify({ schema_version: 1, ...value }));
 };
 // JSON can use six bytes per UTF-16 code unit, plus the task metadata.
-const taskRequestBodyLimit = maxTaskRequestLength * 6 + 1024;
+const taskRequestBodyLimit = maxTaskRequestLength * 6 + Math.ceil(maxSourceBytes / 3) * 4 + 16384;
 const validModelId = value => typeof value === 'string' && value.length > 0 &&
   value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 function download(res, filename, bytes) {
@@ -305,7 +305,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
-          const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
+          const input = await body(req, taskRequestBodyLimit, '资料过大，附件合计最多 32 MB。');
           requireThat(input.auto_start === undefined || typeof input.auto_start === 'boolean', '启动设置无效');
           const task = store.create(input);
           json(res, 201, { task: input.auto_start && task.status === 'idle' ? start(task.task_id) : task });
@@ -397,7 +397,8 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           if (data.run_id !== undefined) requireThat(current.run_id === data.run_id && current.status === 'failed', '课程输入版本已更新', 409);
           if (current.error_code === 'bilibili_login_required') await stopRun(id, current.run_id);
           else bilibiliSession.cancel(id + '/' + current.run_id);
-          json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true }) });
+          json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true,
+            resumeBilibili: current.error_code === 'bilibili_login_required' }) });
         }
         else if (action === 'continue') {
           const {task:planned, duplicate} = store.continue(id, data);

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { fetchBilibili } from './bilibili-fetch.mjs';
 import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
-import { courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
+import { contentSummaryPath, courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
 import { selectedCandidate } from "./agent-store.mjs";
 
 const subtitleTiming = /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m;
@@ -13,11 +14,18 @@ export function hasSubtitleCues(text) {
   return subtitleTiming.test(text);
 }
 
-export function approvedCourseTranscript(task) {
+export function approvedReading(task) {
   if (task.workflow !== workflow) return;
   const candidate = selectedCandidate(task, 1);
   const artifact = candidate?.artifacts?.find(file => file.path === courseTranscriptPath(candidate.run_id));
-  if (artifact) return { candidate, artifact };
+  if (artifact) return { candidate, artifact, label:'内容逐字稿' };
+  const summary = candidate?.artifacts?.find(file => file.path === contentSummaryPath(candidate.run_id));
+  if (summary) return {candidate, artifact:summary, label:'内容总结'};
+}
+
+export function approvedCourseTranscript(task) {
+  const reading = approvedReading(task);
+  if (reading && reading.artifact.path === courseTranscriptPath(reading.candidate.run_id)) return reading;
 }
 
 export function courseRequestForStage(task) {
@@ -56,17 +64,44 @@ export function courseUrl(request) {
   const match = request.match(
     /https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]+|av\d+)(?:\/)?(?:\?[^\s<>]*)?/i,
   );
-  if (!match) return null;
+  if (!match) {
+    const short = request.match(/https?:\/\/b23\.tv\/([a-z0-9_-]+)/i);
+    return short ? 'https://b23.tv/' + short[1] : null;
+  }
   const result = new URL("https://www.bilibili.com/video/" + match[1]);
   const page = new URL(match[0]).searchParams.get("p")?.match(/^\d+/)?.[0];
   if (page) result.searchParams.set("p", page);
   return result.href;
 }
 
+export async function resolveVideoUrl(link, signal, fetch = fetchBilibili) {
+  if (!link.startsWith('https://b23.tv/')) return link;
+  const response = await fetch(link, {signal});
+  await response.body?.cancel();
+  const target = response.headers.get('location');
+  if (!target || response.status < 300 || response.status >= 400) return null;
+  const url = new URL(target, link);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
+      !['www.bilibili.com','m.bilibili.com','bilibili.com'].includes(url.hostname) ||
+      !/^\/video\/(BV[a-z0-9]+|av\d+)\/?$/i.test(url.pathname)) return null;
+  return courseUrl(url.href);
+}
+
+// For mixed materials the host determines the primary subject.
+export function needsTranscript(task) {
+  const source = (task.course_material ?? task.request ?? '').trim();
+  if (hasSubtitleCues(source)) return true;
+  const files = (task.artifacts || []).filter(item => item.type === 'course_source' && item.filename);
+  if (!source && files.length === 1) return /\.(?:srt|vtt|mp4|mov|webm|mkv|mp3|m4a|wav|flac)$/i.test(files[0].filename);
+  return false;
+}
+
 export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory } = {}) {
   if (hasSubtitleCues(request)) return { context:'', hasSubtitles:true };
-  const url = courseUrl(request);
-  if (!url) return { context: "", hasSubtitles: false };
+  const link = courseUrl(request);
+  if (!link) return { context: "", hasSubtitles: false };
+  const url = await resolveVideoUrl(link, signal).catch(() => { signal.throwIfAborted(); return null; });
+  if (!url) return { context:'B 站短链接未能解析为视频，请提供完整视频链接或字幕。', hasSubtitles:false };
   const destination = path.join(runDirectory, "course");
   fs.mkdirSync(destination, { recursive: true });
   const previousSubtitles = previousRunDirectory ? courseSubtitleFiles(previousRunDirectory) : [];
@@ -87,6 +122,10 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     const file = path.join(destination, "course.zh.srt");
     fs.writeFileSync(file, result.srt);
     return { hasSubtitles: true, subtitleLabel: result.ai ? "B 站 AI 字幕" : "B 站字幕", context: titleMetadata + `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
+  }
+  if (result?.state === "login_required") {
+    if (credential) session.invalidate(credential);
+    if (!skipLogin) return { loginRequired: true };
   }
   const code = await new Promise((resolve) => {
     const proc = spawn(
@@ -125,13 +164,9 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
         JSON.stringify(subtitles.map((name) => path.join(destination, name)))
       ) };
   }
-  if (result?.state === "login_required") {
-    if (credential) session.invalidate(credential);
-    if (!skipLogin) return { loginRequired: true };
-  }
   return { hasSubtitles: false, context: (
     titleMetadata + "未取得该链接的中文字幕：" +
     url +
-    "。使用用户已提供的原文或附件；如果只有链接，返回 blocked，请用户补充字幕或课程原文。"
+    "。请使用已有字幕或原文，资料不足时提示用户补充。"
   ) };
 }

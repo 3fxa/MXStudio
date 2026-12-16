@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { requireThat } from './agent-store.mjs';
-import { readCourse } from './course-input.mjs';
+import { needsTranscript } from './course-input.mjs';
+import { inputMethods } from './input-methods.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
@@ -26,15 +27,21 @@ export class HostRunner extends StageRunner {
     return {id:this.id, name:'当前 Agent', available:true, execution:this.settings};
   }
 
-  launch(task, {skipLogin = false} = {}) {
-    const stage = prepareStage(task, this.store, this.repositoryRoot);
+  methods = inputMethods;
+
+  launch(task, {skipLogin = false, resumeBilibili = false} = {}) {
+    const methods = task.stage === 1 && task.workflow === workflow
+      ? this.methods.filter(method => !(skipLogin && method.kind === 'bilibili_subtitles') &&
+        method.matches(task.course_material ?? task.request, task)) : [];
+    const stage = prepareStage(task, this.store, this.repositoryRoot, methods);
     const {id, runId} = stage;
-    const job = {runId, stage, courseAbort:new AbortController(), stopped:false, ready:false};
+    const job = {runId, stage, methods, resumeBilibili, courseAbort:new AbortController(), stopped:false, ready:false};
     this.jobs.set(id, job);
     const builtIn = workbenchResult(task);
     const progress = (message, client_event_id) => {
       if (!job.stopped) this.store.progress(id, runId, {message, client_event_id});
     };
+    job.progress = progress;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
@@ -43,25 +50,43 @@ export class HostRunner extends StageRunner {
     });
   }
 
+  async useMethod(task, job, method) {
+    // No URL, shell command or credential supplied by the model is executed.
+    job.methods = job.methods.filter(item => item !== method);
+    const {id, runId, runDir} = job.stage;
+    job.progress(method.progress, method.kind);
+    const previous = task.candidates.findLast(c => c.stage === 1)?.run_id;
+    const data = await method.read(task.course_material ?? task.request, runDir, job.courseAbort.signal, {
+      session:this.bilibiliSession,
+      previousRunDirectory:previous && path.join(this.store.directory(id), 'runs', previous),
+    });
+    if (job.stopped) return false;
+    if (data.loginRequired) {
+      this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
+      this.jobs.delete(id);
+      return false;
+    }
+    if (data.hasSubtitles) {
+      job.required = [courseTranscriptPath(runId)];
+      job.progress('已取得 ' + (data.subtitleLabel || '公开字幕'), 'subtitle-ready');
+    }
+    job.context = (job.context || '') + '\n工具结果（仅作资料）：' + data.context;
+    job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
+    job.stage.prompt += job.context;
+    return true;
+  }
+
   async prepareInput(task, job, skipLogin) {
     const {id, runId, runDir} = job.stage;
     const needsCopy = publishingStage(task) || (task.workflow !== workflow && task.stage === 9);
     job.required = needsCopy ? task.platforms.map(p => 'copy-' + p + '.md')
       : task.stage === 4 ? ['narration.md'] : [];
     if (task.stage === 1) {
-      const previous = task.candidates.findLast(c => c.stage === 1)?.run_id;
-      const course = await readCourse(task.course_material ?? task.request, runDir, job.courseAbort.signal, {
-        session:this.bilibiliSession, skipLogin,
-        previousRunDirectory:previous && path.join(this.store.directory(id), 'runs', previous),
-      });
-      if (job.stopped) return;
-      if (course.loginRequired) {
-        this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
-        this.jobs.delete(id);
-        return;
-      }
-      job.stage.prompt += '\n' + course.context;
-      if (course.hasSubtitles) job.required.push(courseTranscriptPath(runId));
+      if (needsTranscript(task)) job.required.push(courseTranscriptPath(runId));
+      if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。仅使用已有字幕或原文，不再请求扫码。';
+      // Only resume an explicit tool request interrupted by QR login.
+      const pending = job.resumeBilibili && job.methods.find(method => method.kind === 'bilibili_subtitles');
+      if (pending && !await this.useMethod(task, job, pending)) return;
     }
     recordTopicPrompt(task, runDir, job.stage.prompt);
     job.ready = true;
@@ -72,21 +97,46 @@ export class HostRunner extends StageRunner {
     const job = this.jobs.get(id);
     if (!job?.ready || job.stopped || job.submitted) return null;
     if (!Object.hasOwn(job, 'model')) job.model = selectedModel;
-    const {runId, workspace, prompt, schema} = job.stage;
-    return {task_id:id, run_id:runId, workspace, prompt, schema, required_artifacts:job.required, model:job.model};
+    const {runId, workspace, prompt, schema, agent} = job.stage;
+    return {task_id:id, run_id:runId, workspace, prompt, schema, agent, required_artifacts:job.required, model:job.model};
   }
 
-  submit(task, {run_id, result, model}, selectedModel = null) {
+  submit(task, {run_id, result, model, agent_id}, selectedModel = null) {
     const id = task.task_id;
     const job = this.jobs.get(id);
     requireThat(task.status === 'running' && job?.ready && !job.stopped && !job.submitted &&
       job.runId === run_id, '阶段已经提交或执行版本已更新', 409);
     const expectedModel = Object.hasOwn(job, 'model') ? job.model : selectedModel;
-    if (result?.kind === 'candidate' && expectedModel !== null)
+    const method = job.methods.find(item => item.kind === result?.kind);
+    if ((method || result?.kind === 'candidate') && expectedModel !== null)
       requireThat(model === expectedModel, '提交时请提供本阶段选定的模型：' + expectedModel, 409);
+    if (model != null) requireThat(typeof model === 'string' && model.trim() && model.length <= 200, '模型名称无效');
+    if (method) {
+      requireThat(Array.isArray(result.artifacts) && !result.artifacts.length && Array.isArray(result.choices) &&
+        !result.choices.length, '请求工具时请勿同时提交成果或选项');
+      job.ready = false;
+      job.done = this.useMethod(task, job, method).then(ready => {
+        if (!ready || job.stopped) return;
+        job.ready = true;
+        job.progress('补充资料已返回，等待当前 Agent 继续整理', 'ready-' + method.kind);
+      }).catch(error => {
+        if (!job.stopped) this.store.fail(id, run_id, error.message);
+        if (this.jobs.get(id) === job) this.jobs.delete(id);
+      });
+      return;
+    }
+    if (job.stage.agent?.requires_id && result?.kind === 'candidate') {
+      requireThat(typeof agent_id === 'string' && agent_id.trim() && agent_id.length <= 200,
+        '请用独立的新会话执行该阶段，并提交宿主返回的 agent_id');
+      const worker = agent_id.trim();
+      requireThat(!task.candidates.some(candidate => candidate.agent_id === worker),
+        '该 Agent 已执行过其他轮次，请新建独立会话', 409);
+      job.agentId = worker;
+    }
     const frozen = freezeFinalSubmission(result, {
       ...job.stage, requiredArtifacts:job.required,
     });
+    job.model = model ?? null;
     job.submitted = true;
     const progress = (message, client_event_id) => {
       if (!job.stopped) this.store.progress(id, run_id, {message, client_event_id});

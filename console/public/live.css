@@ -288,6 +288,8 @@
   border: 0;
   clip-path: inset(50%);
 }
+#source-files-list:not(:empty) { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+#source-files-list button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 #narration-file-name:not(:empty) { margin-inline-start: 8px; color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }
 .output-options { display: flex; flex-wrap: wrap; gap: 16px 40px; }
 .output-options fieldset { margin: 0; }

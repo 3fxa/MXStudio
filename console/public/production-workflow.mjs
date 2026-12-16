@@ -4,10 +4,13 @@ export function persistedWorkflow(value) {
   return value === "codex-materials-v1" ? workflow : value;
 }
 export const maxTaskRequestLength = 100_000;
-export const taskRequestLimitMessage = '任务与课程资料合计最多 10 万字，请截取需要制作的片段。';
+export const taskRequestLimitMessage = '粘贴的资料与制作要求合计最多 10 万字，请分段输入或改用附件。';
 export const courseTranscriptPath = runId => `course/${runId}/course-transcript.md`;
+export const contentSummaryPath = runId => `course/${runId}/content-summary.md`;
+export const maxSourceBytes = 32 * 1024 * 1024;
+export const maxSourceFiles = 12;
 export const productionStages = [
-  "课程输入",
+  "资料输入",
   "选题",
   "研究与计划",
   "口播稿",
@@ -18,7 +21,7 @@ export const productionStages = [
   "材料包",
 ];
 export const legacyStages = [
-  "课程输入",
+  "资料输入",
   "选题",
   "研究与计划",
   "口播稿",

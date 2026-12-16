@@ -3,18 +3,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { maxSourceBytes, maxSourceFiles } from '../console/public/production-workflow.mjs';
 import { consoleRoot } from './environment.mjs';
 
 const args = process.argv.slice(2);
-const [command, id, run, file, modelFlag, model] = args;
+const [command, id, run, file, ...options] = args;
+const flags = new Map();
+for (let i = 0; i < options.length; i += 2) {
+  const key = options[i], value = options[i+1]?.trim();
+  if (!['--model','--agent-id'].includes(key) || flags.has(key) || !value || value.startsWith('--'))
+    throw Error('请核对 --model 和 --agent-id 参数');
+  flags.set(key,value);
+}
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const valid = command === 'list' && args.length === 1 ||
   command === 'create' && id && (args.length === 2 || args.length === 3 && run === '--start') ||
   ['get','start','read','wait'].includes(command) && uuid.test(id) && args.length === 2 ||
   command === 'continue' && uuid.test(id) && run && args.length === 3 ||
   command === 'submit' && uuid.test(id) && uuid.test(run) && file &&
-    (args.length === 4 || (args.length === 6 && modelFlag === '--model' && model.trim() && !model.startsWith('--')));
-if (!valid) throw Error('用法：host.mjs list | create <task.json> [--start] | get/start/read/wait <task_id> | continue <task_id> <next.json> | submit <task_id> <run_id> <result.json> [--model <实际执行的模型 ID>]');
+    args.length >= 4;
+if (!valid) throw Error('用法：host.mjs list | create <task.json> [--start] | get/start/read/wait <task_id> | continue <task_id> <next.json> | submit <task_id> <run_id> <result.json> [--model <实际执行的模型 ID>] [--agent-id <独立会话 ID>]');
 const moduleUrl = name => pathToFileURL(path.join(consoleRoot, 'scripts', name));
 const {workbenchPaths} = await import(moduleUrl('runtime-paths.mjs'));
 const {runningConnection} = await import(moduleUrl('workbench-connection.mjs'));
@@ -32,6 +40,18 @@ async function request(route, data) {
 function prepareInput(file) {
   const input = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('任务文件须包含一个 JSON 对象');
+  if (Array.isArray(input.source_files)) {
+    if (input.source_files.length > maxSourceFiles) throw Error('最多添加 12 个原始附件');
+    let total = 0;
+    input.source_files = input.source_files.map(item => {
+      if (!item?.file) return item;
+      const source = path.resolve(path.dirname(path.resolve(file)), item.file);
+      const stat = fs.statSync(source);
+      if (!stat.isFile()) throw Error('请选择普通文件');
+      if ((total += stat.size) > maxSourceBytes) throw Error('附件合计最多 32 MB');
+      return {name:path.basename(source), base64:fs.readFileSync(source, 'base64')};
+    });
+  }
   if (Array.isArray(input.inputs)) {
     const directory = path.dirname(path.resolve(file));
     input.inputs = input.inputs.map(reference => {
@@ -60,7 +80,7 @@ if (command === 'list') {
 } else {
   const route = '/api/tasks/' + id + '/host-stage';
   if (command === 'submit') {
-    output = await request(route, {run_id:run, result:JSON.parse(fs.readFileSync(file, 'utf8')), model:model?.trim() ?? null});
+    output = await request(route, {run_id:run, result:JSON.parse(fs.readFileSync(file, 'utf8')), model:flags.get('--model') ?? null, agent_id:flags.get('--agent-id')});
   } else {
     const deadline = Date.now() + 45000;
     do {

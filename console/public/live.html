@@ -37,12 +37,14 @@
         <div id="stage-view" role="region" aria-label="当前步骤内容" tabindex="0">
           <div id="notice" role="status" aria-live="polite"></div>
           <form id="create-form" class="live-card">
-            <h1 id="entry-heading" tabindex="-1">课程输入</h1>
+            <h1 id="entry-heading" tabindex="-1">资料输入</h1>
             <div data-start-input="course">
-              <label for="course-material">课程资料</label>
+              <label for="course-material">输入资料</label>
               <div class="course-editor">
-                <textarea id="course-material" rows="3" placeholder="粘贴课程链接、原文或字幕"></textarea>
-                <label class="course-import" for="course-file">导入课程原文或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+                <textarea id="course-material" rows="3" placeholder="粘贴视频、GitHub 或 GitLab 仓库链接，也可以直接粘贴正文或字幕"></textarea>
+                <label class="course-import" for="source-files">添加原始文件<input id="source-files" type="file" multiple></label>
+                <label class="course-import" for="course-file">导入文本或字幕<input id="course-file" type="file" accept=".txt,.md,.srt,.vtt"></label>
+                <div id="source-files-list" aria-live="polite"></div>
               </div>
             </div>
             <div data-start-input="topic" hidden>
@@ -77,7 +79,7 @@
           </form>
           <div id="course-source" hidden>
             <strong id="course-name" hidden></strong>
-            <details id="course-text" class="course-input-review" hidden><summary>已提交课程资料</summary><pre id="course-text-body"></pre></details>
+            <details id="course-text" class="course-input-review" hidden><summary>已提交资料</summary><pre id="course-text-body"></pre></details>
             <details id="course-requirements" class="course-input-review" hidden><summary>已提交制作要求</summary><pre id="course-requirements-body"></pre></details>
           </div>
           <details id="imported-source" class="course-input-review" hidden><summary id="imported-source-label"></summary><pre id="imported-source-body"></pre></details>
@@ -94,7 +96,7 @@
               <img id="bilibili-qr" alt="B 站登录二维码" width="224" height="224" hidden>
               <p id="bilibili-state" role="status"></p>
               <button id="bilibili-refresh" class="button" type="button" hidden>刷新二维码</button>
-              <button id="bilibili-skip" class="textbtn" type="button">使用已有课程资料</button>
+              <button id="bilibili-skip" class="textbtn" type="button">跳过登录，使用已有资料</button>
             </aside>
           </section>
           <div id="stage-error" role="status" hidden></div>
@@ -115,7 +117,7 @@
                     <div id="candidate-content" class="candidate-markdown" tabindex="0"></div>
                   </section>
                   <section id="course-transcript" aria-labelledby="course-transcript-title" hidden>
-                    <h2 id="course-transcript-title">课程逐字稿</h2>
+                    <h2 id="course-transcript-title">内容逐字稿</h2>
                     <div id="course-transcript-body" role="region" aria-label="逐字稿正文" tabindex="0"></div>
                   </section>
                 </div>

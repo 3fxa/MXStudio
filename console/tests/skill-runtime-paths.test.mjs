@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
 
 test('the local task directory is independent of the port and accepts a custom location', () => {
@@ -171,4 +172,51 @@ test('the launcher keeps the token and prefers the last port after a restart', {
   await fallback.stop();
   assert.equal((await start([]).address()).href, alternative.href);
   assert.notEqual((await start(['--port', '0'], path.join(root, 'separate')).address()).hash, link.hash);
+});
+
+test('host CLI hands a material run to a new worker on the same model without an approval', async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-handoff-'));
+  const cwd = path.resolve(import.meta.dirname,'../..');
+  function run(script,...args) {
+    const result = spawnSync(process.execPath,['scripts/' + script + '.mjs',...args],{
+      cwd,env:{...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0'},encoding:'utf8',timeout:12000,windowsHide:true,
+    });
+    assert.equal(result.status,0,result.stderr || result.error?.message);
+    return result.stdout;
+  }
+  t.after(async () => {
+    run('start','--stop');
+    for (let i=0; i<40 && fs.existsSync(path.join(data,'server.lock')); i++) await delay(50);
+    fs.rmSync(data,{force:true,recursive:true});
+  });
+  run('start','--background','--no-open');
+  const host = (...args) => JSON.parse(run('host', ...args));
+  const file = path.join(data,'fixture.json');
+  const save = value => fs.writeFileSync(file,JSON.stringify(value));
+  const course_material = 'https://www.bilibili.com/video/BV1Be8X6RE2X/';
+  save({course_material,request:'请给我 3 个选题'});
+  const {task:{task_id:id}} = host('create',file,'--start');
+  const {stage:first} = host('wait',id);
+  assert.equal(first.agent.role,'material_reader');
+  assert.ok(first.prompt.includes(course_material));
+  assert.match(first.prompt,/bilibili_subtitles/);
+  // Simulate a reader that already has the text and chooses not to call the tool.
+  const transcript = courseTranscriptPath(first.run_id);
+  fs.writeFileSync(path.join(first.workspace,transcript),'缓存可以减少重复请求。');
+  save({kind:'candidate',summary:'资料已整理',content:'## 内容大纲\n- 缓存原理',choices:[],artifacts:[transcript]});
+  host('submit',id,first.run_id,file,'--model','fixture','--agent-id','reader');
+  const {stage:second} = host('wait',id);
+  assert.equal(second.agent.role,'topic_planner');
+  assert.match(second.prompt,/缓存原理/);
+  assert.match(second.prompt,/请给我 3 个选题/);
+  assert.ok(!second.prompt.includes(course_material));
+  assert.doesNotMatch(second.prompt,/bilibili_subtitles/);
+  const choices = ['缓存在哪里','什么时候过期','为什么更快'];
+  save({kind:'candidate',summary:'选题',content:'缓存的三个角度',choices,
+    choice_details:choices.map(title => title + '的例子'),artifacts:[]});
+  host('submit',id,second.run_id,file,'--agent-id','planner','--model','fixture');
+  const {task} = host('get',id);
+  assert.equal(task.status,'complete');
+  assert.deepEqual(task.next.choices,choices);
+  assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });

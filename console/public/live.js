@@ -1,4 +1,4 @@
-import { courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
+import { contentSummaryPath, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
 import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
@@ -253,7 +253,8 @@ function taskOptionLabel(task) {
     return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${label} · ${status}`;
   }
   const material = task.course_material ?? task.request;
-  const name = courseNameFor(task) || (courseLinkPattern.test(material) ? '课程链接' : (task.request || material).slice(0, 26));
+  const file = task.artifacts?.find(item => item.type === 'course_source' && item.filename);
+  const name = courseNameFor(task) || (courseLinkPattern.test(material) ? '资料链接' : (file?.filename || task.request || material).slice(0, 26));
   return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${name} · ${status}`;
 }
 async function taskList() {
@@ -339,10 +340,10 @@ function enterDemo() {
 }
 
 function courseReading(markdown) {
-  const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:课程名称|课程标题|课程名|视频标题|标题)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
+  const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:内容名称|课程名称|课程标题|课程名|视频标题|标题)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
   const title = titleLine?.[1].trim().replace(/^\*\*(.+)\*\*$/, '$1') || '';
   const body = (titleLine ? markdown.replace(titleLine[0], '') : markdown).trim();
-  const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?课程(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
+  const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?(?:内容|课程)(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
   const excerpt = outline ? body.slice(outline.index + outline[0].length).trimStart() : body.replace(
     /^(?:\*\*)?(?:课程来源|来源|字幕(?:数据)?|总时长)(?:\*\*)?[ \t]*[：:][^\r\n]*(?:\r?\n|$)/gm, '',
   );
@@ -359,9 +360,12 @@ function courseNameFor(task) {
   return courseLinkPattern.test(name) ? '' : name;
 }
 
-function showCourseTranscript(isCourse, loadTranscript) {
+function showCourseTranscript(isCourse, loadTranscript, isSummary) {
   const section = $('#course-transcript');
   const body = $('#course-transcript-body');
+  const label = isSummary ? '内容总结' : '内容逐字稿';
+  $('#course-transcript-title').textContent = label;
+  body.setAttribute('aria-label', isSummary ? '总结正文' : '逐字稿正文');
   section.hidden = !isCourse;
   body.replaceChildren();
   if (!isCourse) return;
@@ -370,7 +374,7 @@ function showCourseTranscript(isCourse, loadTranscript) {
   article.className = 'candidate-markdown transcript-text';
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  status.textContent = loadTranscript ? '正在载入逐字稿…' : '暂无逐字稿';
+  status.textContent = loadTranscript ? '正在载入' + label + '…' : '此历史版本未保存正文';
   article.append(status);
   body.append(article);
   if (!loadTranscript) return;
@@ -381,7 +385,7 @@ function showCourseTranscript(isCourse, loadTranscript) {
     );
     if (article.isConnected) renderMarkdown(article, markdown);
   }).catch(() => {
-    if (article.isConnected) status.textContent = '逐字稿暂时无法显示，请刷新页面重试。';
+    if (article.isConnected) status.textContent = label + '暂时无法显示，请刷新页面重试。';
   });
 }
 
@@ -551,7 +555,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   const isCourse = candidate?.stage === 1;
   const reading = isCourse ? courseReading(candidate.content) : null;
   const transcript = isCourse
-    ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id))
+    ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id) || file.path === contentSummaryPath(candidate.run_id))
     : null;
   const taskId = task?.task_id;
   const loadArtifact = async (file, source = candidate) => {
@@ -566,7 +570,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
     if (!response.ok) throw Error('示例文件暂时无法读取。');
     return response;
   };
-  showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null);
+  showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null, transcript?.path === contentSummaryPath(candidate?.run_id));
   if (!candidate) {
     $('#approve-form').hidden = true;
     $('#approve-button').hidden = true;
@@ -581,7 +585,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   const narration = candidate.stage === 4 && candidate.artifacts.find(file => file.path === 'narration.md');
   const summary = $('#candidate-summary');
   summary.hidden = isTopic;
-  summary.textContent = isCourse ? '课程大纲' : isTopic ? '选题' : candidate.stage === 4 ? '口播稿' : researchPlan ? '研究计划' : candidate.summary;
+  summary.textContent = isCourse ? '内容大纲' : isTopic ? '选题' : candidate.stage === 4 ? '口播稿' : researchPlan ? '研究计划' : candidate.summary;
   const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
   $('#candidate-reading').hidden = Boolean(topicDetails) || showPublication;
@@ -603,7 +607,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
       if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
     });
   } else {
-    renderMarkdown(content, reading ? reading.outline || '暂无课程大纲' : candidate.content);
+    renderMarkdown(content, reading ? reading.outline || '暂无内容大纲' : candidate.content);
     if (narration) loadArtifact(narration).then(async response => {
       const markdown = await response.text();
       if (markdown.trim() && displayedCandidate === candidate.candidate_id && task?.task_id === taskId) {
@@ -739,10 +743,11 @@ function runOperation(task) {
     if (task.stage === 1) {
       const acquired = /^已取得 (?:B 站 AI 字幕|B 站字幕|课程字幕|公开字幕)/;
       const subtitle = progress.findLast(event => acquired.test(event.message))?.message.match(acquired)?.[0];
-      if (subtitle) return subtitle + '，正在整理课程大纲和逐字稿';
+      if (subtitle) return subtitle + '，正在整理内容大纲和逐字稿';
       const preparing = progress.findLast(event => /^(?:正在获取课程字幕|正在准备(?:模型输入|课程资料|已提供的课程资料)|正在请求模型|正在接收模型输出|模型正在输出)/.test(event.message));
       if (preparing?.message === '正在获取课程字幕') return preparing.message;
-      return '正在整理课程大纲和逐字稿';
+      if (latest?.client_event_id === 'bilibili_subtitles') return latest.message;
+      return '正在阅读资料并整理内容大纲';
     }
     const review = progress.findLast(event => /^(?:正在盲审|\d+ 个标题需要修改)/.test(event.message));
     return review ? '正在检查和完善选题' : '正在生成选题';
@@ -786,8 +791,10 @@ function renderStageReview(stage, reviewing) {
     const requirements = task.course_material === undefined ? '' : task.request;
     const hasLink = courseLinkPattern.test(material);
     const name = courseNameFor(task);
-    source.hidden = hasLink && !name && !requirements;
-    for (const [id, text] of [['course-text', hasLink ? '' : material], ['course-requirements', requirements]]) {
+    const files = (task.artifacts || []).filter(item => item.type === 'course_source' && item.filename).map(item => item.filename);
+    const sourceText = [hasLink ? '' : material, ...files].filter(Boolean).join('\n');
+    source.hidden = !sourceText && !name && !requirements;
+    for (const [id, text] of [['course-text', sourceText], ['course-requirements', requirements]]) {
       const details = $('#' + id);
       const body = $('#' + id + '-body');
       details.hidden = !text;

@@ -1,7 +1,7 @@
-import { maxTaskRequestLength, taskRequestLimitMessage } from './production-workflow.mjs';
+import { maxSourceBytes, maxSourceFiles, maxTaskRequestLength, taskRequestLimitMessage } from './production-workflow.mjs';
 
 export const taskEntries = {
-  1: {source:'course', goal:'course_outline', title:'课程输入', submit:'整理课程资料'},
+  1: {source:'course', goal:'topics', title:'资料输入', submit:'整理资料'},
   2: {source:'topic', goal:'topic', title:'选题', submit:'保存选题'},
   3: {source:'topic', goal:'research_plan', title:'研究与计划', submit:'生成研究计划'},
   4: {source:'narration', goal:'narration', title:'口播稿', submit:'保存口播稿'},
@@ -54,6 +54,36 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
   const fields = {course: $('#course-material'), topic: $('#topic-input'), narration: $('#narration-input')};
   let entry = taskEntries[1];
   let originalNarration;
+  const attachments = [];
+  function showFiles() {
+    $('#source-files-list').replaceChildren(...attachments.map((file, index) => {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'textbtn';
+      remove.textContent = file.name + '  ×';
+      remove.setAttribute('aria-label', '移除 ' + file.name);
+      remove.onclick = () => { attachments.splice(index, 1); showFiles(); };
+      return remove;
+    }));
+  }
+  $('#source-files').addEventListener('change', event => {
+    const files = [...attachments, ...event.target.files];
+    event.target.value = '';
+    if (files.some(file => !file.size)) return notice('请选择非空文件。');
+    if (files.length > maxSourceFiles || files.reduce((sum, file) => sum + file.size, 0) > maxSourceBytes)
+      return notice('最多添加 12 个文件，合计不超过 32 MB。');
+    attachments.splice(0, attachments.length, ...files);
+    showFiles();
+    notice();
+  });
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({name:file.name, base64:reader.result.split(',')[1]});
+      reader.onerror = () => reject(Error('无法读取 ' + file.name));
+      reader.readAsDataURL(file);
+    });
+  }
 
   function select(stage) {
     entry = taskEntries[stage];
@@ -77,7 +107,7 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
       if (file.size > maxTaskRequestLength * 3 + 3) throw Error(source === 'course' ? taskRequestLimitMessage : '口播稿文件超过 10 万字限制。');
       const content = await file.text();
       if (input.files[0] !== file) return;
-      if (!content.trim()) throw Error(source === 'course' ? '文件为空，请选择有内容的课程原文' : '文件为空，请选择有内容的口播稿。');
+      if (!content.trim()) throw Error(source === 'course' ? '文件为空，请选择有内容的原文' : '文件为空，请选择有内容的口播稿。');
       const field = fields[source];
       const value = source === 'course'
         ? [field.value.trim(), file.name + '\n' + content.replace(/\r\n?/g, '\n').trim()].filter(Boolean).join('\n\n')
@@ -108,8 +138,8 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
     void action(async () => {
       const {source, goal} = entry;
       const content = (source === 'narration' ? originalNarration : undefined) ?? fields[source].value;
-      if (!content.trim() && (source !== 'course' || !requirements.value.trim())) {
-        throw Error({course: '请填写课程资料或制作要求。', topic: '请输入选题。', narration: '请粘贴或导入口播稿。'}[source]);
+      if (!content.trim() && (source !== 'course' || (!requirements.value.trim() && !attachments.length))) {
+        throw Error({course: '请提供资料或制作要求。', topic: '请输入选题。', narration: '请粘贴或导入口播稿。'}[source]);
       }
       validateLength(source, content);
       const payload = {
@@ -117,9 +147,11 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
         ...(source === 'course' ? {course_material: content} : {inputs: [{type: source, content}]}),
         ...settings.read(form, goal),
       };
+      if (source === 'course' && attachments.length) payload.source_files = await Promise.all(attachments.map(encodeFile));
       const task = await createTask(payload);
       if (!task) return;
       requirements.value = fields[source].value = '';
+      if (source === 'course') { attachments.length = 0; showFiles(); }
       if (source === 'narration') clearOriginalNarration();
       await onCreated(task);
     });
