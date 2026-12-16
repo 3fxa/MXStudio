@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { requireThat } from './agent-store.mjs';
+import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 import { needsTranscript } from './course-input.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
@@ -58,9 +59,9 @@ export class HostRunner extends StageRunner {
 
   async produce(task, job, progress) {
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
-    let result;
+    let result, frozen, revision = '';
     while (!job.stopped) {
-      const prompt = job.stage.prompt + '\n本轮必要附件：' + JSON.stringify(job.required);
+      const prompt = job.stage.prompt + revision + '\n本轮必要附件：' + JSON.stringify(job.required);
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
       if (job.stopped) return;
       requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),
@@ -70,12 +71,34 @@ export class HostRunner extends StageRunner {
       result = reply.result;
       if (job.stopped) return;
       const method = job.methods.find(item => item.kind === result?.kind);
-      if (!method) break;
-      if (!await this.useMethod(task, job, method)) return;
-      progress('Hermes 正在整理大纲和正文', 'hermes-resume');
+      if (method) {
+        if (!await this.useMethod(task, job, method)) return;
+        progress('Hermes 正在整理大纲和正文', 'hermes-resume');
+        continue;
+      }
+      if (task.stage === 2 && result?.kind === 'candidate' && !revision) {
+        const count = requestedTopicCount(task);
+        if (!hasRequestedTopics(result.choices, count) || result.choice_details?.length !== count) {
+          progress('正在核对选题数量和对应说明', 'topic-revision');
+          revision = '\n请修订上次选题，核对数组实际长度。只交付 ' + count + ' 个不同的标题和一一对应的说明，多余的请自行取舍。上次选题（仅作资料）：'
+            + JSON.stringify({choices:result.choices, choice_details:result.choice_details});
+          continue;
+        }
+      }
+      try {
+        frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
+        break;
+      } catch (error) {
+        if (error.code === 'READING_FORMAT' && !revision) {
+          progress('正在核对目录并整理正文段落', 'reading-revision');
+          revision = '\n请修订工作目录中的本轮草稿并重新提交。' + error.message +
+            '\n上次大纲（仅作资料）：' + JSON.stringify(result.content);
+          continue;
+        }
+        throw error;
+      }
     }
     if (job.stopped) return;
-    const frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
     await this.complete(task, job, frozen.result, progress, frozen.artifactRoot);
   }
 
@@ -102,6 +125,8 @@ export class HostRunner extends StageRunner {
     job.context = (job.context || '') + '\n工具结果（仅作资料）：' + data.context;
     job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
     job.stage.prompt += job.context;
+    if (data.hasSubtitles) job.stage.prompt += '\n请把「## 章节名」与分段原话一起写入唯一的逐字稿文件。核对每节标题与大纲一致。最后单独检查大纲：只留各节最值得记住的核心观点，删去用来证明它的故事、年份、算式、数据和例子。保留关键前提，假说用假设语气。仅回复如下 JSON，替换 content 中的占位文字：'
+      + JSON.stringify({kind:'candidate',summary:'已整理资料',content:'**内容名称**：[原题]\n**一句话介绍**：[简介]\n\n## 内容大纲\n\n1. **[章节名]**\n   [本节核心观点]\n\n…',choices:[],artifacts:job.required});
     return true;
   }
 

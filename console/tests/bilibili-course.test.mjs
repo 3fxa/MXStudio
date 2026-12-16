@@ -316,8 +316,8 @@ test('workbench opens the QR only after a subtitle block and retries the same co
         await new Promise(resolve => {finishCourse = resolve;});
       }
       const file = video ? courseTranscriptPath(runId) : contentSummaryPath(runId);
-      fs.writeFileSync(path.join(workspace,file), video ? '这是整理后的原话。' : '文档的核心结论。');
-      return {kind:'candidate',summary:'资料已读取',content:'**内容名称**：测试课程名称\n\n## 内容大纲\n\n- 示例课程内容',
+      fs.writeFileSync(path.join(workspace,file), video ? '## 示例课程内容\n\n这是整理后的原话。\n\n## 主要观点\n\n这是下一段原话。' : '文档的核心结论。');
+      return {kind:'candidate',summary:'资料已读取',content:'**内容名称**：测试课程名称\n**一句话介绍**：介绍示例的主要内容。\n\n## 内容大纲\n\n1. **示例课程内容**\n   示例说明如何复用资源。\n\n2. **主要观点**\n   复用能减少重复计算。',
         choices:[],artifacts:[file]};
     };
     return runner;
@@ -414,7 +414,11 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');
-  assert.equal((await courseSource.innerText()).trim(), '测试课程名称');
+  assert.equal(await page.locator('#course-intro').innerText(), '介绍示例的主要内容。');
+  assert.deepEqual(await page.locator('#candidate-content .chapter-link').allTextContents(),['示例课程内容','主要观点']);
+  assert.deepEqual(await page.locator('#candidate-content .chapter-point').allTextContents(),['示例说明如何复用资源。','复用能减少重复计算。']);
+  await page.locator('#candidate-content').getByRole('button',{name:'主要观点'}).click();
+  assert.equal(await page.locator('#course-transcript-body h2:focus').innerText(),'主要观点');
   assert.equal(await selectedTask.textContent(), '测试课程名称 · 当前步骤已完成');
   assert.equal(launches[1].task_id, launches[2].task_id);
   assert.notEqual(launches[1].run_id, launches[2].run_id);

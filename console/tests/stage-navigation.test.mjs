@@ -330,11 +330,15 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
-  assert.equal((await courseSource.innerText()).trim(), '大模型推理入门 · KV Cache');
+  assert.equal(await courseSource.locator('#course-name').innerText(), '大模型推理入门 · KV Cache');
+  assert.equal(await courseSource.locator('#course-intro').innerText(), '这段视频讲解大模型如何用显存换取更快的文本生成速度。');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   const steps = page.getByRole('navigation', { name:'创作流程' });
   const workspace = page.locator('#stage-workspace');
   await page.setViewportSize({ width:1440, height:900 });
+  assert.ok(await content.evaluate(node => node.scrollHeight <= node.clientHeight));
+  assert.equal(await content.locator('.chapter-link').count(),3);
+  assert.equal(await content.locator('.chapter-point').count(),3);
   const sidebarSteps = await steps.boundingBox();
   assert.ok(sidebarSteps.x + sidebarSteps.width <= (await workspace.boundingBox()).x);
   await page.setViewportSize({ width:720, height:900 });

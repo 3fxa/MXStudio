@@ -12,7 +12,7 @@ import { acceptArtifacts, addCandidateArtifacts, addProvidedArtifact, addSelecte
   importedNarration, narrationRevisionRef } from './task-artifacts.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
-import { requestedTopicCount } from './topic-selection.mjs';
+import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 export { digest };
 export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);
 const supportedPlatforms = ['xhs','bili','douyin','channels'];
@@ -515,7 +515,7 @@ export class TaskStore extends EventEmitter {
     let choiceDetails;
     if (topics) {
       const count = requestedTopicCount(task);
-      requireThat(choices.length === count && new Set(choices.map(choice => choice.trim())).size === count, `请提供 ${count} 个不同的选题标题`);
+      requireThat(hasRequestedTopics(choices, count), `请提供 ${count} 个不同的选题标题`);
       requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一段对应的知识点');
       choiceDetails = input.choice_details.map((detail, index) => {
         const paragraph = typeof detail === 'string' ? detail.trim() : '';

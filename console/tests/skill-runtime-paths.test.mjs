@@ -202,8 +202,8 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.match(first.prompt,/bilibili_subtitles/);
   // Simulate a reader that already has the text and chooses not to call the tool.
   const transcript = courseTranscriptPath(first.run_id);
-  fs.writeFileSync(path.join(first.workspace,transcript),'缓存可以减少重复请求。');
-  save({kind:'candidate',summary:'资料已整理',content:'## 内容大纲\n- 缓存原理',choices:[],artifacts:[transcript]});
+  fs.writeFileSync(path.join(first.workspace,transcript),'## 缓存原理\n\n缓存可以减少重复请求。');
+  save({kind:'candidate',summary:'资料已整理',content:'**内容名称**：缓存入门\n**一句话介绍**：介绍缓存的原理。\n\n## 内容大纲\n- **缓存原理**\n  缓存可以减少重复请求。',choices:[],artifacts:[transcript]});
   host('submit',id,first.run_id,file,'--model','fixture','--agent-id','reader');
   const {stage:second} = host('wait',id);
   assert.equal(second.agent.role,'topic_planner');
@@ -244,18 +244,22 @@ const args = process.argv.slice(2);
 const model = args[args.indexOf('--model')+1];
 if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
 const prompt = fs.readFileSync(0,'utf8');
+const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
 const first = prompt.includes('只执行第 1 步');
+const revision = prompt.includes('请修订工作目录');
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
+if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
 const artifacts = [];
 if (first) {
   const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
   fs.writeFileSync(file,'缓存减少重复请求。');
-  artifacts.push(file);
+  if (revision) artifacts.push(file);
 } else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
 console.log(JSON.stringify({type:'system',subtype:'init',model}));
-console.log(JSON.stringify({type:'tool_use',name:'read_file'}));
+console.log(JSON.stringify({type:'tool_use',name:revision?'write_file':'read_file'}));
 console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:0,
-  text:JSON.stringify({kind:'candidate',summary:'已整理',content:'缓存原理',choices,artifacts,
+  text:!first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
+    JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
     ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));
 `,{mode:0o700});
   run('start','--background','--no-open','--hermes','--current-model','registered');
@@ -272,5 +276,9 @@ console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:
   assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,2);
   assert.ok(task.candidates.every(c=>c.model==='registered'));
   assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
-  assert.ok(task.events.some(e=>e.client_event_id==='hermes-tool-1'));
+  const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));
+  assert.deepEqual(events.map(e=>e.client_event_id),['hermes-tool-1','hermes-tool-2']);
+  assert.notEqual(events[0].message,events[1].message);
+  assert.equal(task.events.filter(e=>e.client_event_id==='topic-revision').length,1);
+  assert.equal(task.events.filter(e=>e.client_event_id==='hermes-json-revision').length,1);
 });

@@ -1,4 +1,4 @@
-import { contentSummaryPath, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
+import { courseReading, outlineEntries, contentSummaryPath, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
 import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
@@ -256,7 +256,7 @@ function taskOptionLabel(task) {
   }
   const material = task.course_material ?? task.request;
   const file = task.artifacts?.find(item => item.type === 'course_source' && item.filename);
-  const name = courseNameFor(task) || (courseLinkPattern.test(material) ? '资料链接' : (file?.filename || task.request || material).slice(0, 26));
+  const name = courseInfoFor(task).name || (courseLinkPattern.test(material) ? '资料链接' : (file?.filename || task.request || material).slice(0, 26));
   return `${task.provenance?.kind === 'fork' ? '分叉 · ' : ''}${name} · ${status}`;
 }
 async function taskList() {
@@ -341,25 +341,54 @@ function enterDemo() {
   render();
 }
 
-function courseReading(markdown) {
-  const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:内容名称|课程名称|课程标题|课程名|视频标题|标题)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
-  const title = titleLine?.[1].trim().replace(/^\*\*(.+)\*\*$/, '$1') || '';
-  const body = (titleLine ? markdown.replace(titleLine[0], '') : markdown).trim();
-  const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?(?:内容|课程)(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
-  const excerpt = outline ? body.slice(outline.index + outline[0].length).trimStart() : body.replace(
-    /^(?:\*\*)?(?:课程来源|来源|字幕(?:数据)?|总时长)(?:\*\*)?[ \t]*[：:][^\r\n]*(?:\r?\n|$)/gm, '',
-  );
-  const notes = excerpt.search(/^(?:#{1,6}[ \t]+|(?:\*\*)?)(?:课程来源(?:与制作要求)?|资料缺口|待确认规格|制作要求|来源|备注)(?:\*\*)?[ \t]*(?:[：:]|$)/m);
-  return {title, outline:(notes < 0 ? excerpt : excerpt.slice(0, notes)).trim()};
-}
-
-function courseNameFor(task) {
+function courseInfoFor(task) {
   const selectedCourse = task.decisions?.find(decision => decision.stage === 1)
     ?? task.accepted?.find(result => result.stage === 1);
   const course = task.candidates?.find(candidate => candidate.candidate_id === selectedCourse?.candidate_id)
     ?? (task.candidate?.stage === 1 ? task.candidate : task.candidates?.findLast(candidate => candidate.stage === 1));
-  const name = course ? courseReading(course.content).title : '';
-  return courseLinkPattern.test(name) ? '' : name;
+  const {title, intro} = course ? courseReading(course.content) : {};
+  return {name:!title || courseLinkPattern.test(title) ? '' : title, intro:intro || ''};
+}
+
+function renderOutline(target, outline) {
+  const entries = outlineEntries(outline);
+  if (!entries.length) return renderMarkdown(target, outline || '暂无内容大纲');
+  const list = document.createElement('ol');
+  for (const {heading, point} of entries) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.className = 'chapter-title';
+    title.textContent = heading;
+    const description = document.createElement('p');
+    description.className = 'chapter-point';
+    description.textContent = point;
+    item.append(title, description);
+    list.append(item);
+  }
+  target.hidden = false;
+  target.replaceChildren(list);
+}
+
+function connectChapters(article) {
+  const items = [...document.querySelectorAll('#candidate-content > :is(ol,ul) > li')];
+  const headings = [...article.querySelectorAll('h2')];
+  if (!items.length || items.length !== headings.length) return;
+  const normalize = element => element.textContent.trim().replace(/^\d+[.、．]\s*/, '');
+  for (const [index,item] of items.entries()) {
+    const heading = headings[index];
+    const label = item.querySelector('.chapter-title') || item;
+    if (normalize(label) !== normalize(heading) || item.querySelector('a,button,ul,ol')) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chapter-link';
+    button.textContent = label.textContent;
+    button.addEventListener('click', () => {
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:'start'});
+    });
+    label.replaceChildren(button);
+  }
 }
 
 function showCourseTranscript(isCourse, loadTranscript, isSummary) {
@@ -385,7 +414,10 @@ function showCourseTranscript(isCourse, loadTranscript, isSummary) {
       /^\uFEFF?(?:#[ \t]+[^\r\n]+\r?\n(?:[ \t]*\r?\n)*)?(?:\*\*(?:课程来源|来源|字幕(?:数据)?|(?:总)?时长|讲者)\*\*[：:][^\r\n]*\r?\n)+(?:[ \t]*\r?\n)*---[ \t]*(?:\r?\n)+/,
       '',
     );
-    if (article.isConnected) renderMarkdown(article, markdown);
+    if (article.isConnected) {
+      renderMarkdown(article, markdown);
+      connectChapters(article);
+    }
   }).catch(() => {
     if (article.isConnected) status.textContent = label + '暂时无法显示，请刷新页面重试。';
   });
@@ -609,7 +641,8 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
       if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
     });
   } else {
-    renderMarkdown(content, reading ? reading.outline || '暂无内容大纲' : candidate.content);
+    if (reading) renderOutline(content, reading.outline);
+    else renderMarkdown(content, candidate.content);
     if (narration) loadArtifact(narration).then(async response => {
       const markdown = await response.text();
       if (markdown.trim() && displayedCandidate === candidate.candidate_id && task?.task_id === taskId) {
@@ -796,10 +829,12 @@ function renderStageReview(stage, reviewing) {
     const material = task.course_material ?? task.request;
     const requirements = task.course_material === undefined ? '' : task.request;
     const hasLink = courseLinkPattern.test(material);
-    const name = courseNameFor(task);
+    const {name, intro} = courseInfoFor(task);
     const files = (task.artifacts || []).filter(item => item.type === 'course_source' && item.filename).map(item => item.filename);
     const sourceText = [hasLink ? '' : material, ...files].filter(Boolean).join('\n');
-    source.hidden = !sourceText && !name && !requirements;
+    source.hidden = !sourceText && !name && !intro && !requirements;
+    $('#course-intro').textContent = intro;
+    $('#course-intro').hidden = !intro;
     for (const [id, text] of [['course-text', sourceText], ['course-requirements', requirements]]) {
       const details = $('#' + id);
       const body = $('#' + id + '-body');
