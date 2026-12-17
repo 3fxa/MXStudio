@@ -991,6 +991,21 @@ test('stage submissions requires explicit structure and safe artifacts before fr
   assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
 });
 
+test('topics use original links, not links in production instructions or the generated outline', t => {
+  const source = 'https://github.com/example/course/tree/main/docs#intro';
+  const request = '制作要求参考 https://example.org/style';
+  const store = new TaskStore(temporary(t));
+  const intake = store.start(store.create({
+    request, course_material:`课程 ${source}，${source}`, goal:'topics', review_points:['course_outline'],
+  }).task_id);
+  const task = approveTranscript(store, intake);
+  const topicData = input => JSON.parse(makePrompt(input, repositoryRoot, store.workspace(input.task_id)).split('任务资料：').at(-1));
+  task.candidates[0].content = '大纲引用 https://example.org/extra';
+  assert.deepEqual(topicData(task).links, [source]);
+  assert.deepEqual(topicData({...task, course_material:undefined, request:source}).links, [source]);
+  assert.deepEqual(topicData({...task, course_material:''}).links, []);
+});
+
 test('topic runs reload the Skill and preserve the previous snapshot and dispatched prompt', t => {
   const root = temporary(t);
   const store = new TaskStore(path.join(root, 'tasks'));

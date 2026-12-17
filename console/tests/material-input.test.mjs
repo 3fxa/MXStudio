@@ -62,7 +62,15 @@ for (const [kind,source] of [
   const {prompt} = second;
   assert.match(prompt,/整理好的内容总结/);
   assert.match(prompt,/入口与主要流程/);
-  assert.ok(!prompt.includes(source));
+  const data = JSON.parse(prompt.split('任务资料：').at(-1).split('\n')[0]);
+  if (kind === 'text') {
+    assert.deepEqual(data.links,[]);
+    assert.ok(!prompt.includes(source));
+    assert.doesNotMatch(prompt,/原始链接见/);
+  } else {
+    assert.deepEqual(data.links,[source]);
+    assert.match(prompt,/大纲和正文根据用户提供的课程资料提取整理/);
+  }
   assert.doesNotMatch(prompt,/reader-1|bilibili_subtitles|未经确认的改稿/);
   assert.equal(topic.topic_count,20);
   assert.match(prompt,/返回 20 个不同的选题标题/);
@@ -255,5 +263,7 @@ test('reader can select one part then fetch all remaining videos before a single
   submit(candidate('## 入口与主要流程\n\n综合总结。',courseTranscriptPath(run_id)));
   await runner.jobs.get(id).done;
   runner.launch(store.start(id));
-  assert.match(runner.read(id).prompt,/返回 1 个不同的选题标题/);
+  const topicPrompt = runner.read(id).prompt;
+  assert.match(topicPrompt,/返回 1 个不同的选题标题/);
+  assert.deepEqual(JSON.parse(topicPrompt.split('任务资料：').at(-1).split('\n')[0]).links,[...links,repo]);
 });

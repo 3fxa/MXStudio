@@ -291,7 +291,8 @@ test('workbench opens the QR only after a subtitle block and retries the same co
       const {task, workspace, runId, prompt} = stage;
       if (task.stage === 2) {
         assert.equal(stage.agent.role,'topic_planner');
-        assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|vd_source=fixture|课{10}/);
+        assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|课{10}/);
+        if (task.course_material.startsWith('https://')) assert.ok(prompt.includes(task.course_material));
         assert.match(prompt,/示例课程内容/);
         const choices = Array.from({length:task.topic_count},(_,i) => '选题 ' + i);
         return {kind:'candidate',summary:'选题',content:'可选题目',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};

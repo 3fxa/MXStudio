@@ -41,7 +41,7 @@ node scripts/start.mjs --background --open --port 0
 
 资料整理 Agent（`material_reader`）自主决定获取方式、分工、章节结构和正文份数。左栏交付 Markdown 大纲，右栏交付一份或多份 Markdown 逐字稿或整理稿，注明各来源的缺口。若它请求可选工具，通过 submit 提交请求，重新 wait，按更新后的 prompt 与 schema 继续整理。遇到登录提示请用户在工作台扫码，恢复后使用最新 run_id。
 
-整理完成后自动继续 wait 同一任务，派一个全新的选题 Agent（`topic_planner`）读取大纲和正文快照。两个 Agent 可共用模型。等选题出来再让用户选择。
+整理完成后自动继续 wait 同一任务，派一个全新的选题 Agent（`topic_planner`）读取大纲和正文快照。工作台同时提供课程资料中的原始链接，供选题 Agent 按需回查。两个 Agent 可共用模型。等选题出来再让用户选择。
 
 ## 制作与交付
 

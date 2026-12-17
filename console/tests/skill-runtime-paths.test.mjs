@@ -209,7 +209,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.equal(second.agent.role,'topic_planner');
   assert.match(second.prompt,/缓存原理/);
   assert.match(second.prompt,/请给我 3 个选题/);
-  assert.ok(!second.prompt.includes(course_material));
+  assert.ok(second.prompt.includes(course_material));
   assert.doesNotMatch(second.prompt,/bilibili_subtitles/);
   const choices = ['缓存在哪里','什么时候过期','为什么更快'];
   save({kind:'candidate',summary:'选题',content:'缓存的三个角度',choices,
@@ -254,17 +254,20 @@ if (method==='session/set_model') {selected=params.modelId==='registered'; retur
 if (!selected || method!=='session/prompt') process.exit(3);
 const prompt = params.prompt[0].text;
 const repairJson = prompt.startsWith('请仅修复上轮回复');
-if (!repairJson && !prompt.includes('是否委派子 Agent')) process.exit(4);
-const first = prompt.includes('只执行第 1 步');
+const first = prompt.includes('课程资料文件（只读）');
+if (!first && !repairJson && !prompt.includes('是否委派子 Agent')) process.exit(4);
 const revision = prompt.includes('请修订工作目录');
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
 if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
 const artifacts = [];
 if (first) {
-  const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
+  const source = prompt.split('课程资料文件（只读）：')[1].split('\\n')[0];
+  if (!fs.readFileSync(source,'utf8').includes('原文独有标记')) process.exit(5);
+  const file = 'notes.md';
   fs.writeFileSync(file,'缓存减少重复请求。');
   if (revision) artifacts.push(file);
-} else if (!repairJson && (prompt.includes('原文独有标记') || !prompt.includes('缓存原理'))) process.exit(2);
+} else if (!repairJson && (prompt.includes('原文独有标记') || !prompt.includes('缓存原理') ||
+  !prompt.includes('"links":["https://example.org/course"]'))) process.exit(2);
 const update = update=>send({method:'session/update',params:{sessionId,update}});
 update({sessionUpdate:'tool_call',kind:revision?'edit':'read'});
 const text = !first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
@@ -277,7 +280,7 @@ send({id,result:{stopReason:'end_turn'}});
   run('start','--background','--no-open','--hermes','--current-model','registered');
   const host = (...args) => JSON.parse(run('host', ...args));
   const file = path.join(data,'input.json');
-  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记',request:'给我 3 个选题'}));
+  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记 https://example.org/course',request:'给我 3 个选题'}));
   let {task} = host('create',file,'--start');
   for(let i=0;i<40 && ['idle','running'].includes(task.status);i++) {
     await delay(100);
