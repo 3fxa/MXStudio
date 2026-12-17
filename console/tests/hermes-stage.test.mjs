@@ -19,7 +19,8 @@ test('Hermes automatically owns narration after imported topics and releases its
   runner.executeHermes = async (job,{prompt}) => {
     job.closeHermes = () => {released = true;};
     assert.match(prompt,/缓存/);
-    assert.match(prompt,/本阶段交付 JSON 结构/);
+    assert.equal(prompt.match(/仅返回 JSON/g)?.length,1);
+    assert.doesNotMatch(prompt,/本阶段交付 JSON 结构|本轮必要附件|additionalProperties/);
     fs.writeFileSync(path.join(job.stage.workspace,'narration.md'),'以一次缓存命中为例。');
     return {agentId:'narration',model:'fixture',result:{
       kind:'candidate',summary:'口播稿',content:'以一次缓存命中为例。',choices:[],artifacts:['narration.md']}};

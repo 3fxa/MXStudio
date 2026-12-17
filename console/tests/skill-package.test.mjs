@@ -16,7 +16,7 @@ function verifyRouting(repositoryRoot) {
     if (stage === 3) continue;
     const task = { workflow, stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
-    if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if (![2, 4].includes(stage)) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
       const skill = path.join(skills, 'select-course-topics/SKILL.md');
       const guidance = fs.readFileSync(skill, 'utf8');
@@ -26,7 +26,12 @@ function verifyRouting(repositoryRoot) {
       assert.match(prompt, /返回 20 个不同的选题标题.*choice_details/);
       assert.doesNotMatch(prompt.replace(guidance, ''), /3–5 分钟|30～50 字|推荐顺序/);
     }
-    if ([4, 6].includes(stage)) {
+    if (stage === 4) {
+      const guidance = fs.readFileSync(path.join(skills, 'write-narration-storyboard/references/narration.md'), 'utf8');
+      assert.ok(prompt.includes(guidance.trim()));
+      assert.doesNotMatch(prompt, /分镜|曦曦|950|复盘|发布材料|工作台.*阶段/);
+    }
+    if (stage === 6) {
       assert.ok(prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
     }
     if (stage === 6) assert.ok(prompt.includes('storyboard.md 是可选附件'));
@@ -97,8 +102,7 @@ test('imported narration feedback receives the complete frozen script and curren
   assert.equal(context.source_sha256, digest(narration));
   assert.ok(prompt.includes(input.split(path.sep).join('/')));
   assert.ok(prompt.includes(message));
-  assert.match(prompt, /完整修订稿写入工作目录根部的 narration\.md/);
-  assert.match(prompt, /停在口播稿阶段/);
+  assert.match(prompt, /完整口播正文保存为 narration\.md/);
   assert.doesNotMatch(prompt, /第 3 步|已确认的选题|不应使用的工作稿/);
 });
 
@@ -117,7 +121,7 @@ test('manual narration receives only the topic selected from generated options',
   const topics = {candidate_id:'options', stage:2, sha256:'hash', choices:['选中的缓存主题','其他主题']};
   const task = {workflow, stage:4, decisions:[], candidates:[topics], accepted:[topics], request:'',
     plan:{start_from:'course', goal:'narration', progression:'manual', steps:[1,2,4], review_points:[]},
-    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', details:'用具体请求解释缓存命中'}]};
+    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', detail:'用具体请求解释缓存命中'}]};
   const prompt = makePrompt(task, root, '/workspace');
   assert.match(prompt, /选中的缓存主题/);
   assert.match(prompt, /用具体请求解释缓存命中/);
@@ -134,7 +138,7 @@ test('script stages receive the approved topic and feedback for the current stag
   assert.match(prompt,/平均耗时/);
   assert.match(prompt,/核算读取成本/);
   assert.match(prompt,/举出四次读取的例子/);
-  assert.match(prompt,/用同一组请求依次解释排队和执行开销/);
+  assert.doesNotMatch(prompt,/用同一组请求依次解释排队和执行开销/);
   assert.doesNotMatch(prompt,/未选的标题|无关理由|改第五个选题/);
 });
 
@@ -196,6 +200,7 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     'select-course-topics/scripts/transcribe-course.py',
     'write-narration-storyboard/SKILL.md',
     'write-narration-storyboard/references/technical-review.md',
+    'write-narration-storyboard/references/narration.md',
     'animate-explainer-scenes/SKILL.md',
     'animate-explainer-scenes/references/production.md',
     'animate-explainer-scenes/references/shots.md',
@@ -248,4 +253,16 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(output));
   assert.equal(result.provider, 'host');
   assert.equal(result.execution.transport, 'host');
+});
+
+test('narration keeps course links, current draft and user requirements without stale instructions', () => {
+  const task = {workflow, stage:4, request:'用粤语讲 45 秒', course_material:'https://example.org/course',
+    decisions:[{stage:1,candidate_id:'outline'}], candidates:[
+      {stage:1,candidate_id:'outline',content:'课程大纲',artifacts:[{path:'summary.md',sha256:'a'.repeat(64)}]},
+      {stage:4,content:'旧口播'}, {stage:4,content:'最新稿件'}],
+    feedback:[{target_stage:4,message:'保留结尾'}]};
+  const prompt = makePrompt(task, root, '/workspace');
+  for (const text of [task.request,task.course_material,'课程大纲','summary.md','最新稿件','保留结尾'])
+    assert.ok(prompt.includes(text), text);
+  assert.doesNotMatch(prompt,/旧口播|分镜|旁白|第 4 步/);
 });

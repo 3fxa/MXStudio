@@ -3,7 +3,7 @@ import { requireThat } from './agent-store.mjs';
 import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { workflow } from '../public/production-workflow.mjs';
-import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
+import { StageRunner, usesNarrationSkill, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
 import { runHermes } from './hermes-runner.mjs';
 import { lunaModel, runLuna, auditVideo } from './luna-runner.mjs';
 import { keyShotFlow, publishingStage, videoExportOnly } from './task-plan.mjs';
@@ -62,7 +62,7 @@ export class HostRunner extends StageRunner {
     const {id, runId} = job.stage;
     job.model = job.hermes ? job.hermes.model : lunaModel;
     this.store.claim(id, runId, job.model || 'Hermes');
-    if (job.hermes) progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : task.stage === 2 ? 'Hermes 正在根据大纲和正文生成选题' : 'Hermes 正在执行第 ' + task.stage + ' 步', 'hermes-start');
+    if (job.hermes) progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : task.stage === 2 ? 'Hermes 正在根据大纲和正文生成选题' : usesNarrationSkill(task) ? 'Hermes 正在撰写口播稿' : 'Hermes 正在执行第 ' + task.stage + ' 步', 'hermes-start');
     if (task.auto_repair) progress('自动返修 ' + task.auto_repair.attempt + '/2', 'repair-start');
     else if (task.stage === 6 && task.video_flow === keyShotFlow) progress('正在规划全片并制作三个关键镜头', 'plan');
     else if (task.stage === 7) progress('正在制作完整动画工程', 'animate');
@@ -70,7 +70,8 @@ export class HostRunner extends StageRunner {
     let result, frozen, revision = '';
     const corrections = new Set();
     while (!job.stopped) {
-      const prompt = job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
+      const prompt = usesNarrationSkill(task) ? job.stage.prompt + revision
+        : job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       if (job.hermes) {
         const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
         if (job.stopped) return;
