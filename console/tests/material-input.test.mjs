@@ -6,7 +6,7 @@ import test from 'node:test';
 import childProcess from 'node:child_process';
 import {runHermes, taskSession} from '../scripts/hermes-runner.mjs';
 import {randomUUID} from 'node:crypto';
-import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries} from '../public/production-workflow.mjs';
+import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries, workflow} from '../public/production-workflow.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
 import {HostRunner} from '../scripts/host-runner.mjs';
 import {bilibiliMethod} from '../scripts/input-methods.mjs';
@@ -139,7 +139,7 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   assert.doesNotMatch(log,/private-value/);
 });
 
-test('automatic Hermes shares the task session and tools from QR login through narration and stops at video', async t => {
+test('automatic Hermes resumes the same task from QR login through narration and video production', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-session-'));
   const store = new TaskStore(root);
   const first = new HostRunner({store,repositoryRoot});
@@ -169,6 +169,8 @@ test('automatic Hermes shares the task session and tools from QR login through n
     } else if (calls.length === 8) {
       fs.writeFileSync(path.join(opts.cwd,'narration.md'),'这是口播正文。');
       result = {kind:'candidate',summary:'口播稿',content:'完成口播稿',choices:[],artifacts:['narration.md']};
+    } else if (calls.length === 9) {
+      result = {kind:'blocked',summary:'等待音轨',content:'测试终止',choices:[],artifacts:[]};
     } else if (calls.length >= 4) {
       const choices = Array.from({length:calls.length === 4 ? 2 : 10},(_,i) => '选题 '+i);
       result = {kind:'candidate',summary:'选题',content:'选题建议',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
@@ -206,18 +208,44 @@ test('automatic Hermes shares the task session and tools from QR login through n
   assert.ok(narration.events.some(e=>/上一步的研究计划.*narration\.md.*补交/.test(e.message)));
   assert.deepEqual(calls[7].args,calls[6].args);
   assert.deepEqual(narration.candidates.map(c=>c.agent_id),Array(4).fill('task-session'));
-  const videoTask = await advance({audio_mode:'silent',review_points:[]});
-  assert.equal(videoTask.events.at(-1).client_event_id,'host-ready');
-  assert.equal(calls.length,8);
+  const videoTask = await advance({audio_mode:'generate',review_points:[]});
+  assert.equal(videoTask.stage,7);
+  assert.ok(videoTask.events.some(e=>e.client_event_id==='hermes-start' && e.run_id === videoTask.run_id));
+  assert.ok(!videoTask.events.some(e=>e.client_event_id==='host-ready'));
+  assert.equal(calls.length,9);
+  assert.match(calls[8].prompt,/voice_sync\.py/);
   assert.ok(!calls[0].args.includes('--resume'));
   for (const {args,cwd} of calls) {
     assert.equal(cwd,store.workspace(id));
-    assert.equal(args[args.indexOf('--toolsets')+1],'file,web');
+    assert.equal(args[args.indexOf('--toolsets')+1],'file,web,terminal,vision');
   }
   for (const call of calls.slice(1)) assert.deepEqual(call.args.slice(-2),['--resume','task-session']);
   assert.equal(taskSession(store.directory(id),'other-model').id,undefined);
   const other = store.create({course_material:video}).task_id;
   assert.equal(taskSession(store.directory(other),hermes.model).id,undefined);
+});
+
+test('legacy writing sessions upgrade once when video tools are needed', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'hermes-upgrade-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(root,'hermes-session.json'),JSON.stringify({id:'writing',model:'fixture'}));
+  const calls = [];
+  const spawn = childProcess.spawn;
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    calls.push(args);
+    const event = {type:'result',exit_code:0,session_id:calls.length === 1 ? 'writing' : 'video',text:'{"kind":"candidate"}'};
+    return spawn(process.execPath,['-e','console.log('+JSON.stringify(JSON.stringify(event))+')'],opts);
+  });
+  const events = [];
+  for (const stage of [4,7,7]) {
+    const job = {stage:{workspace:root,task:{workflow,stage}},session:taskSession(root,'fixture')};
+    await runHermes(job,{model:'fixture',prompt:'本轮资料',progress:(_,id)=>events.push(id)});
+  }
+  assert.deepEqual(calls[0].slice(-2),['--resume','writing']);
+  assert.ok(!calls[1].includes('--resume'));
+  assert.deepEqual(calls[2].slice(-2),['--resume','video']);
+  assert.deepEqual(calls.map(args=>args[args.indexOf('--toolsets')+1]),['file,web','file,web,terminal,vision','file,web,terminal,vision']);
+  assert.deepEqual(events,['hermes-session-upgrade']);
 });
 
 test('Hermes restarts with current input only when the saved session is missing', async t => {

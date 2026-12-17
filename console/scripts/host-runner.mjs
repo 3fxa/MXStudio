@@ -9,14 +9,16 @@ import { runHermes, taskSession } from './hermes-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
 
 function hermesProgress(task) {
-  if (task.workflow !== workflow) return null;
-  if (task.stage === 10 && publishingStage(task)) return 'Hermes 正在起草发布文案';
+  if (task.workflow !== workflow || (!task.plan && task.stage > 4)) return null;
+  if (publishingStage(task)) return 'Hermes 正在起草发布文案';
   return ({
     1:'Hermes 正在读取输入资料',
     2:'Hermes 正在根据大纲和正文生成选题',
     3:'Hermes 正在围绕选题制定研究计划',
     4:'Hermes 正在撰写口播稿',
-  })[task.stage];
+    6:'Hermes 正在制作动态短段',
+    7:'Hermes 正在制作动画工程',
+  })[task.stage] ?? 'Hermes 正在执行当前阶段';
 }
 
 function workbenchResult(task) {

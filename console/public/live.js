@@ -86,12 +86,12 @@ function bindHostModels() {
   let state, reading = false, saving = false, revision = 0;
   function render(next) {
     if (!state || next.automatic_hermes !== state.automatic_hermes || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
-      const inherit = next.automatic_hermes ? 'Hermes 自动写作 · ' + (next.current_model || '默认模型') : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
+      const inherit = next.automatic_hermes ? 'Hermes 自动执行 · ' + (next.current_model || '默认模型') : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
       select.replaceChildren(new Option(inherit, ''), ...next.models.map(model => new Option(model, model)));
       error.textContent = '';
     }
     if (state && state.selected_model !== next.selected_model) error.textContent = '';
-    help.textContent = next.automatic_hermes && !next.selected_model ? '资料、选题、研究计划、口播稿和发布文案共用一个 Hermes 会话。视频制作仍走原流程。' : next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
+    help.textContent = next.automatic_hermes && !next.selected_model ? '点击「下一步」后，Hermes 会接着制作。需要确认时，工作台会停下来等你。' : next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
     state = next;
     if (select.value !== (next.selected_model ?? '')) select.value = next.selected_model ?? '';
     select.disabled = false;
