@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fetchBilibili } from './bilibili-fetch.mjs';
 import { readBilibiliSubtitles } from "./bilibili-subtitles.mjs";
-import { contentSummaryPath, courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
+import { courseTranscriptPath, workflow } from "../public/production-workflow.mjs";
 import { selectedCandidate } from "./agent-store.mjs";
 
 const subtitleTiming = /^[ \t]*(?:\d+:)?\d{2}:\d{2}[,.]\d{3}[ \t]+-->[ \t]+(?:\d+:)?\d{2}:\d{2}[,.]\d{3}/m;
@@ -17,10 +17,11 @@ export function hasSubtitleCues(text) {
 export function approvedReading(task) {
   if (task.workflow !== workflow) return;
   const candidate = selectedCandidate(task, 1);
-  const artifact = candidate?.artifacts?.find(file => file.path === courseTranscriptPath(candidate.run_id));
-  if (artifact) return { candidate, artifact, label:'内容逐字稿' };
-  const summary = candidate?.artifacts?.find(file => file.path === contentSummaryPath(candidate.run_id));
-  if (summary) return {candidate, artifact:summary, label:'内容总结'};
+  const files = candidate?.artifacts?.filter(file => /\.(?:md|markdown|txt)$/i.test(file.path)) || [];
+  if (!files.length) return;
+  const transcript = files.find(file => file.path === courseTranscriptPath(candidate.run_id));
+  const label = files.length > 1 ? '多份资料正文' : transcript ? '内容逐字稿' : '内容总结';
+  return {candidate, files, artifact:transcript || files[0], label};
 }
 
 export function approvedCourseTranscript(task) {
@@ -85,15 +86,6 @@ export async function resolveVideoUrl(link, signal, fetch = fetchBilibili) {
       !['www.bilibili.com','m.bilibili.com','bilibili.com'].includes(url.hostname) ||
       !/^\/video\/(BV[a-z0-9]+|av\d+)\/?$/i.test(url.pathname)) return null;
   return courseUrl(url.href);
-}
-
-// For mixed materials the host determines the primary subject.
-export function needsTranscript(task) {
-  const source = (task.course_material ?? task.request ?? '').trim();
-  if (hasSubtitleCues(source)) return true;
-  const files = (task.artifacts || []).filter(item => item.type === 'course_source' && item.filename);
-  if (!source && files.length === 1) return /\.(?:srt|vtt|mp4|mov|webm|mkv|mp3|m4a|wav|flac)$/i.test(files[0].filename);
-  return false;
 }
 
 export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory } = {}) {
@@ -167,6 +159,6 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
   return { hasSubtitles: false, context: (
     titleMetadata + "未取得该链接的中文字幕：" +
     url +
-    "。请使用已有字幕或原文，资料不足时提示用户补充。"
+    "。可自主选择其他来源或方法，注明未解决的缺口。"
   ) };
 }

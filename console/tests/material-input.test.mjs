@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
-import {contentSummaryPath, courseTranscriptPath} from '../public/production-workflow.mjs';
+import {courseReading, contentSummaryPath, courseTranscriptPath} from '../public/production-workflow.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
 import {HostRunner} from '../scripts/host-runner.mjs';
 import {bilibiliMethod} from '../scripts/input-methods.mjs';
@@ -40,7 +40,7 @@ for (const [kind,source] of [
   const {store,runner,stage,submit,candidate,id,run_id} = start(t,source,{},[bilibiliMethod]);
   assert.ok(stage.prompt.includes(source));
   assert.deepEqual(stage.schema.properties.kind.enum,['candidate','blocked']);
-  assert.match(stage.prompt,/宿主.*工具/);
+  assert.match(stage.prompt,/自主选择工具/);
   assert.doesNotMatch(stage.prompt,/本轮仅使用这些字幕|不得下载视频|bilibili_subtitles/);
   const result = candidate('资料总结：' + source);
   submit(result);
@@ -94,24 +94,31 @@ test('binary attachments are snapshotted and survive a fork without entering the
     assert.throws(() => store.create({source_files:[bad]}),/附件/);
 });
 
-test('one outline and one nonempty matching detail are required before a submission freezes', t => {
-  const {submit,candidate,run_id} = start(t,'1\n00:00:00,000 --> 00:00:01,000\n第一句');
-  const wrong = candidate('不能用摘要代替逐字稿');
-  assert.throws(() => submit(wrong), /内容逐字稿/);
-  const transcript = courseTranscriptPath(run_id);
-  assert.throws(() => submit(candidate('  ',transcript)), /非空/);
-  assert.throws(() => submit(candidate('第一句\n第二句\n第三句',transcript)), /章节名/);
-  assert.throws(() => submit(candidate('## 入口与主要流程\n\n00:01.000 --> 00:02.000\n第一句',transcript)), /时间轴/);
-  assert.throws(() => submit(candidate('## 内容大纲\n\n1. 入口与主要流程\n\n## 入口与主要流程\n\n第一句。',transcript)),/从逐字稿文件中删掉/);
-  // Short lines may be intentional (a dialogue, verse or code).
-  const ok = candidate('## 入口与主要流程\n\n甲：准备好了吗？\n乙：好了。\n甲：从哪开始？\n乙：先看入口。\n甲：然后呢？\n乙：分发请求。',transcript);
-  assert.throws(() => submit({...ok,content:'## 内容大纲\n- 入口与主要流程'}),/一句话介绍/);
-  assert.throws(() => submit({...ok,content:ok.content.split('\n  入口负责')[0]}),/核心观点/);
-  assert.throws(() => submit({...ok,content:ok.content.replace('入口与主要流程','其他章节')}),/章节名/);
-  assert.throws(() => submit({...ok,artifacts:[]}),/内容逐字稿/);
-  assert.throws(() => submit({...ok,artifacts:[...ok.artifacts,...wrong.artifacts]}),/内容逐字稿/);
-  assert.throws(() => submit({...ok,content:'## 内容大纲'}),/内容大纲/);
-  submit(ok);
+test('free-form outlines retain source gaps and subsequent sections', () => {
+  const outline = '### 资料缺口\n视频无法访问\n### 教材\n正文';
+  assert.equal(courseReading(outline,true).outline,outline);
+});
+
+test('grouped sources and separate texts reach topics as immutable snapshots', async t => {
+  const {submit,candidate,run_id,runner,store,id} = start(t,'00:00.000 --> 00:01.000\nGPU\n南瓜书\nLLM Cookbook');
+  const a = candidate('## 开场\n00:00.000 --> 00:01.000\nGPU',courseTranscriptPath(run_id));
+  const b = candidate('南瓜书');
+  const c = candidate('LLM Cookbook','notes.txt');
+  assert.throws(() => submit({...a,artifacts:[]}), /正文/);
+  assert.throws(() => submit(candidate('  ','empty.md')), /非空/);
+  assert.throws(() => submit(candidate('bad','bad.js')), /UTF-8/);
+  submit({...a,content:'### 视频\n- GPU\n### 仓库\n- 南瓜书\n- LLM Cookbook',
+    artifacts:[...a.artifacts,...b.artifacts,...c.artifacts]});
+  await runner.jobs.get(id).done;
+  const next = store.start(id);
+  runner.launch(next);
+  const {prompt} = runner.read(id);
+  const inputs = next.artifacts.filter(a => ['transcript','content_summary'].includes(a.type));
+  assert.equal(inputs.length,3);
+  for (const file of inputs) {
+    assert.ok(next.run_inputs.some(i => i.sha256 === file.sha256));
+    assert.ok(prompt.includes(path.join(store.directory(id),file.path)));
+  }
 });
 
 test('Bilibili runs once on explicit agent request, preserving the original part', async t => {
@@ -121,9 +128,7 @@ test('Bilibili runs once on explicit agent request, preserving the original part
     return {context:'已取得第 2 分 P 的测试字幕', hasSubtitles:true, subtitleLabel:'B 站 AI 字幕'};
   }};
   const {runner,stage,submit,candidate,id,run_id,store} = start(t,video,{},[method]);
-  assert.match(stage.prompt.split('\n')[0],/B 站视频优先用 AI 字幕.*"kind":"bilibili_subtitles"/);
-  assert.match(stage.prompt,/本节核心观点/);
-  assert.match(stage.prompt,/必要条件和不确定性/);
+  assert.match(stage.prompt.split('\n')[0],/可选工具：获取 B 站字幕.*"kind":"bilibili_subtitles"/);
   assert.doesNotMatch(stage.prompt,/网页缓存|additionalProperties/);
   const tool = JSON.parse(stage.prompt.split('\n')[0].slice(stage.prompt.indexOf('{')));
   assert.equal(tool.kind,bilibiliMethod.kind);
@@ -136,9 +141,9 @@ test('Bilibili runs once on explicit agent request, preserving the original part
   await runner.jobs.get(id).done;
   const resumed = runner.read(id);
   assert.match(resumed.prompt,/已取得第 2 分 P/);
-  assert.equal(resumed.prompt.match(/## 内容大纲/g)?.length,1);
+  assert.equal(resumed.prompt.match(/交付内容名称/g)?.length,1);
   assert.doesNotMatch(resumed.prompt,/bilibili_subtitles/);
-  assert.deepEqual(resumed.required_artifacts,[courseTranscriptPath(run_id)]);
+  assert.deepEqual(resumed.required_artifacts,[]);
   assert.ok(!resumed.schema.properties.kind.enum.includes(method.kind));
   assert.throws(() => submit(requestSubtitles));
   assert.deepEqual(calls,[video]);
@@ -173,36 +178,30 @@ test('an extra method can return a gap to the host and blocked is never treated 
   assert.equal(store.get(id).candidates.length,0);
 });
 
-for (const extraFile of [false,true]) test('automatic reading repair before topic handoff: ' +
-    (extraFile ? 'extra attachment' : 'raw subtitle dump'), async t => {
+for (const blocked of [true,false]) test('Hermes decides whether login is necessary: ' + blocked, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-structure-'));
   const store = new TaskStore(root);
   const runner = new HostRunner({store,repositoryRoot});
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
-  const task = store.start(store.create({course_material:'00:00.000 --> 00:01.000\n这是一段原话。'}).task_id);
+  runner.methods = [{...bilibiliMethod,read:async () => ({loginRequired:true})}];
+  const task = store.start(store.create({course_material:video + '\n另有教材'}).task_id);
   let calls = 0;
   runner.executeHermes = async ({stage},{prompt}) => {
-    calls++;
-    assert.match(prompt,/优先沿用原有章节标题/);
-    assert.match(prompt,/合并字幕断行/);
-    if (calls === 2) assert.match(prompt,/请修订工作目录/);
-    const file = courseTranscriptPath(stage.runId);
-    const artifacts = [file];
-    if (extraFile && calls === 1) {
-      fs.writeFileSync(path.join(stage.workspace,'content.md'),'单独的章节总结');
-      artifacts.push('content.md');
-    }
-    if (extraFile && calls === 2) assert.ok(prompt.includes('artifacts 只填 '+JSON.stringify([file])));
-    fs.writeFileSync(path.join(stage.workspace,file),calls === 1 ? '这是一段\n原话' : '## 开篇\n\n这是一段原话。');
-    return {model:'fixture',agentId:'reader-'+calls,result:{kind:'candidate',summary:'已整理',
-      content:'**内容名称**：开场视频\n**一句话介绍**：介绍本期主题。\n\n## 内容大纲\n1. **开篇**\n   主讲人提出本期问题。',
-      choices:[],artifacts}};
+    const reply = result => ({model:'fixture',agentId:'reader',result});
+    if (++calls === 1) return reply(requestSubtitles);
+    assert.match(prompt,/字幕需要登录/);
+    if (blocked) return reply({...requestSubtitles,kind:'blocked',content:'需要登录'});
+    const name = 'book.md';
+    fs.writeFileSync(path.join(stage.workspace,name),calls === 3 ? ' ' : '教材原文');
+    return reply({kind:'candidate',summary:'资料',content:'教材大纲。视频未取得。',choices:[],
+      artifacts:calls === 2 ? [] : [name]});
   };
   runner.launch(task,{hermes:{model:'fixture'}});
   await runner.jobs.get(task.task_id).done;
   const saved = store.get(task.task_id);
-  assert.equal(calls,2);
-  assert.equal(saved.stage,2);
-  assert.equal(saved.candidates.length,1);
-  assert.equal(saved.candidates[0].agent_id,'reader-2');
+  if (blocked) assert.equal(saved.error_code,'bilibili_login_required');
+  else {
+    assert.equal(calls,4);
+    assert.equal(saved.stage,2,saved.error);
+  }
 });

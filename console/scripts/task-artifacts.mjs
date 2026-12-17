@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { contentSummaryPath } from '../public/production-workflow.mjs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -73,10 +72,10 @@ export function addCandidateArtifacts(task, candidate, previewFiles) {
   const files = candidate.artifacts;
   const stage = candidate.stage;
   if (stage === 1) {
-    const transcript = files.find(file => /(?:^|\/)course-transcript\.md$/.test(file.path));
-    if (transcript) withFile('transcript', transcript);
-    const summary = files.find(file => file.path === contentSummaryPath(candidate.run_id));
-    if (summary) withFile('content_summary', summary);
+    for (const [index,file] of files.entries()) {
+      const type = /(?:^|\/)course-transcript\.md$/.test(file.path) ? 'transcript' : 'content_summary';
+      withFile(type, file, files.length > 1 ? {variant:String(index)} : undefined);
+    }
     artifact('course_outline', {content:candidate.content});
   }
   if (stage === 2) artifact('topics', {content:candidate.choices.map((title, index) => ({title,

@@ -316,7 +316,7 @@ test('confirmed playable sample is frozen and passed to full production', async 
   assert.ok(resumed.prompt.includes(JSON.stringify({path:draft, shots:1})));
 });
 
-test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
+test('a subtitle-backed course requires this run’s reading and topics use its approved snapshot', async t => {
   const store = new TaskStore(temporary(t));
   const request = '课程 https://www.bilibili.com/video/BV123abc/?p=2';
   const raw = '1\n00:00:01,000 --> 00:00:03,000\n这里讲缓存命中\n';
@@ -331,11 +331,11 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   const source = path.join(initialRun, 'course', 'course.zh.srt');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, raw);
-  assert.throws(() => store.result(id, initial.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, initial.run_id, candidate()), /本轮资料正文/);
 
   const firstArtifact = courseTranscriptPath(initial.run_id);
   fs.mkdirSync(path.dirname(path.join(workspace, firstArtifact)), { recursive: true });
-  assert.match(makePrompt(initial, repositoryRoot, workspace), /删除字幕序号、时间戳/);
+  assert.match(makePrompt(initial, repositoryRoot, workspace), /自主选择工具/);
   fs.writeFileSync(path.join(workspace, firstArtifact), '## 缓存命中\n\n这里讲缓存命中。\n');
   store.result(id, initial.run_id, { ...candidate(), artifacts: [firstArtifact] });
   store.feedback(id, { run_id: initial.run_id, revision: initial.revision, target_stage: 1, message: '调整分段' });
@@ -348,7 +348,7 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.equal(reused.hasSubtitles, true);
   assert.match(reused.context, /\?p=2/);
   assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
-  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [firstArtifact] }), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [firstArtifact] }), /本轮资料正文/);
 
   const revisedArtifact = courseTranscriptPath(revised.run_id);
   const revisedFile = path.join(workspace, revisedArtifact);
@@ -378,7 +378,7 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.deepEqual(store.get(id), next);
 
   const imported = store.start(store.create({ request: raw }).task_id);
-  assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /本轮资料正文/);
 });
 
 test('confirmed transcripts replace inline subtitles while preserving user directions', t => {
@@ -456,7 +456,7 @@ test('course material and production instructions stay separate from intake to l
   assert.equal(intakeData.request, brief);
   const input = await readCourse(intake.course_material, prepared.runDir, new AbortController().signal);
   assert.equal(input.hasSubtitles, true);
-  assert.throws(() => store.result(id, intake.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, intake.run_id, candidate()), /本轮资料正文/);
   const next = approveTranscript(store, intake);
   const {task:fork} = store.fork(id, {run_id:next.run_id, revision:next.revision, target_stage:2, client_request_id:randomUUID()});
   const started = store.start(fork.task_id);

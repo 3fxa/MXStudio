@@ -4,7 +4,7 @@ export const bilibiliMethod = {
   kind:'bilibili_subtitles',
   matches: (source, task) => !hasSubtitleCues(source) && Boolean(courseUrl(source)) &&
     !task?.artifacts?.some(item => item.type === 'course_source' && /\.(srt|vtt)$/i.test(item.filename)),
-  description:'B 站视频优先用 AI 字幕，需登录时工作台会提示扫码。',
+  description:'可选工具：获取 B 站字幕。',
   progress:'正在获取 B 站 AI 字幕',
   read:readCourse,
 };

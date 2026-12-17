@@ -1,4 +1,4 @@
-import { courseReading, outlineEntries, contentSummaryPath, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
+import { courseReading, outlineEntries, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
 import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
 import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
@@ -394,9 +394,9 @@ function connectChapters(article) {
 function showCourseTranscript(isCourse, loadTranscript, isSummary) {
   const section = $('#course-transcript');
   const body = $('#course-transcript-body');
-  const label = isSummary ? '内容总结' : '内容逐字稿';
+  const label = isSummary === null ? '资料正文' : isSummary ? '内容总结' : '内容逐字稿';
   $('#course-transcript-title').textContent = label;
-  body.setAttribute('aria-label', isSummary ? '总结正文' : '逐字稿正文');
+  body.setAttribute('aria-label', isSummary === null ? label : isSummary ? '总结正文' : '逐字稿正文');
   section.hidden = !isCourse;
   body.replaceChildren();
   if (!isCourse) return;
@@ -587,10 +587,9 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   displayedChoiceMode = needsChoice;
   $('#candidate-panel').hidden = !candidate;
   const isCourse = candidate?.stage === 1;
-  const reading = isCourse ? courseReading(candidate.content) : null;
-  const transcript = isCourse
-    ? candidate.artifacts.find(file => file.path === courseTranscriptPath(candidate.run_id) || file.path === contentSummaryPath(candidate.run_id))
-    : null;
+  const reading = isCourse ? courseReading(candidate.content, candidate.artifacts.length > 0) : null;
+  const readings = isCourse ? candidate.artifacts.filter(file => /\.(?:md|markdown|txt)$/i.test(file.path)) : [];
+  const transcript = readings[0];
   const taskId = task?.task_id;
   const loadArtifact = async (file, source = candidate) => {
     if (!demo) return request(`/api/tasks/${taskId}/artifacts/${source.candidate_id}/${file.sha256}`, undefined, true);
@@ -604,7 +603,17 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
     if (!response.ok) throw Error('示例文件暂时无法读取。');
     return response;
   };
-  showCourseTranscript(isCourse, transcript ? () => loadArtifact(transcript) : null, transcript?.path === contentSummaryPath(candidate?.run_id));
+  const loadReadings = async () => {
+    if (readings.length === 1) return loadArtifact(transcript);
+    const parts = [];
+    for (const file of readings) {
+      const text = await (await loadArtifact(file)).text();
+      parts.push('# ' + file.path.split('/').pop() + '\n\n' + text);
+    }
+    return new Response(parts.join('\n\n---\n\n'));
+  };
+  showCourseTranscript(isCourse, transcript ? loadReadings : null,
+    readings.length > 1 ? null : transcript?.path !== courseTranscriptPath(candidate?.run_id));
   if (!candidate) {
     $('#approve-form').hidden = true;
     $('#approve-button').hidden = true;

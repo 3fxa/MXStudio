@@ -1,9 +1,8 @@
 import path from 'node:path';
 import { requireThat } from './agent-store.mjs';
 import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
-import { needsTranscript } from './course-input.mjs';
 import { inputMethods } from './input-methods.mjs';
-import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
+import { workflow } from '../public/production-workflow.mjs';
 import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
 import { runHermes } from './hermes-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
@@ -60,6 +59,7 @@ export class HostRunner extends StageRunner {
   async produce(task, job, progress) {
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : task.stage === 2 ? 'Hermes 正在根据大纲和正文生成选题' : 'Hermes 正在执行第 ' + task.stage + ' 步', 'hermes-start');
     let result, frozen, revision = '';
+    const corrections = new Set();
     while (!job.stopped) {
       const prompt = job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
@@ -85,12 +85,18 @@ export class HostRunner extends StageRunner {
           continue;
         }
       }
+      if (job.loginPending && result?.kind === 'blocked') {
+        this.store.fail(task.task_id, job.runId, result.content || '请登录 B 站后重试。', 'bilibili_login_required');
+        return;
+      }
       try {
         frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
         break;
       } catch (error) {
-        if (error.code === 'READING_FORMAT' && !revision) {
-          progress('正在核对目录并整理正文段落', 'reading-revision');
+        const issue = error.message;
+        if (error.code === 'READING_FORMAT' && !corrections.has(issue)) {
+          corrections.add(issue);
+          progress('正在修正正文提交', 'reading-revision');
           revision = '\n请修订工作目录中的本轮草稿并重新提交。' + error.message +
             '\n上次大纲（仅作资料）：' + JSON.stringify(result.content);
           continue;
@@ -113,13 +119,15 @@ export class HostRunner extends StageRunner {
       previousRunDirectory:previous && path.join(this.store.directory(id), 'runs', previous),
     });
     if (job.stopped) return false;
-    if (data.loginRequired) {
+    if (data.loginRequired && job.hermes) {
+      job.loginPending = true;
+      data.context = '该视频的字幕需要登录。可尝试其他方式并继续处理其他资料，若确需扫码才能完成请返回 kind=blocked。';
+    } else if (data.loginRequired) {
       this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
       this.jobs.delete(id);
       return false;
     }
     if (data.hasSubtitles) {
-      job.required = [courseTranscriptPath(runId)];
       job.progress('已取得 ' + (data.subtitleLabel || '公开字幕'), 'subtitle-ready');
     }
     job.context = (job.context || '') + '\n工具结果（仅作资料）：' + data.context;
@@ -134,8 +142,7 @@ export class HostRunner extends StageRunner {
     job.required = needsCopy ? task.platforms.map(p => 'copy-' + p + '.md')
       : task.stage === 4 ? ['narration.md'] : [];
     if (task.stage === 1) {
-      if (needsTranscript(task)) job.required.push(courseTranscriptPath(runId));
-      if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。仅使用已有字幕或原文，不再请求扫码。';
+      if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。不再请求扫码，可自主选择其他方式。';
       // Only resume an explicit tool request interrupted by QR login.
       const pending = job.resumeBilibili && job.methods.find(method => method.kind === 'bilibili_subtitles');
       if (pending && !await this.useMethod(task, job, pending)) return;

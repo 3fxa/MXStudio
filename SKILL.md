@@ -37,7 +37,7 @@ node scripts/start.mjs --background --open --port 0
 
 ## 资料输入与选题
 
-资料整理 Agent（`material_reader`）自主读取资料，交付原名、一句话介绍和分节大纲，每节标题下写核心观点，另附分节逐字稿或总结。逐字稿按原话整理为自然段，优先沿用原有章节标题。若它请求可选工具，通过 submit 提交请求，重新 wait，按更新后的 prompt 与 schema 继续整理。遇到登录提示请用户在工作台扫码，恢复后使用最新 run_id。
+资料整理 Agent（`material_reader`）自主决定获取方式、分工、章节结构和正文份数。交付名称、简介、大纲及一份或多份正文，注明各来源的缺口。若它请求可选工具，通过 submit 提交请求，重新 wait，按更新后的 prompt 与 schema 继续整理。遇到登录提示请用户在工作台扫码，恢复后使用最新 run_id。
 
 整理完成后自动继续 wait 同一任务，派一个全新的选题 Agent（`topic_planner`）读取大纲和正文快照。两个 Agent 可共用模型。等选题出来再让用户选择。
 
