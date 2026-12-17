@@ -1,5 +1,4 @@
 import { courseReading, outlineEntries, courseTranscriptPath, stagesFor, workflow } from './production-workflow.mjs';
-import { recoverPlanFeedback } from './legacy-feedback.mjs';
 import { demoCandidates, demoStyles, demoPublication } from './demo-data.mjs';
 import { publicationCopyCard, publicationRow, publicationStatus } from './publication-copy.mjs';
 import { bindBilibiliLogin } from './bilibili-login.mjs';
@@ -202,7 +201,7 @@ function showStage(stage) {
     const choice = $('#choices input:checked')?.value;
     if (choice) demoChoices.set(task.stage, choice);
     task.stage = stage;
-    task.candidate = demoCandidates[stage - 1];
+    task.candidate = demoCandidates.find(item => item.stage === stage);
     task.status = 'waiting';
     notice();
     render();
@@ -227,14 +226,14 @@ function steps() {
   const plannedSteps = task?.plan?.steps;
   const readableSteps = readableSourceStage(4) && plannedSteps && !plannedSteps.includes(4) ? [4, ...plannedSteps] : plannedSteps;
   const plannedVideo = readableSteps?.filter(stage => video.includes(stage) || isVideoDelivery(stage));
-  const groups = manual ? [[1], [2], [3], [4], [6, 7, 8, 9], [10]]
+  const groups = manual ? [[1], [2], [4], [6, 7, 8, 9], [10]]
     : keyShotFlow() && plannedVideo?.length ? [
       ...readableSteps.filter(stage => stage < 6).map(stage => [stage]),
       plannedVideo,
       ...readableSteps.filter(isPublishingStage).map(stage => [stage]),
     ]
     : readableSteps ? readableSteps.map(stage => [stage])
-      : [[1], [2], [3], [4], video, ...names.slice(video.at(-1)).map((_, index) => [video.at(-1) + index + 1])];
+      : [[1], [2], [4], video, ...names.slice(video.at(-1)).map((_, index) => [video.at(-1) + index + 1])];
   sidebar.hidden = groups.length === 0;
   const active = viewedStage ?? task?.stage ?? entryStage;
   sidebar.replaceChildren(...groups.map((group, index) => {
@@ -403,27 +402,6 @@ function previewSelectedStyle() {
   const origin = new URL(frame.getAttribute('src'), location.href).origin;
   frame.contentWindow.postMessage({ type:'mxstudio-preview-style', sha256:picture.sha256 }, origin);
 }
-function restoreDemoFeedbackOptions() {
-  const container = $('#demo-feedback-history');
-  container.replaceChildren();
-  for (const entry of recoverPlanFeedback(localStorage)) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'button';
-    button.textContent = `恢复之前的意见 · ${entry.at}`;
-    button.addEventListener('click', () => {
-      if ($('#feedback').value.trim()) {
-        notice('输入框已有内容，请先处理后再恢复历史意见。');
-        return;
-      }
-      $('#feedback').value = entry.message;
-      if (feedbackDraftKey) feedbackDrafts.set(feedbackDraftKey, entry.message);
-      notice('已恢复原意见。');
-    });
-    container.append(button);
-  }
-}
-
 function showDemoMotion(stage, format, style = demoStyles.find(item => item.title === demoChoices.get(5))?.id || 'technical') {
   const editorStage = stage === 5 ? 5 : stage <= 7 ? 6 : 7;
   const key = `demo/${editorStage}/${format}/${style}`;
@@ -438,7 +416,6 @@ function enterDemo() {
   bilibili.stop();
   stream?.abort();
   clearTimeout(refreshTimer);
-  restoreDemoFeedbackOptions();
   showFeedbackDraft(null);
   currentId = null;
   $('#feedback').value = '';
@@ -743,11 +720,10 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   const showPublication = manualPublication || (demo && candidate.stage === 9);
   $('#publishing-materials').hidden = !showPublication;
   if (showPublication) renderPublishingMaterials(candidate);
-  const researchPlan = candidate.stage === 3 && candidate.artifacts.find(file => file.path === 'research-plan.md');
   const narration = candidate.stage === 4 && candidate.artifacts.find(file => file.path === 'narration.md');
   const summary = $('#candidate-summary');
   summary.hidden = isTopic;
-  summary.textContent = isCourse ? '内容大纲' : isTopic ? '选题' : candidate.stage === 4 ? '口播稿' : researchPlan ? '研究计划' : candidate.summary;
+  summary.textContent = isCourse ? '内容大纲' : isTopic ? '选题' : candidate.stage === 4 ? '口播稿' : candidate.summary;
   const topicDetails = isTopic && Array.isArray(candidate.choice_details)
     && candidate.choice_details.length === candidate.choices.length ? candidate.choice_details : null;
   $('#candidate-reading').hidden = Boolean(topicDetails) || showPublication;
@@ -755,19 +731,6 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   if (topicDetails || showPublication) {
     content.replaceChildren();
     content.hidden = true;
-  } else if (researchPlan) {
-    const status = document.createElement('p');
-    status.setAttribute('role', 'status');
-    status.textContent = '正在载入研究计划…';
-    content.replaceChildren(status);
-    content.hidden = false;
-    loadArtifact(researchPlan).then(async response => {
-      const markdown = (await response.text()).trim();
-      if (!markdown) throw Error('研究计划为空');
-      if (status.parentElement === content) renderMarkdown(content, markdown);
-    }).catch(() => {
-      if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
-    });
   } else {
     if (reading && (demo || !readings.length)) renderOutline(content, reading.outline);
     else renderMarkdown(content, candidate.content);
@@ -920,7 +883,6 @@ function runOperation(task) {
     const review = progress.findLast(event => /^(?:正在盲审|\d+ 个标题需要修改)/.test(event.message));
     return review ? '正在检查和完善选题' : '正在生成选题';
   }
-  if (task.stage === 3) return '正在整理研究计划';
   if (task.stage === 4) return '正在撰写口播稿';
   if (isVideoDelivery(task.stage)) return '正在导出视频和可编辑工程';
   if (isPublishingStage(task.stage) && (task.plan || showsPublishingMaterials())) return '正在准备发布材料';
@@ -994,7 +956,6 @@ function renderStageReview(stage, reviewing) {
 
 function render() {
   bilibili.sync(demo ? null : task);
-  $('#demo-feedback-history').hidden = !demo || task?.stage !== 3;
   if (viewedStage && (viewedStage === task?.stage || !canViewStage(viewedStage))) viewedStage = null;
   $('#demo-toggle').textContent = demo ? '返回工作台' : '查看演示';
   const stage = viewedStage ?? task?.stage ?? entryStage;
@@ -1237,8 +1198,8 @@ $('#approve-form').onsubmit = event => { event.preventDefault(); void action(asy
     const choice = new FormData(event.target).get('choice') || '';
     task.decisions = task.decisions.filter(decision => decision.stage !== task.stage);
     task.decisions.push({stage:task.stage, candidate_id:c.candidate_id, choice});
-    if (task.stage < demoCandidates.length) {
-      showStage(task.stage === 4 ? 6 : task.stage + 1);
+    if (task.stage < demoCandidates.at(-1).stage) {
+      showStage(task.stage === 2 ? 4 : task.stage === 4 ? 6 : task.stage + 1);
     }
     else {
       task.status = 'complete';

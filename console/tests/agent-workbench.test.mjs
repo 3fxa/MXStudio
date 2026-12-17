@@ -266,7 +266,7 @@ test('feedback from the imported narration step revises the script in the same t
 test('confirmed playable sample is frozen and passed to full production', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'讲解缓存', formats:['portrait_3_4']});
-  for (const stage of [1, 2, 3]) {
+  for (const stage of [1, 2]) {
     const item = {candidate_id:randomUUID(), stage, sha256:'a'.repeat(64), artifacts:[]};
     task.candidates.push(item);
     task.decisions.push({stage, candidate_id:item.candidate_id, sha256:item.sha256});
@@ -508,63 +508,6 @@ test('choice required, attachment snapshots are immutable, unsafe paths are reje
   assert.equal(store.answer(task.task_id, { candidate_id:c.candidate_id, sha256:c.sha256, choice:'甲' }).task.decisions[0].choice, '甲');
 });
 
-test('demo research feedback starts one real task with the reviewed example and comment', async t => {
-  const root = temporary(t);
-  const launches = [];
-  const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:() => ({
-    jobs:new Map(), availability:() => ({ id:'host', available:true }),
-    launch(task) { launches.push(task); }, async stop() {}, async close() {},
-  }) });
-  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
-  server.listen(0,'127.0.0.1');
-  await once(server,'listening');
-  t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
-  const url = `http://127.0.0.1:${server.address().port}/api/tasks/demo-feedback`;
-  const input = { topic:0, message:'加入缓存占用显存的具体例子', client_request_id:'c29c66bf-5fd7-4500-b4e8-162c33afcf01' };
-  const send = async (data, token='ui-test-token') => {
-    const response = await fetch(url,{ method:'POST', headers:{'X-Workbench-Token':token,'Content-Type':'application/json'}, body:JSON.stringify(data) });
-    return { status:response.status, body:await response.json() };
-  };
-  assert.equal((await send(input,'wrong')).status,401);
-  assert.equal((await send({...input,topic:1})).status,400);
-  const first = await send(input);
-  assert.equal(first.status,200);
-  assert.equal(first.body.task.status,'running');
-  assert.equal(first.body.task.stage,3);
-  assert.equal(first.body.task.provenance.kind,'demo-feedback');
-  assert.equal(first.body.task.decisions.length,2);
-  assert.equal(first.body.task.decisions[1].choice,'KV Cache：大模型如何记住上下文？');
-  assert.equal(first.body.task.feedback[0].message,input.message);
-  const example = first.body.task.candidates.find(c => c.candidate_id === first.body.task.feedback[0].candidate_id);
-  assert.match(example.summary,/示例研究计划/);
-  assert.match(example.content,/为什么接着生成一个 token/);
-  assert.match(example.content,/演示读取与追加缓存/);
-  assert.match(example.content,/注意力匹配和访存仍然存在/);
-  assert.match(example.content,/用空间换取一部分重复计算的减少/);
-  assert.equal(launches.length,1);
-  const repeated = await send(input);
-  assert.equal(repeated.body.task.task_id,first.body.task.task_id);
-  assert.equal(launches.length,1);
-  assert.equal((await send({...input,message:'另一条意见'})).status,409);
-  assert.equal(api.store.list().length,1);
-  const recover = { ...input, client_request_id:'dfec842b-8143-4311-a0dd-781c7952b254' };
-  const originalStart = api.store.start.bind(api.store);
-  api.store.start = (id, options) => {
-    if (id === recover.client_request_id && !options?.example) throw Error('模拟启动中断');
-    return originalStart(id, options);
-  };
-  assert.equal((await send(recover)).status,400);
-  assert.equal(api.store.get(recover.client_request_id).status,'cancelled');
-  api.store.start = originalStart;
-  const resumed = await send(recover);
-  assert.equal(resumed.body.task.stage,3);
-  assert.equal(resumed.body.task.status,'running');
-  assert.equal(resumed.body.task.feedback.length,1);
-  assert.equal(launches.length,2);
-  await send(recover);
-  assert.equal(launches.length,2);
-});
-
 test('from course to a downloadable package, with frame and preview approvals', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'离线集成测试',formats:['portrait','landscape'],platforms:['xhs','bili']});
@@ -585,7 +528,7 @@ test('from course to a downloadable package, with frame and preview approvals', 
     fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({schema_version:2,engine:'mx-studio',scene:'scene.js',assets:[],width,height,fps:4,shots:[{name:'缓存',seconds:1,captions:[]}]}));
   }
   let approved;
-  for (const stage of [1, 2, 3, 4, 6, 7, 8, 9]) {
+  for (const stage of [1, 2, 4, 6, 7, 8, 9]) {
     const run=store.start(id), input=candidate('阶段 '+stage);
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];

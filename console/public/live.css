@@ -625,7 +625,6 @@
   font-size: var(--font-section-title);
   line-height: 1;
 }
-#demo-feedback-history:empty { display: none; }
 
 #bilibili-login {
   align-self: start;

@@ -30,10 +30,10 @@ test('the requested goal plans only its needed capabilities and selected review 
   assert.ok(!createTaskPlan(course).plan.review_points.includes('course_outline'));
   assert.deepEqual(createTaskPlan({...course, goal:'topics'}).plan.steps, [1,2]);
   assert.deepEqual(createTaskPlan({...course, goal:'narration', review_points:[]}).plan,
-    {start_from:'course', goal:'narration', steps:[1,2,3,4], review_points:['topics']});
-  assert.deepEqual(createTaskPlan({...course, goal:'publishing_materials'}).plan.steps, [1,2,3,4,6,7,8,9]);
+    {start_from:'course', goal:'narration', steps:[1,2,4], review_points:['topics']});
+  assert.deepEqual(createTaskPlan({...course, goal:'publishing_materials'}).plan.steps, [1,2,4,6,7,8,9]);
   const topic = {inputs:[{type:'topic', content:'如何复用已经计算的 KV？'}]};
-  assert.deepEqual(createTaskPlan({...topic, goal:'research_plan'}).plan.steps, [3]);
+  assert.throws(() => createTaskPlan({...topic, goal:'research_plan'}));
   assert.deepEqual(createTaskPlan({...topic, goal:'narration'}).plan.steps, [4]);
   const narration = {inputs:[{type:'narration', content:'原稿'}], goal:'video'};
   assert.deepEqual(createTaskPlan(narration).plan,
@@ -275,32 +275,34 @@ test('the explicit outline-only route pauses at each result and saves the select
   const second = store.start(id);
   const choices = Array.from({length:second.topic_count}, (_, index) => `待选 ${index + 1}`);
   const topics = store.result(id, second.run_id, candidate({choices, choice_details:choices.map(choice => `${choice}相关知识点`)}));
-  assert.deepEqual(topics.next, {goal:'research_plan', stage:3, choices});
+  assert.deepEqual(topics.next, {goal:'narration', stage:4, choices});
   assert.throws(() => store.continue(id, {run_id:topics.run_id, revision:topics.revision}), /选择一个已有选题/);
   assert.throws(() => store.continue(id, {run_id:next.run_id, revision:next.revision - 1}), /版本已更新/);
 
-  const research = store.continue(id, {run_id:topics.run_id, revision:topics.revision, choice:choices[2]}).task;
-  const picked = research.artifacts.find(item => item.type === 'topic');
+  const script = store.continue(id, {run_id:topics.run_id, revision:topics.revision, choice:choices[2]}).task;
+  const picked = script.artifacts.find(item => item.type === 'topic');
   assert.equal(picked.content, choices[2]);
   assert.equal(picked.detail, `${choices[2]}相关知识点`);
-  assert.deepEqual(research.decisions, []);
-  assert.equal(picked.dependencies[0].artifact_id, research.artifacts.find(item => item.type === 'topics').artifact_id);
-  const researchRun = store.start(id);
-  assert.ok(researchRun.run_inputs.some(ref => ref.artifact_id === picked.artifact_id));
-  const result = store.result(id, researchRun.run_id, candidate());
-  assert.deepEqual(result.next, {goal:'narration', stage:4});
+  assert.deepEqual(script.decisions, []);
+  assert.equal(picked.dependencies[0].artifact_id, script.artifacts.find(item => item.type === 'topics').artifact_id);
+  const scriptRun = store.start(id);
+  assert.ok(scriptRun.run_inputs.some(ref => ref.artifact_id === picked.artifact_id));
+  assert.equal(scriptRun.stage, 4);
+  fs.writeFileSync(path.join(store.workspace(id), 'narration.md'), '口播正文');
+  const result = store.result(id, scriptRun.run_id, candidate({artifacts:['narration.md']}));
+  assert.deepEqual(result.next, {goal:'video', stage:7});
   assert.equal(result.status, 'complete');
 });
 
 test('manual imports immediately complete their chosen public step and retain the starting point', t => {
   const store = temporaryStore(t);
   const topic = store.create({progression:'manual', inputs:[{type:'topic', content:'缓存'}]});
-  assert.deepEqual(topic.next, {goal:'research_plan', stage:3});
+  assert.deepEqual(topic.next, {goal:'narration', stage:4});
   assert.equal(topic.stage, 2);
   assert.equal(topic.status, 'complete');
   assert.deepEqual(topic.plan.steps, []);
   const topicNext = store.continue(topic.task_id, {run_id:null, revision:0}).task;
-  assert.equal(topicNext.stage, 3);
+  assert.equal(topicNext.stage, 4);
 
   const script = store.create({progression:'manual', inputs:[{type:'narration', content:'原稿'}], formats:[], platforms:[]});
   assert.equal(script.stage, 4);
@@ -383,4 +385,23 @@ test('continuing after video packages the exact exported MP4 and rewind restores
   assert.deepEqual(rewound.plan.steps, [7,8,9]);
   assert.equal(rewound.artifacts.find(artifact => artifact.artifact_id === packageArtifact.artifact_id).state, 'stale');
   assert.equal(rewound.candidates.length, 4);
+});
+
+test('interrupted research retries as narration with the original topic', t => {
+  const store = temporaryStore(t);
+  const task = store.create({progression:'manual', inputs:[{type:'topic', content:'缓存'}]});
+  const id = task.task_id;
+  task.plan.steps = [3];
+  task.plan.goal = 'research_plan';
+  task.stage = 3;
+  task.status = 'failed';
+  store.write(task);
+  const saved = store.get(id);
+  assert.equal(saved.stage, 4);
+  assert.deepEqual(saved.plan.steps, [4]);
+  assert.equal(saved.plan.goal, 'narration');
+  store.rewind(id, {run_id:saved.run_id, revision:saved.revision, target_stage:4});
+  const run = store.start(id);
+  assert.equal(run.stage, 4);
+  assert.ok(run.run_inputs.some(ref => ref.artifact_id === task.artifacts.find(a => a.type === 'topic').artifact_id));
 });

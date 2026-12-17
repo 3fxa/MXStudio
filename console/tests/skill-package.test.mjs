@@ -13,6 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 function verifyRouting(repositoryRoot) {
   const skills = path.join(repositoryRoot, 'skills');
   for (let stage = 1; stage <= 9; stage++) {
+    if (stage === 3) continue;
     const task = { workflow, stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
     if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
@@ -25,7 +26,7 @@ function verifyRouting(repositoryRoot) {
       assert.match(prompt, /返回 20 个不同的选题标题.*choice_details/);
       assert.doesNotMatch(prompt.replace(guidance, ''), /3–5 分钟|30～50 字|推荐顺序/);
     }
-    if ([3, 4, 6].includes(stage)) {
+    if ([4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
     }
     if (stage === 6) assert.ok(prompt.includes('storyboard.md 是可选附件'));
@@ -112,10 +113,10 @@ test('manual publishing reads bound narration and leaves exported video handling
   assert.match(prompt, /工作台复用已导出的视频/);
 });
 
-test('manual research receives only the topic selected from generated options', () => {
+test('manual narration receives only the topic selected from generated options', () => {
   const topics = {candidate_id:'options', stage:2, sha256:'hash', choices:['选中的缓存主题','其他主题']};
-  const task = {workflow, stage:3, decisions:[], candidates:[topics], accepted:[topics], request:'',
-    plan:{start_from:'course', goal:'research_plan', progression:'manual', steps:[1,2,3], review_points:[]},
+  const task = {workflow, stage:4, decisions:[], candidates:[topics], accepted:[topics], request:'',
+    plan:{start_from:'course', goal:'narration', progression:'manual', steps:[1,2,4], review_points:[]},
     artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', details:'用具体请求解释缓存命中'}]};
   const prompt = makePrompt(task, root, '/workspace');
   assert.match(prompt, /选中的缓存主题/);
@@ -135,20 +136,6 @@ test('script stages receive the approved topic and feedback for the current stag
   assert.match(prompt,/举出四次读取的例子/);
   assert.match(prompt,/用同一组请求依次解释排队和执行开销/);
   assert.doesNotMatch(prompt,/未选的标题|无关理由|改第五个选题/);
-});
-
-test('research plans return reviewable text and leave subtitle timing to later stages', () => {
-  const task = {workflow, stage:3, request:'制作 30 秒视频，原片出处用 08:53',
-    decisions:[{stage:2, choice:'词向量查表', candidate_id:'topic'}],
-    candidates:[{candidate_id:'topic', stage:2, choices:['词向量查表'], choice_details:['分词、查词表、取向量']}],
-    feedback:[{target_stage:3, message:'用同一个例子贯穿'}]};
-  const prompt = makePrompt(task, root, '/workspace');
-  assert.match(prompt,/逐句口播、字幕时间和分镜交给后续阶段/);
-  assert.match(prompt,/立即返回一个候选 JSON，完整 Markdown 计划放在 content/);
-  assert.match(prompt,/词向量查表.*分词、查词表、取向量/);
-  assert.match(prompt,/30 秒视频，原片出处用 08:53/);
-  assert.match(prompt,/用同一个例子贯穿/);
-  assert.doesNotMatch(prompt,/目标文件尚不存在时|需要覆盖已有文件时/);
 });
 
 test('revision prompts use the latest instruction while retaining the existing candidate and feedback history', () => {

@@ -7,8 +7,7 @@ export const digest = value => createHash('sha256').update(value).digest('hex');
 const inputsByStage = {
   1:['course_source'],
   2:['course_source','course_outline','transcript','content_summary'],
-  3:['topic','course_outline','transcript','content_summary'],
-  4:['topic','course_outline','transcript','content_summary','research_plan'],
+  4:['topic','course_outline','transcript','content_summary'],
   6:['narration'],
   7:['narration','short_preview','storyboard'],
   8:['editable_project'],
@@ -118,7 +117,6 @@ export function addCandidateArtifacts(task, candidate, previewFiles) {
   }
   if (stage === 2) artifact('topics', {content:candidate.choices.map((title, index) => ({title,
     ...(candidate.choice_details?.[index] && {detail:candidate.choice_details[index]})}))});
-  if (stage === 3) artifact('research_plan', {content:candidate.content});
   if (stage === 4) withFile('narration', files.find(file => file.path === 'narration.md'));
   if (stage === 6 || stage === 7) {
     const voice = (type, file, dependencies) => artifact(type, {

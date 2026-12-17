@@ -302,6 +302,24 @@ export class TaskStore extends EventEmitter {
     requireThat(fs.existsSync(file), '任务不存在', 404);
     const task = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (task.workflow !== undefined) task.workflow = persistedWorkflow(task.workflow);
+    // Preserve stored IDs and historical results. Retry interrupted plans as narration.
+    if (task.workflow === workflow && !(task.stage === 3 && task.status === 'running')) {
+      if (task.stage === 3) {
+        task.stage = 4;
+        if (['complete','waiting'].includes(task.status)) {
+          task.status = 'interrupted';
+          task.error = '选题已保留，请继续生成口播稿。';
+          task.candidate = null;
+        }
+      }
+      if (task.plan?.steps.includes(3)) {
+        const plan = task.plan;
+        if (plan.goal === 'research_plan') plan.goal = 'narration';
+        plan.steps = [...new Set(plan.steps.map(stage => stage === 3 ? 4 : stage))];
+        plan.review_points = plan.review_points.filter(point => point !== 'research_plan');
+      }
+      refreshManualNext(task);
+    }
     return task;
   }
   list() {

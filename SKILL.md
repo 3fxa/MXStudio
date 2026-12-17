@@ -52,7 +52,7 @@ node scripts/start.mjs --background --open --port 0
 | 需要完成的工作 | 子 Skill 名称与入口 |
 | --- | --- |
 | 根据大纲和总结或逐字稿提炼独立选题 | [select-course-topics](skills/select-course-topics/SKILL.md) |
-| 把已选题目写成研究计划、口播稿和分镜 | [write-narration-storyboard](skills/write-narration-storyboard/SKILL.md) |
+| 把已选题目写成口播稿和分镜 | [write-narration-storyboard](skills/write-narration-storyboard/SKILL.md) |
 | 统筹关键帧、分镜、音画与成片，处理制作反馈 | [produce-course-video](skills/produce-course-video/SKILL.md) |
 | 实现三个可播放的关键镜头，沿用该工程扩展整片 | [animate-explainer-scenes](skills/animate-explainer-scenes/SKILL.md) |
 | 为讲解角色编排表情、动作和出入场 | [animate-character](skills/animate-character/SKILL.md) |
@@ -60,7 +60,7 @@ node scripts/start.mjs --background --open --port 0
 | 审查口播、视频、发布材料或工作台改动，复核返修 | [review-deliverables](skills/review-deliverables/SKILL.md) |
 | 准备各平台的标题、文案、封面及成片交接 | [prepare-publishing-kit](skills/prepare-publishing-kit/SKILL.md) |
 
-工作台左侧显示资料输入 → 选题 → 研究与计划 → 口播稿 → 视频制作 → 发布材料。网页用户可以从已有材料对应的环节进入，资料整理后自动生成选题，后续按需点击「下一步」。Agent 已明确获准完成某个制作目标时，可通过 CLI 按指定输入和目标启动。Motion Showreel 的预览框显示实际制作阶段、镜头和可播放版本。
+工作台左侧显示资料输入 → 选题 → 口播稿 → 视频制作 → 发布材料。网页用户可以从已有材料对应的环节进入，资料整理后自动生成选题，后续按需点击「下一步」。Agent 已明确获准完成某个制作目标时，可通过 CLI 按指定输入和目标启动。Motion Showreel 的预览框显示实际制作阶段、镜头和可播放版本。
 
 工作台按当前版本记录每次确认。新任务默认确认三个关键镜头和成片。优先使用[结构化分镜](console/scripts/storyboard-format.md)。制作中可改稿，保留原始版本并按最新稿同步配音。旧任务继续复用动态短段。用户可按镜头或秒数返修。成片目标交付所选画幅的 MP4 和可编辑工程，材料包目标另外准备封面和平台文案。
 
