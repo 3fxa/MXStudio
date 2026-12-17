@@ -6,7 +6,7 @@ import test from 'node:test';
 import childProcess from 'node:child_process';
 import {runHermes, taskSession} from '../scripts/hermes-runner.mjs';
 import {randomUUID} from 'node:crypto';
-import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries, workflow} from '../public/production-workflow.mjs';
+import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries} from '../public/production-workflow.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
 import {HostRunner} from '../scripts/host-runner.mjs';
 import {bilibiliMethod} from '../scripts/input-methods.mjs';
@@ -223,29 +223,6 @@ test('automatic Hermes resumes the same task from QR login through narration and
   assert.equal(taskSession(store.directory(id),'other-model').id,undefined);
   const other = store.create({course_material:video}).task_id;
   assert.equal(taskSession(store.directory(other),hermes.model).id,undefined);
-});
-
-test('legacy writing sessions upgrade once when video tools are needed', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(),'hermes-upgrade-'));
-  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
-  fs.writeFileSync(path.join(root,'hermes-session.json'),JSON.stringify({id:'writing',model:'fixture'}));
-  const calls = [];
-  const spawn = childProcess.spawn;
-  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
-    calls.push(args);
-    const event = {type:'result',exit_code:0,session_id:calls.length === 1 ? 'writing' : 'video',text:'{"kind":"candidate"}'};
-    return spawn(process.execPath,['-e','console.log('+JSON.stringify(JSON.stringify(event))+')'],opts);
-  });
-  const events = [];
-  for (const stage of [4,7,7]) {
-    const job = {stage:{workspace:root,task:{workflow,stage}},session:taskSession(root,'fixture')};
-    await runHermes(job,{model:'fixture',prompt:'本轮资料',progress:(_,id)=>events.push(id)});
-  }
-  assert.deepEqual(calls[0].slice(-2),['--resume','writing']);
-  assert.ok(!calls[1].includes('--resume'));
-  assert.deepEqual(calls[2].slice(-2),['--resume','video']);
-  assert.deepEqual(calls.map(args=>args[args.indexOf('--toolsets')+1]),['file,web','file,web,terminal,vision','file,web,terminal,vision']);
-  assert.deepEqual(events,['hermes-session-upgrade']);
 });
 
 test('Hermes restarts with current input only when the saved session is missing', async t => {

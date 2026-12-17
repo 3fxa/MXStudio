@@ -27,34 +27,26 @@ function validSession(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(id) && id.toLowerCase() !== 'latest';
 }
 
-const taskTools = 'file,web,terminal,vision';
-const legacyTools = 'file,web';
-
 export function taskSession(directory, model, candidates = []) {
   const file = path.join(directory, 'hermes-session.json');
-  let id, toolsets = taskTools;
+  let id;
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (saved && saved.model === model && validSession(saved.id)) {
-      id = saved.id;
-      toolsets = saved.toolsets === taskTools ? taskTools : legacyTools;
-    }
+    if (saved && saved.model === model && validSession(saved.id)) id = saved.id;
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
   }
   return {
     id,
-    toolsets,
     forget() {
       fs.rmSync(file,{force:true});
       this.id = undefined;
-      this.toolsets = taskTools;
     },
     remember(next) {
       if (this.id === next) return;
       if (candidates.some(candidate => candidate.agent_id === next)) throw Error('Hermes 会话与当前任务不一致，请重试');
       const temp = file + '.tmp';
-      fs.writeFileSync(temp, JSON.stringify({id:next,model,toolsets:this.toolsets}), {mode:0o600});
+      fs.writeFileSync(temp, JSON.stringify({id:next,model}), {mode:0o600});
       fs.renameSync(temp, file);
       this.id = next;
     },
@@ -65,13 +57,8 @@ export function taskSession(directory, model, candidates = []) {
 export async function runHermes(job, {prompt, model, progress}, repairing = false) {
   const {workspace,runDir,task} = job.stage;
   const video = task && usesVideoSkill(task);
-  if (video && job.session?.toolsets === legacyTools) {
-    progress('旧会话缺少视频工具，Hermes 将根据本轮资料新建制作会话', 'hermes-session-upgrade');
-    job.session.id = undefined;
-    job.session.toolsets = taskTools;
-  }
   const args = ['chat','--oneshot','--format','stream-json','--query-file','-',
-    '--toolsets', job.session?.toolsets ?? taskTools, '--ignore-rules'];
+    '--toolsets', 'file,web,terminal,vision', '--ignore-rules'];
   if (model) args.push('--model',model);
   if (job.session?.id) args.push('--resume',job.session.id);
   const env = {...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'};
