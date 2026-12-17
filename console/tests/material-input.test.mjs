@@ -141,7 +141,7 @@ test('Bilibili runs once on explicit agent request, preserving the original part
   await runner.jobs.get(id).done;
   const resumed = runner.read(id);
   assert.match(resumed.prompt,/已取得第 2 分 P/);
-  assert.equal(resumed.prompt.match(/交付内容名称/g)?.length,1);
+  assert.equal(resumed.prompt.match(/左栏在 content 中交付内容大纲/g)?.length,1);
   assert.doesNotMatch(resumed.prompt,/bilibili_subtitles/);
   assert.deepEqual(resumed.required_artifacts,[]);
   assert.ok(!resumed.schema.properties.kind.enum.includes(method.kind));

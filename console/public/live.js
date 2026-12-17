@@ -376,7 +376,8 @@ function connectChapters(article) {
   const normalize = element => element.textContent.trim().replace(/^\d+[.、．]\s*/, '');
   for (const [index,item] of items.entries()) {
     const heading = headings[index];
-    const label = item.querySelector('.chapter-title') || item;
+    const label = item.querySelector('.chapter-title, :scope > strong:first-child, :scope > p:first-child > strong:first-child');
+    if (!label || label.children.length) continue;
     if (normalize(label) !== normalize(heading) || item.querySelector('a,button,ul,ol')) continue;
     const button = document.createElement('button');
     button.type = 'button';
@@ -388,6 +389,14 @@ function connectChapters(article) {
       heading.scrollIntoView({block:'start'});
     });
     label.replaceChildren(button);
+    // Preserve rendered inline Markdown and make plain chapter descriptions addressable.
+    for (const node of [...label.parentElement.childNodes]) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+      const point = document.createElement('span');
+      point.className = 'chapter-point';
+      point.textContent = node.textContent;
+      node.replaceWith(point);
+    }
   }
 }
 
@@ -410,10 +419,7 @@ function showCourseTranscript(isCourse, loadTranscript, isSummary) {
   body.append(article);
   if (!loadTranscript) return;
   loadTranscript().then(async response => {
-    const markdown = (await response.text()).replace(
-      /^\uFEFF?(?:#[ \t]+[^\r\n]+\r?\n(?:[ \t]*\r?\n)*)?(?:\*\*(?:课程来源|来源|字幕(?:数据)?|(?:总)?时长|讲者)\*\*[：:][^\r\n]*\r?\n)+(?:[ \t]*\r?\n)*---[ \t]*(?:\r?\n)+/,
-      '',
-    );
+    const markdown = await response.text();
     if (article.isConnected) {
       renderMarkdown(article, markdown);
       connectChapters(article);
@@ -650,7 +656,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
       if (status.parentElement === content) status.textContent = '研究计划暂时无法显示，请刷新页面重试。';
     });
   } else {
-    if (reading) renderOutline(content, reading.outline);
+    if (reading && (demo || !readings.length)) renderOutline(content, reading.outline);
     else renderMarkdown(content, candidate.content);
     if (narration) loadArtifact(narration).then(async response => {
       const markdown = await response.text();
