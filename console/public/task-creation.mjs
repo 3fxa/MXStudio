@@ -76,14 +76,6 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
     showFiles();
     notice();
   });
-  function encodeFile(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve({name:file.name, base64:reader.result.split(',')[1]});
-      reader.onerror = () => reject(Error('无法读取 ' + file.name));
-      reader.readAsDataURL(file);
-    });
-  }
 
   function select(stage) {
     entry = taskEntries[stage];
@@ -147,8 +139,7 @@ export function bindTaskCreation({form, settings, action, notice, createTask, on
         ...(source === 'course' ? {course_material: content} : {inputs: [{type: source, content}]}),
         ...settings.read(form, goal),
       };
-      if (source === 'course' && attachments.length) payload.source_files = await Promise.all(attachments.map(encodeFile));
-      const task = await createTask(payload);
+      const task = await createTask(payload, source === 'course' ? attachments : []);
       if (!task) return;
       requirements.value = fields[source].value = '';
       if (source === 'course') { attachments.length = 0; showFiles(); }

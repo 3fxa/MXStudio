@@ -202,6 +202,48 @@ test('planned video progress displays the scheduled results and their readiness'
     [['导出视频与工程','ready'],['发布材料','running']]);
 });
 
+test('multipart task upload preserves binary files at the combined limit and cleans failed uploads', async t => {
+  const root = temporary(t);
+  const uiToken = 'ui-test-token';
+  const api = createAgentApi({root, repositoryRoot, uiToken});
+  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async () => {
+    await api.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+  const url = 'http://127.0.0.1:'+server.address().port+'/api/tasks';
+  const post = (body, headers={}) => fetch(url,{method:'POST',headers:{'X-Workbench-Token':uiToken,...headers},body});
+  const form = (files, extra={}) => {
+    const data = new FormData();
+    data.append('task',JSON.stringify({progression:'manual',...extra}));
+    for (const [name,bytes] of files) data.append('source_files',new Blob([bytes]),name);
+    return data;
+  };
+  const bytes = Buffer.alloc(16 * 1024 * 1024,0xff);
+  const files = [['课程一.pdf',bytes],['课程二.pdf',bytes]];
+  const res = await post(form(files));
+  const payload = await res.json();
+  assert.equal(res.status,201,payload.error);
+  const {task} = payload;
+  const directory = path.join(root,'tasks');
+  assert.equal(task.artifacts.length,2);
+  for (const [i,artifact] of task.artifacts.entries()) {
+    assert.ok(artifact.path.includes(files[i][0]));
+    assert.equal(artifact.sha256,digest(bytes));
+    assert.ok(fs.readFileSync(path.join(directory,task.task_id,artifact.path)).equals(bytes));
+  }
+  for (const data of [
+    form([...files,['extra','x']]), form([['empty','']]), form([['../outside','x']]),
+    form(Array.from({length:13},(_,i) => [String(i),'x'])), form([['attachment','x']],{source_files:[]})
+  ]) assert.equal((await post(data)).status,400);
+  const truncated = '--x\r\nContent-Disposition: form-data; name="source_files"; filename="file"\r\n\r\npartial';
+  assert.equal((await post(truncated,{'Content-Type':'multipart/form-data; boundary=x'})).status,400);
+  assert.deepEqual(fs.readdirSync(directory),[task.task_id]);
+});
+
 test('feedback from the imported narration step revises the script in the same task', async t => {
   const uiToken = 'ui-test-token';
   const api = createAgentApi({root:temporary(t), repositoryRoot, uiToken});

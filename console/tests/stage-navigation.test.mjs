@@ -589,7 +589,7 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal((await publicationPanel.boundingBox()).width, (await page.locator('#candidate-panel').boundingBox()).width);
   await bodyRow.press('Enter');
   await publicationStatus.getByText('已复制正文').waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publication.content);
+  assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g,'\n'), publication.content);
   assert.equal(await page.locator('#candidate-reading').isVisible(), false);
   assert.equal(await page.locator('#keyframes img').count(), 0);
   assert.equal(await page.getByRole('button', {name:'下载完整材料包 ZIP'}).isVisible(), true);

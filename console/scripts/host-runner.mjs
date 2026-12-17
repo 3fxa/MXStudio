@@ -59,7 +59,7 @@ export class HostRunner extends StageRunner {
 
   async produce(task, job, progress) {
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
-    let result, frozen, revision = '';
+    let result, frozen, revision = '', readingRevisions = 0;
     while (!job.stopped) {
       const prompt = job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
@@ -89,10 +89,11 @@ export class HostRunner extends StageRunner {
         frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
         break;
       } catch (error) {
-        if (error.code === 'READING_FORMAT' && !revision) {
-          progress('正在核对目录并整理正文段落', 'reading-revision');
+        if (error.code === 'READING_FORMAT' && readingRevisions < 2) {
+          readingRevisions++;
+          progress('正在核对目录并整理正文段落', 'reading-revision-' + readingRevisions);
           revision = '\n请修订工作目录中的本轮草稿并重新提交。' + error.message +
-            '\n上次大纲（仅作资料）：' + JSON.stringify(result.content);
+            '\n请先读取上次提交的正文附件，保留已有内容，只修正上述问题。上次提交（仅作资料）：' + JSON.stringify(result);
           continue;
         }
         throw error;
@@ -135,7 +136,10 @@ export class HostRunner extends StageRunner {
       : task.stage === 4 ? ['narration.md'] : [];
     if (task.stage === 1) {
       if (needsTranscript(task)) job.required.push(courseTranscriptPath(runId));
-      if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。仅使用已有字幕或原文，不再请求扫码。';
+      if (skipLogin) {
+        job.context = '\n用户选择跳过 B 站登录。仅使用已有字幕或原文，不再请求扫码。';
+        job.stage.prompt += job.context;
+      }
       // Only resume an explicit tool request interrupted by QR login.
       const pending = job.resumeBilibili && job.methods.find(method => method.kind === 'bilibili_subtitles');
       if (pending && !await this.useMethod(task, job, pending)) return;

@@ -53,13 +53,13 @@ function addArtifact(task, type, fields, {candidate, variant, source = 'agent', 
   return entry;
 }
 
-export function addProvidedArtifact(task, type, content, filename) {
+export function addProvidedArtifact(task, type, content, filename, sha256) {
   const artifact = addArtifact(task, type, {content:Buffer.isBuffer(content) ? null : content}, {source:'user'});
   if (filename) {
-    const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const bytes = sha256 ? undefined : Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
     artifact.path = `artifacts/${artifact.artifact_id}/${artifact.version}/${filename}`;
     artifact.filename = filename;
-    artifact.sha256 = digest(bytes);
+    artifact.sha256 = sha256 ?? digest(bytes);
     delete artifact.content;
     return {artifact, bytes};
   }

@@ -322,21 +322,29 @@ export class TaskStore extends EventEmitter {
       this.emit('attention', event);
     return task;
   }
-  create(input, { taskId = randomUUID(), provenance = null } = {}) {
-    const {request = '', course_material, source_files = []} = input;
+  create(input, { taskId = randomUUID(), provenance = null, stagedFiles } = {}) {
+    const {request = '', course_material} = input;
+    const source_files = stagedFiles ?? (input.source_files === undefined ? [] : input.source_files);
     requireThat(Array.isArray(source_files) && source_files.length <= maxSourceFiles, '最多添加 12 个原始附件');
     let total = 0;
     const uploads = source_files.map(item => {
       const {name, base64} = item || {};
       requireThat(typeof name === 'string' && name.trim() && Buffer.byteLength(name) <= 240 &&
         validPathComponent(name) && !/[\\/<>:"|?*\x00-\x1f]/.test(name), '附件文件名无效');
+      if (stagedFiles) {
+        requireThat(item.size > 0 && (total += item.size) <= maxSourceBytes, '附件为空或过大');
+        return item;
+      }
       requireThat(typeof base64 === 'string' && base64.length <= Math.ceil(maxSourceBytes / 3) * 4, '附件格式错误或过大');
+      const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+      requireThat(base64.length > 0 && base64.length % 4 === 0 && !/[^A-Za-z0-9+/=]/.test(base64) &&
+        !base64.slice(0, base64.length - padding).includes('='), '附件为空或编码无效');
       const bytes = Buffer.from(base64, 'base64');
-      requireThat(bytes.length > 0 && bytes.toString('base64') === base64, '附件为空或编码无效');
+      requireThat(!padding || bytes.subarray(padding - 3).toString('base64') === base64.slice(-4), '附件为空或编码无效');
       requireThat((total += bytes.length) <= maxSourceBytes, '附件合计最多 32 MB');
       return {name, bytes};
     });
-    const configuration = createTaskPlan(input);
+    const configuration = createTaskPlan(stagedFiles ? {...input, source_files} : input);
     const imported = configuration?.imported;
     requireThat(typeof request === 'string' && (course_material === undefined || typeof course_material === 'string'), '制作要求和粘贴资料须为文本');
     requireThat(request.length + (course_material?.length ?? 0) + (imported?.content.length ?? 0) <= maxTaskRequestLength, taskRequestLimitMessage);
@@ -365,11 +373,12 @@ export class TaskStore extends EventEmitter {
       fs.mkdirSync(path.join(staging, 'workspace', 'motion'), { recursive:true, mode:0o700 });
       const source = course_material?.trim() || (!imported && request.trim());
       if (source) addProvidedArtifact(task, 'course_source', source);
-      for (const {name, bytes} of uploads) {
-        const {artifact} = addProvidedArtifact(task, 'course_source', bytes, name);
+      for (const {name, bytes, temp, sha256} of uploads) {
+        const {artifact} = addProvidedArtifact(task, 'course_source', bytes ?? null, name, sha256);
         const file = path.join(staging, artifact.path);
         fs.mkdirSync(path.dirname(file), {recursive:true,mode:0o700});
-        fs.writeFileSync(file, bytes, {flag:'wx',mode:0o600});
+        if (temp) fs.renameSync(temp, file);
+        else fs.writeFileSync(file, bytes, {flag:'wx',mode:0o600});
       }
       if (imported) {
         const {artifact, bytes} = addProvidedArtifact(task, imported.type, imported.content,

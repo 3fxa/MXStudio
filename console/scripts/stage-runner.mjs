@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { snapshotVoiceInput } from './voice-context.mjs';
-import { courseReading, outlineEntries, contentSummaryPath, courseTranscriptPath, workflow, stagesFor } from '../public/production-workflow.mjs';
+import { chapterIndexes, courseReading, outlineEntries, contentSummaryPath, courseTranscriptPath, workflow, stagesFor } from '../public/production-workflow.mjs';
 import { safeFile, digest, selectedCandidate } from './agent-store.mjs';
 import { requestedTopicCount } from './topic-selection.mjs';
 import { methodInstructions } from './input-methods.mjs';
@@ -358,10 +358,9 @@ function checkReading(content, transcript) {
   if (/^##[ \t]+内容大纲[ \t]*$/m.test(transcript))
     readingError('从逐字稿文件中删掉开头的名称、简介和整段目录，从第一个实际章节的「## 章节名」开始保留全部原话。大纲只放在 JSON 的 content 字段。');
   const sections = transcript.split(/^##[ \t]+/m).slice(1);
-  const normalize = text => text.trim().replace(/^\d+[.、)]\s*/, '').replace(/\*\*/g, '');
-  if (sections.length !== entries.length || sections.some((section,i) =>
-      normalize(section.split('\n',1)[0]) !== normalize(entries[i].heading) ||
-      !section.slice(section.indexOf('\n')+1).trim() || !section.includes('\n')))
+  const headings = sections.map(section => section.split('\n',1)[0]);
+  if (!chapterIndexes(entries.map(entry => entry.heading), headings).length ||
+      sections.some(section => !section.includes('\n') || !section.slice(section.indexOf('\n')+1).trim()))
     readingError('逐字稿每节用「## 章节名」起头，与目录逐项对应，标题下保留完整原话。');
   if (hasSubtitleCues(transcript))
     readingError('请删除字幕时间轴，合并字幕断行，补齐标点，按语义分段并在段间留空行。');

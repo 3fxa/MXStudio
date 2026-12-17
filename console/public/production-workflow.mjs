@@ -41,15 +41,37 @@ export function stagesFor(task) {
 // Keep title punctuation intact. Old title-only lists still render as Markdown.
 export function outlineEntries(outline) {
   const entries = [];
-  for (const block of outline.split(/\r?\n(?=[ \t]*(?:[-*+]|\d+[.、)])[ \t]+)/)) {
-    const match = block.trim().match(/^(?:[-*+]|\d+[.、)])[ \t]+\*\*([^\r\n]+?)\*\*([\s\S]*)$/);
+  const blocks = outline.split(/^[ \t]*(?:[-*+][ \t]+|\d+(?:[.．](?!\d)|[、)）])[ \t]*)/m);
+  for (const block of blocks.slice(1)) {
+    const match = block.trim().match(/^\*\*([^\r\n]+?)\*\*([\s\S]*)$/)
+      || block.trim().match(/^([^\r\n]+)\r?\n([\s\S]+)$/);
     if (!match) return [];
     const heading = match[1].trim();
     const point = match[2].trim().replace(/^(?:[：:]|—+|- )\s*/, '');
+    if (/^#{1,6}[ \t]+/.test(point)) return [];
     if (!heading || !point) return [];
     entries.push({heading, point});
   }
   return entries;
+}
+
+function chapterKey(title) {
+  return title.normalize('NFKC').replace(/\*\*/g, '').trim().replace(/^\d+[.、)]\s*/, '')
+    .replace(/[\s，,、。:;!?“”‘’「」《》()—]+/gu, '').replace(/\.+$/, '');
+}
+
+export function chapterIndexes(outline, headings) {
+  const keys = headings.map(chapterKey);
+  const indexes = [];
+  let cursor = 0;
+  for (const title of outline) {
+    const key = chapterKey(title);
+    const index = keys.indexOf(key, cursor);
+    if (!key || index < 0) return [];
+    indexes.push(index);
+    cursor = index + 1;
+  }
+  return indexes;
 }
 
 // Read both the current outline and earlier material snapshots.

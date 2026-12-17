@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontpkg/source-han-sans-sc-vf": "2.5.2",
+    "busboy": "1.6.0",
     "fflate": "0.8.3",
     "qrcode": "1.5.4",
     "undici": "7.30.5"

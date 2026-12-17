@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import childProcess from 'node:child_process';
+import {runHermes} from '../scripts/hermes-runner.mjs';
 import {randomUUID} from 'node:crypto';
-import {contentSummaryPath, courseTranscriptPath} from '../public/production-workflow.mjs';
+import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries} from '../public/production-workflow.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
 import {HostRunner} from '../scripts/host-runner.mjs';
 import {bilibiliMethod} from '../scripts/input-methods.mjs';
@@ -90,8 +92,47 @@ test('binary attachments are snapshotted and survive a fork without entering the
   assert.ok(!JSON.stringify(task).includes(file.base64));
   const fork = store.fork(id,{target_stage:1,client_request_id:randomUUID(),revision:task.revision,run_id}).task;
   assert.deepEqual(fs.readFileSync(path.join(store.directory(fork.task_id),source.path)),bytes);
-  for (const bad of [{...file,name:'../x'}, {...file,base64:'!'}])
+  for (const bad of [{...file,name:'../x'}, {...file,base64:'!'}, {...file,base64:'Zh=='}, {...file,base64:'Zm9='}])
     assert.throws(() => store.create({source_files:[bad]}),/附件/);
+});
+
+test('Hermes reads UTF-8 and repairs each round independently without exposing stderr', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-test-'));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const job = {stage:{workspace:root,runDir:root,agent:{role:'material_reader'}}};
+  const spawn = childProcess.spawn;
+  const events = [];
+  const options = {prompt:'整理中文资料 📖',progress:(message,id) => events.push(id)};
+  let attempt = 0;
+  function fixture(n) {
+    const input = require('node:fs').readFileSync(0,'utf8');
+    if (n === 5) {
+      console.error('unknown exception\nAuthorization: Bearer private-value\nhttps://example.org/private-value');
+      process.exitCode = 1;
+      return;
+    }
+    const draft = '整理中文资料 📖';
+    if (!input.includes(draft)) throw Error('invalid input');
+    for (let i = 0; i < 31; ++i) console.log(JSON.stringify({type:'tool_use',name:'write_file'}));
+    const text = n % 2 ? draft : '已完成整理：\n~~~json\n{"章节":{"内容":"中文 }"}}\n~~~\n供参考';
+    console.log(JSON.stringify({type:'result',exit_code:0,session_id:'session-'+n,text}));
+  }
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    assert.equal(opts.env.PYTHONUTF8,'1');
+    assert.equal(opts.env.PYTHONIOENCODING,'utf-8');
+    return spawn(process.execPath,['-e','('+fixture+')('+(++attempt)+')'],opts);
+  });
+  for (let i = 0; i < 2; ++i) {
+    const {result} = await runHermes(job,options);
+    assert.deepEqual(result,{章节:{内容:'中文 }'}});
+  }
+  assert.equal(attempt,4);
+  assert.equal(events.length,122);
+  assert.equal(new Set(events).size,122);
+  await assert.rejects(runHermes(job,options),error => /hermes-5\.stderr\.log/.test(error.message) && !error.message.includes('private-value'));
+  const log = fs.readFileSync(path.join(root,'hermes-5.stderr.log'),'utf8');
+  assert.match(log,/unknown exception/);
+  assert.doesNotMatch(log,/private-value/);
 });
 
 test('one outline and one nonempty matching detail are required before a submission freezes', t => {
@@ -163,14 +204,36 @@ test('pasted subtitles, attached subtitles and skipping login do not trigger ano
 test('an extra method can return a gap to the host and blocked is never treated as a summary', async t => {
   const example = {kind:'read_example', matches:s => s.endsWith('.example'), description:'可选测试', progress:'读取示例',
     read:async () => ({context:'当前没有读取权限'})};
-  const {runner,id,stage,submit,store} = start(t,'https://private.example',{},[example]);
+  const {runner,id,stage,submit,store} = start(t,'https://private.example',{},[example],{skipLogin:true});
   assert.match(stage.prompt,/read_example/);
   submit({...requestSubtitles,kind:example.kind});
   await runner.jobs.get(id).done;
   assert.match(runner.read(id).prompt,/当前没有读取权限/);
+  assert.match(runner.read(id).prompt,/用户选择跳过 B 站登录/);
   submit({...requestSubtitles,kind:'blocked',content:'请提供可访问的仓库版本'});
   assert.equal(store.get(id).status,'failed');
   assert.equal(store.get(id).candidates.length,0);
+});
+
+test('outline and transcript share ordered chapter matching with optional subheadings', async t => {
+  const {runner,id,submit,candidate,store,run_id} = start(t,'00:00.000 --> 00:01.000\n这是一段原话。');
+  const outline = '我们分两段看。\n1．入口：缓存\n先查副本。\n2) **返回结果**\n最后返回。';
+  const titles = outlineEntries(outline).map(entry => entry.heading);
+  assert.deepEqual(titles,['入口：缓存','返回结果']);
+  assert.deepEqual(chapterIndexes(titles,['1) 入口，缓存！','示例','2．返回结果']),[0,2]);
+  assert.deepEqual(chapterIndexes(['C++'],['C']),[]);
+  assert.deepEqual(outlineEntries('1. **入口**\n2. 返回结果\n最后返回。'),[]);
+  const make = text => {
+    const result = candidate(text,courseTranscriptPath(run_id));
+    result.content = result.content.split('## 内容大纲')[0] + '## 内容大纲\n' + outline;
+    return result;
+  };
+  for (const invalid of ['## 入口缓存\n正文','## 返回结果\n正文\n## 入口缓存\n正文','## 入口缓存\n正文\n## 返回结果\n']) {
+    assert.throws(() => submit(make(invalid)), {code:'READING_FORMAT'});
+  }
+  submit(make('## 1) 入口，缓存！\n先查副本。\n## 示例\n以请求为例。\n## 2．返回结果\n最后返回。'));
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).stage,2);
 });
 
 for (const extraFile of [false,true]) test('automatic reading repair before topic handoff: ' +
@@ -185,7 +248,7 @@ for (const extraFile of [false,true]) test('automatic reading repair before topi
     calls++;
     assert.match(prompt,/优先沿用原有章节标题/);
     assert.match(prompt,/合并字幕断行/);
-    if (calls === 2) assert.match(prompt,/请修订工作目录/);
+    if (calls > 1) assert.match(prompt,/请修订工作目录.*\n.*上次提交.*开篇.*artifacts/s);
     const file = courseTranscriptPath(stage.runId);
     const artifacts = [file];
     if (extraFile && calls === 1) {
@@ -193,7 +256,7 @@ for (const extraFile of [false,true]) test('automatic reading repair before topi
       artifacts.push('content.md');
     }
     if (extraFile && calls === 2) assert.ok(prompt.includes('artifacts 只填 '+JSON.stringify([file])));
-    fs.writeFileSync(path.join(stage.workspace,file),calls === 1 ? '这是一段\n原话' : '## 开篇\n\n这是一段原话。');
+    fs.writeFileSync(path.join(stage.workspace,file),calls < 3 ? '这是一段\n原话' : '## 开篇\n\n这是一段原话。');
     return {model:'fixture',agentId:'reader-'+calls,result:{kind:'candidate',summary:'已整理',
       content:'**内容名称**：开场视频\n**一句话介绍**：介绍本期主题。\n\n## 内容大纲\n1. **开篇**\n   主讲人提出本期问题。',
       choices:[],artifacts}};
@@ -201,8 +264,8 @@ for (const extraFile of [false,true]) test('automatic reading repair before topi
   runner.launch(task,{hermes:{model:'fixture'}});
   await runner.jobs.get(task.task_id).done;
   const saved = store.get(task.task_id);
-  assert.equal(calls,2);
+  assert.equal(calls,3);
   assert.equal(saved.stage,2);
   assert.equal(saved.candidates.length,1);
-  assert.equal(saved.candidates[0].agent_id,'reader-2');
+  assert.equal(saved.candidates[0].agent_id,'reader-3');
 });

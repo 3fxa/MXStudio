@@ -22,6 +22,8 @@ Playwright 和用于打包 ZIP 的 [fflate](https://github.com/101arrowz/fflate)
 
 B 站 HTTP 请求使用 [Undici](https://github.com/nodejs/undici)，MIT 许可随 npm 包分发。
 
+附件流式上传使用 [Busboy](https://github.com/mscdex/busboy) 和 [StreamSearch](https://github.com/mscdex/streamsearch)，MIT 许可随 npm 包分发。
+
 候选正文在本机浏览器使用 [Marked 16.4.2](https://github.com/markedjs/marked/tree/v16.4.2) 解析 Markdown，由 [DOMPurify 3.4.18](https://github.com/cure53/DOMPurify/tree/3.4.18) 净化。浏览器发行模块与对应的 [MIT](public/third-party/marked/LICENSE.md) 和 [Apache-2.0](public/third-party/dompurify/LICENSE) 许可随工作台一起分发。
 
 现有网页原型的自有代码、代码动画与本次项目适配按项目MIT许可维护；这不替代上述第三方许可。
