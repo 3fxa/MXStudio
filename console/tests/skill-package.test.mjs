@@ -18,10 +18,12 @@ function verifyRouting(repositoryRoot) {
     if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
       const skill = path.join(skills, 'select-course-topics/SKILL.md');
-      assert.ok(fs.existsSync(skill));
+      const guidance = fs.readFileSync(skill, 'utf8');
+      assert.equal(guidance, fs.readFileSync(path.join(root, 'skills/select-course-topics/SKILL.md'), 'utf8'));
       assert.ok(prompt.includes(skill));
+      assert.ok(prompt.includes(guidance));
       assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
-      assert.doesNotMatch(prompt, /3–5 分钟|30～50 字|推荐顺序/);
+      assert.doesNotMatch(prompt.replace(guidance, ''), /3–5 分钟|30～50 字|推荐顺序/);
     }
     if ([3, 4, 6].includes(stage)) {
       assert.ok(prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));

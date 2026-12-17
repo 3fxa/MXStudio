@@ -991,19 +991,28 @@ test('stage submissions requires explicit structure and safe artifacts before fr
   assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
 });
 
-test('topic run records the exact Skill and dispatched prompt', t => {
+test('topic runs reload the Skill and preserve the previous snapshot and dispatched prompt', t => {
   const root = temporary(t);
   const store = new TaskStore(path.join(root, 'tasks'));
   const task = store.start(store.create({request:'课程'}).task_id);
   task.stage = 2;
-  const prepared = prepareStage(task, store, repositoryRoot);
-  const skill = fs.readFileSync(path.join(repositoryRoot, 'skills/select-course-topics/SKILL.md'), 'utf8');
-  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
-  assert.ok(prepared.prompt.includes(skill));
+  const skillPath = path.join(root, 'skills/select-course-topics/SKILL.md');
+  fs.mkdirSync(path.dirname(skillPath), {recursive:true});
+  const first = '在文档中指定 3–5 分钟的讲解。';
+  const second = '换个角度，演示一次实际操作。';
+  fs.writeFileSync(skillPath, first);
+  const prepared = prepareStage(task, store, root, [], true);
   const dispatched = prepared.prompt + '\n执行器附加格式';
   recordTopicPrompt(task, prepared.runDir, dispatched);
+
+  fs.writeFileSync(skillPath, second);
+  const next = prepareStage({...task, run_id:randomUUID()}, store, root, [], true);
+  assert.ok(prepared.prompt.includes(first));
+  assert.equal(next.prompt, prepared.prompt.replace(first, second));
+  assert.doesNotMatch(next.prompt, /3–5 分钟|30～50 字|推荐顺序/);
+  assert.equal(fs.readFileSync(path.join(next.runDir, 'topic-skill.md'), 'utf8'), second);
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), first);
   assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
-  assert.doesNotMatch(dispatched, /3–5 分钟|30～50 字|推荐顺序/);
 });
 
 test('legacy XHS draft receipts remain readable and cannot start browser automation', t => {

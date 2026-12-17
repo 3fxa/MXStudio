@@ -1,7 +1,6 @@
 import { courseRequestForStage } from './course-input.mjs';
 
 export const defaultTopicCount = 10;
-export const topicDetailInstruction = '每题说明约 30～50 字，优先用一句话直接讲清视频会解释的一个知识点，必要时用第二句补足原理。省略背景、推荐理由和「知识点：」「说明：」等开头标签。';
 const countText = '([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)';
 const topicNoun = '(?:(?:课程|短视频)[ \t]*)?(?:选题|题目)';
 const countVerb = '(?:给(?:我|出)?|提供|生成|推荐|需要|想要|我要|改(?:成|为)|调整(?:到|为)|增加到|减少到)';
