@@ -22,7 +22,7 @@ function verifyRouting(repositoryRoot) {
       assert.equal(guidance, fs.readFileSync(path.join(root, 'skills/select-course-topics/SKILL.md'), 'utf8'));
       assert.ok(prompt.includes(skill));
       assert.ok(prompt.includes(guidance));
-      assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
+      assert.match(prompt, /返回 20 个不同的选题标题.*choice_details/);
       assert.doesNotMatch(prompt.replace(guidance, ''), /3–5 分钟|30～50 字|推荐顺序/);
     }
     if ([3, 4, 6].includes(stage)) {

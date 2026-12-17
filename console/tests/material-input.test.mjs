@@ -64,7 +64,9 @@ for (const [kind,source] of [
   assert.match(prompt,/入口与主要流程/);
   assert.ok(!prompt.includes(source));
   assert.doesNotMatch(prompt,/reader-1|bilibili_subtitles|未经确认的改稿/);
-  const choices = Array.from({length:10},(_,i) => '选题 ' + i);
+  assert.equal(topic.topic_count,20);
+  assert.match(prompt,/返回 20 个不同的选题标题/);
+  const choices = Array.from({length:topic.topic_count},(_,i) => '选题 ' + i);
   const send = agent_id => runner.submit(topic,{run_id:topic.run_id,agent_id,
     result:{kind:'candidate',summary:'选题',content:'选题建议',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]}});
   assert.throws(() => send(),/agent_id/);

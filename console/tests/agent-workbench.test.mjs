@@ -386,13 +386,13 @@ test('confirmed transcripts replace inline subtitles while preserving user direc
   const store = new TaskStore(temporary(t));
   const directions = '制作一条 60 秒竖屏视频。';
   const audience = '面向初学者。';
-  const subtitle = '课堂演示：生成 20 个选题。';
+  const subtitle = '课堂演示：生成 10 个选题。';
   const srt = '1\r\n00:00:01,000 --> 00:00:03,000\r\n' + subtitle
     + '\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n第二段原字幕';
   const vtt = 'WEBVTT\n\nNOTE 原字幕备注\n\ncue-1\n00:01.000 --> 00:03.000 align:start\n' + subtitle
     + '\n\n00:03.000 --> 00:05.000\n第二段原字幕';
-  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 10], ['lecture.srt\n' + srt, 3]]) {
-    const brief = topicCount === 10 ? directions : '生成 3 个选题。\n' + directions;
+  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 20], ['lecture.srt\n' + srt, 3]]) {
+    const brief = topicCount === 20 ? directions : '生成 3 个选题。\n' + directions;
     const request = [brief, subtitles, audience].join('\n\n');
     const intake = store.start(store.create({request}).task_id);
     const id = intake.task_id;
@@ -590,9 +590,9 @@ test('from course to a downloadable package, with frame and preview approvals', 
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
     if (stage===2) {
-      input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
+      input.choices = Array.from({ length:run.topic_count }, (_, index) => `选题 ${index + 1}`);
       input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
-      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /10 个不同/);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /20 个不同/);
       assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一段对应/);
     }
     let media;
@@ -1077,4 +1077,10 @@ test('twenty requested topics require matching paragraphs', t => {
   assert.deepEqual(saved.choices, choices);
   assert.deepEqual(saved.choice_details, result.choice_details);
   assert.equal(saved.sha256, task.candidate.sha256);
+  for (const message of ['第 18 题看不懂', '第二十个标题换成日常说法']) {
+    const revised = {...task, feedback:[{target_stage:2, message}]};
+    const prompt = makePrompt(revised, repositoryRoot, store.workspace(task.task_id));
+    const data = JSON.parse(prompt.split('任务资料：').at(-1));
+    assert.deepEqual(data.previous_candidates, [{choices, choice_details:result.choice_details}]);
+  }
 });

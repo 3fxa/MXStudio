@@ -113,7 +113,9 @@
 
 第 1、2 步的 `stage.agent` 分别指定 `material_reader` 和 `topic_planner`，`context: "fresh"` 要求宿主每轮创建新会话。`requires_id` 为真时，宿主在 POST /host-stage 的顶层随 `run_id`、`result` 提交实际 `agent_id`。同一任务不能重复使用已提交候选的 ID。内置 Luna 每轮启动独立的临时进程。
 
-第 2 步的候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
+第 2 步的候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。新任务默认 20 项。用户可以在任务请求或选题返修时指定数量，已有任务沿用记录的 `topic_count`，直到再次指定。工作台校验题数、标题和对应说明。
+
+每轮选题从 [选题 Skill](../skills/select-course-topics/SKILL.md) 读取创作指引，在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照和发送给执行器的提示词。提示词含任务资料，应按任务数据保管。执行器自身的系统指令不包含在该记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
 第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文。配音、动画、平台文案可以使用已导入的原稿或已确认的生成稿。第 6 步提交关键镜头，第 7 步从对应快照接续制作。
 

@@ -1,6 +1,6 @@
 import { courseRequestForStage } from './course-input.mjs';
 
-export const defaultTopicCount = 10;
+export const defaultTopicCount = 20;
 const countText = '([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)';
 const topicNoun = '(?:(?:课程|短视频)[ \t]*)?(?:选题|题目)';
 const countVerb = '(?:给(?:我|出)?|提供|生成|推荐|需要|想要|我要|改(?:成|为)|调整(?:到|为)|增加到|减少到)';

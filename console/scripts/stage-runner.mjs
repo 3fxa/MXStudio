@@ -217,9 +217,10 @@ ${JSON.stringify({kind:'candidate',summary:'选题',content:'[选题概述]',cho
     (boundary == null || c.revision > boundary));
   const revisingProduction = production && promptFeedback.length > 0;
   const keepTopicDraft = usesTopicSkill(task)
-    && /(?:保留|原题|微调|改第|换掉第|替换第|第\s*(?:10|[1-9一二三四五六七八九十])\s*[题条个])/.test(promptFeedback[0]?.message || '');
+    && /(?:保留|原题|微调|改第|换掉第|替换第|第\s*[0-9０-９一二三四五六七八九十百零两]+\s*[题条个])/.test(promptFeedback[0]?.message || '');
+  const previousTopics = keepTopicDraft && stageCandidates.at(-1);
   const previousCandidates = usesTopicSkill(task)
-    ? (keepTopicDraft ? stageCandidates.slice(-1) : [])
+    ? (previousTopics ? [{choices:previousTopics.choices, choice_details:previousTopics.choice_details}] : [])
     : stageCandidates.slice(-2);
   const relevantConfirmed = videoStage
     ? confirmed.filter(item=>item.stage>=2)

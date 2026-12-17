@@ -293,7 +293,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
         assert.equal(stage.agent.role,'topic_planner');
         assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|vd_source=fixture|课{10}/);
         assert.match(prompt,/示例课程内容/);
-        const choices = Array.from({length:10},(_,i) => '选题 ' + i);
+        const choices = Array.from({length:task.topic_count},(_,i) => '选题 ' + i);
         return {kind:'candidate',summary:'选题',content:'可选题目',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
       }
       assert.equal(stage.agent.role,'material_reader');
@@ -366,11 +366,13 @@ test('workbench opens the QR only after a subtitle block and retries the same co
 
   await page.getByRole('button', { name: '整理资料' }).click();
   async function reviewMaterial() {
-    await page.locator('#choices input[type="radio"]').first().waitFor({state:'attached'});
+    const topics = page.locator('#choices input[type="radio"]');
+    await topics.first().waitFor({state:'attached'});
+    assert.equal(await topics.count(),20);
     await page.getByRole('button', {name:'✓ 资料输入'}).click();
+    await page.locator('#candidate-summary').filter({hasText:'内容大纲'}).waitFor();
   }
   await reviewMaterial();
-  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.getByText('已提交资料',{exact:true}).isVisible(), true);
   await page.getByText('已提交制作要求',{exact:true}).click();
@@ -402,7 +404,6 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await reviewMaterial();
   await page.getByRole('heading', { name:'内容逐字稿' }).waitFor();
   await page.locator('#course-transcript-body').getByText('这是整理后的原话。').waitFor();
-  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');
