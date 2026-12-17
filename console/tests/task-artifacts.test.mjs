@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { zipSync } from 'fflate';
 import { TaskStore, digest, readNarration, selectedCandidate } from '../scripts/agent-store.mjs';
-import { createTaskPlan } from '../scripts/task-plan.mjs';
+import { createTaskPlan, rewindPlan } from '../scripts/task-plan.mjs';
 
 function temporaryStore(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-artifacts-'));
@@ -22,6 +22,12 @@ function candidate(fields = {}) {
 test('the requested goal plans only its needed capabilities and selected review points', () => {
   assert.equal(createTaskPlan({request:'既有调用方'}), null);
   const course = {start_from:'course', course_material:'课程资料'};
+  const defaults = createTaskPlan({course_material:'正文'}).plan;
+  assert.deepEqual(defaults.steps,[1,2]);
+  assert.equal(defaults.goal,'topics');
+  assert.deepEqual(defaults.review_points,[]);
+  assert.deepEqual(rewindPlan(defaults,1),defaults);
+  assert.ok(!createTaskPlan(course).plan.review_points.includes('course_outline'));
   assert.deepEqual(createTaskPlan({...course, goal:'topics'}).plan.steps, [1,2]);
   assert.deepEqual(createTaskPlan({...course, goal:'narration', review_points:[]}).plan,
     {start_from:'course', goal:'narration', steps:[1,2,3,4], review_points:['topics']});
@@ -247,9 +253,9 @@ test('a direct video fork and revision preserve validated preview inputs without
   assert.equal(rewound.feedback.at(-1).candidate_id, prepared.candidates[0].candidate_id);
 });
 
-test('the manual course route pauses at each result and saves the selected topic on Continue', t => {
+test('the explicit outline-only route pauses at each result and saves the selected topic on Continue', t => {
   const store = temporaryStore(t);
-  const task = store.create({progression:'manual', course_material:'课程原文', platforms:[], formats:[]});
+  const task = store.create({progression:'manual', goal:'course_outline', course_material:'课程原文', platforms:[], formats:[]});
   const id = task.task_id;
   assert.deepEqual(task.plan.steps, [1]);
   assert.throws(() => store.continue(id, {run_id:null, revision:0}), /尚无可继续/);

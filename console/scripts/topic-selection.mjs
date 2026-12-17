@@ -43,6 +43,12 @@ function countFromText(text, feedback = false) {
   return matches.toSorted((a, b) => b.index - a.index).map(match => positiveCount(match[1])).find(Boolean);
 }
 
+export function hasRequestedTopics(choices, count) {
+  return Array.isArray(choices) && choices.length === count &&
+    choices.every(choice => typeof choice === 'string' && choice.trim()) &&
+    new Set(choices.map(choice => choice.trim())).size === count;
+}
+
 export function requestedTopicCount(task) {
   for (const item of (task.feedback || []).toReversed()) {
     if (![1, 2].includes(item.target_stage)) continue;

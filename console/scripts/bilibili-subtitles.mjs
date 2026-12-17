@@ -112,7 +112,10 @@ export async function readBilibiliSubtitles(url, signal, { credential, fetch = f
   } catch { signal.throwIfAborted(); }
 
   const chinese = tracks.filter(track => /^(?:ai-)?zh(?:$|[-_])/i.test(track?.lan));
+  const isAI = track => /^ai-/i.test(track.lan);
+  chinese.sort((a,b) => Number(isAI(b)) - Number(isAI(a)));
   for (const track of chinese) {
+    if (!isAI(track) && loginRequired && !credential) break;
     try {
       if (typeof track.subtitle_url !== 'string' || !track.subtitle_url) continue;
       const target = new URL(track.subtitle_url, url);
@@ -120,7 +123,7 @@ export async function readBilibiliSubtitles(url, signal, { credential, fetch = f
           !/^(?:[a-z0-9-]+\.)*(?:bilibili\.com|hdslb\.com)$/.test(target.hostname)) continue;
       const { body } = await read(target, signal, options);
       const srt = subtitleText(body, page.duration);
-      if (srt) return { state: 'found', srt, ai: track.lan.startsWith('ai-'), part: page.page, cid: page.cid, ...(title && { title }) };
+      if (srt) return { state: 'found', srt, ai: isAI(track), part: page.page, cid: page.cid, ...(title && { title }) };
     } catch { signal.throwIfAborted(); }
   }
   if (loginRequired || (!credential && checked)) return { state: 'login_required', ...(title && { title }) };

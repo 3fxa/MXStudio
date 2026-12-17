@@ -7,9 +7,12 @@ export const demoPlan = [
 ].join('\n');
 
 export const demoTranscript = [
+  '## 生成文字时的上下文',
   '今天我们讲大模型生成文字时的一项优化：KV Cache。',
   '模型每生成一个 token，都要参考前面的内容。已经算过的 Key 和 Value 可以保存下来，下次直接读取。',
+  '## Key 和 Value 的保存与复用',
   '第一次处理提示词时，模型会建立缓存。之后每生成一个 token，就读取旧缓存，并把新位置的 Key 和 Value 追加进去。',
+  '## 计算量和显存占用',
   '这样可以减少重复计算，但缓存会占用显存。对话越长，需要保留的历史信息也越多。',
 ].join('\n\n');
 
@@ -44,7 +47,7 @@ function exampleCandidate(stage, summary, content = '', fields = {}) {
 }
 
 export const demoCandidates = [
-  exampleCandidate(1, '课程资料', '**课程名称**：大模型推理入门 · KV Cache\n\n## 课程大纲\n\n- 生成一个 token 时如何使用上下文\n- 如何保存并复用 Key 和 Value\n- 缓存怎样影响计算量和显存占用', {
+  exampleCandidate(1, '课程资料', '**内容名称**：大模型推理入门 · KV Cache\n**一句话介绍**：这段视频讲解大模型如何用显存换取更快的文本生成速度。\n\n## 内容大纲\n\n1. **生成文字时的上下文**\n   模型每生成一个新词，都要参考前面的内容。\n2. **Key 和 Value 的保存与复用**\n   KV Cache 让模型直接复用之前算好的 Key 和 Value。\n3. **计算量和显存占用**\n   缓存能减少重复计算，但上下文越长，占用的显存越多。', {
     run_id: 'example',
     artifacts: [{ path:'course/example/course-transcript.md', text:demoTranscript }],
   }),

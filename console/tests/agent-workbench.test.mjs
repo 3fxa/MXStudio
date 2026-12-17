@@ -447,7 +447,7 @@ test('course material and production instructions stay separate from intake to l
   const store = new TaskStore(temporary(t));
   const course = '1\n00:51:44,000 --> 00:51:46,000\n老师举例说，生成 20 个选题。';
   const brief = '生成 3 个选题。额外要求：用竖屏。';
-  const intake = store.start(store.create({request:brief, course_material:course}).task_id);
+  const intake = store.start(store.create({request:brief, course_material:course, goal:'topics', review_points:['course_outline']}).task_id);
   const id = intake.task_id;
   const workspace = store.workspace(id);
   const prepared = prepareStage(intake, store, repositoryRoot);
@@ -760,6 +760,8 @@ test('host submission, SSE replay, feedback, retry and forks use the current tas
   assert.equal((await call(base+'/start',{})).status,409);
   const submission = {run_id:runId, result:candidate()};
   const stage = (await call(base+'/host-stage')).stage;
+  submission.result.artifacts = [`course/${runId}/content-summary.md`];
+  fs.writeFileSync(path.join(stage.workspace, submission.result.artifacts[0]), '集成测试的内容总结');
   assert.equal(stage.run_id, runId);
   assert.equal(stage.task_id, id);
   assert.match(stage.prompt, /只执行第 1 步/);

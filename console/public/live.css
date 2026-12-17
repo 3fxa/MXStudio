@@ -230,6 +230,19 @@
 #imported-source { margin-block-end: 12px; padding: 8px 12px; border-radius: 7px; background: var(--bg); }
 #narration-reading-body { white-space: pre-wrap; }
 #course-name { font-size: var(--font-reading); }
+#course-intro { flex-basis: 100%; margin: 0; line-height: 1.55; }
+.course-review #candidate-content .chapter-point {
+  margin: .2em 0 .85em; line-height: 1.55;
+}
+.course-review #candidate-content .chapter-link {
+  display: inline; color: inherit; font: inherit; text-align: start;
+  border: 0; background: none; padding: 0; cursor: pointer;
+}
+.course-review #candidate-content .chapter-link:is(:hover, :focus-visible) {
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.course-review #course-transcript-body h2:focus { outline: none; }
+.course-review #course-transcript-body h2:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .course-input-review { flex-basis: 100%; min-width: 0; }
 .course-input-review pre { margin-block: 8px 0; max-height: 12em; }
 .stage-review #stage-view > :is(#notice, #stage-error):not(:empty) { margin: 12px 0 0; }
@@ -288,6 +301,8 @@
   border: 0;
   clip-path: inset(50%);
 }
+#source-files-list:not(:empty) { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+#source-files-list button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 #narration-file-name:not(:empty) { margin-inline-start: 8px; color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }
 .output-options { display: flex; flex-wrap: wrap; gap: 16px 40px; }
 .output-options fieldset { margin: 0; }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
-import { courseTranscriptPath, maxTaskRequestLength, persistedWorkflow, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { courseTranscriptPath, maxSourceBytes, maxSourceFiles, maxTaskRequestLength, persistedWorkflow, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage, validateVideoDelivery } from './materials.mjs';
 import { createTaskPlan, extendManualPlan, initialStage, nextManualGoal, nextStage, publishingStage,
@@ -12,7 +12,7 @@ import { acceptArtifacts, addCandidateArtifacts, addProvidedArtifact, addSelecte
   importedNarration, narrationRevisionRef } from './task-artifacts.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
-import { requestedTopicCount } from './topic-selection.mjs';
+import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 export { digest };
 export const playbackRates = Object.freeze([1, 1.2, 1.5, 2]);
 const supportedPlatforms = ['xhs','bili','douyin','channels'];
@@ -323,12 +323,25 @@ export class TaskStore extends EventEmitter {
     return task;
   }
   create(input, { taskId = randomUUID(), provenance = null } = {}) {
-    const {request = '', course_material} = input;
+    const {request = '', course_material, source_files = []} = input;
+    requireThat(Array.isArray(source_files) && source_files.length <= maxSourceFiles, '最多添加 12 个原始附件');
+    let total = 0;
+    const uploads = source_files.map(item => {
+      const {name, base64} = item || {};
+      requireThat(typeof name === 'string' && name.trim() && Buffer.byteLength(name) <= 240 &&
+        validPathComponent(name) && !/[\\/<>:"|?*\x00-\x1f]/.test(name), '附件文件名无效');
+      requireThat(typeof base64 === 'string' && base64.length <= Math.ceil(maxSourceBytes / 3) * 4, '附件格式错误或过大');
+      const bytes = Buffer.from(base64, 'base64');
+      requireThat(bytes.length > 0 && bytes.toString('base64') === base64, '附件为空或编码无效');
+      requireThat((total += bytes.length) <= maxSourceBytes, '附件合计最多 32 MB');
+      return {name, bytes};
+    });
     const configuration = createTaskPlan(input);
     const imported = configuration?.imported;
-    requireThat(typeof request === 'string' && (course_material === undefined || typeof course_material === 'string'), '制作要求和课程资料须为文本');
+    requireThat(typeof request === 'string' && (course_material === undefined || typeof course_material === 'string'), '制作要求和粘贴资料须为文本');
     requireThat(request.length + (course_material?.length ?? 0) + (imported?.content.length ?? 0) <= maxTaskRequestLength, taskRequestLimitMessage);
-    requireThat(imported || request.trim() || course_material?.trim(), '请填写课程资料或制作要求');
+    requireThat(!imported || !uploads.length, '原始附件仅用于资料输入');
+    requireThat(imported || request.trim() || course_material?.trim() || uploads.length, '请提供资料或制作要求');
     const goal = configuration?.plan.goal;
     const needsPublish = !goal || goal === 'publishing_materials';
     const platforms = deliveryOptions(input.platforms || ['xhs'], supportedPlatforms, needsPublish, '请选择发布平台');
@@ -352,6 +365,12 @@ export class TaskStore extends EventEmitter {
       fs.mkdirSync(path.join(staging, 'workspace', 'motion'), { recursive:true, mode:0o700 });
       const source = course_material?.trim() || (!imported && request.trim());
       if (source) addProvidedArtifact(task, 'course_source', source);
+      for (const {name, bytes} of uploads) {
+        const {artifact} = addProvidedArtifact(task, 'course_source', bytes, name);
+        const file = path.join(staging, artifact.path);
+        fs.mkdirSync(path.dirname(file), {recursive:true,mode:0o700});
+        fs.writeFileSync(file, bytes, {flag:'wx',mode:0o600});
+      }
       if (imported) {
         const {artifact, bytes} = addProvidedArtifact(task, imported.type, imported.content,
           imported.type === 'narration' ? 'narration.md' : undefined);
@@ -480,7 +499,7 @@ export class TaskStore extends EventEmitter {
     requireThat(task.events.filter(e => e.run_id === runId && e.type === 'progress').length < 2000, '本轮进展条数已达上限', 429);
     return this.change(id, 'progress', () => {}, { message, client_event_id: clientId });
   }
-  result(id, runId, input, media, {artifactRoot} = {}) {
+  result(id, runId, input, media, {artifactRoot, model, agentId} = {}) {
     const task = this.get(id);
     const submissionHash = digest(JSON.stringify(input));
     if (task.candidate?.run_id === runId && task.candidate.submission_hash === submissionHash) return task;
@@ -496,7 +515,7 @@ export class TaskStore extends EventEmitter {
     let choiceDetails;
     if (topics) {
       const count = requestedTopicCount(task);
-      requireThat(choices.length === count && new Set(choices.map(choice => choice.trim())).size === count, `请提供 ${count} 个不同的选题标题`);
+      requireThat(hasRequestedTopics(choices, count), `请提供 ${count} 个不同的选题标题`);
       requireThat(Array.isArray(input.choice_details) && input.choice_details.length === choices.length, '每个选题需要一段对应的知识点');
       choiceDetails = input.choice_details.map((detail, index) => {
         const paragraph = typeof detail === 'string' ? detail.trim() : '';
@@ -575,6 +594,8 @@ export class TaskStore extends EventEmitter {
     const candidate = { candidate_id: candidateId, run_id: runId, stage: task.stage, revision: task.revision, summary, content, choices, artifacts: files.map(({ bytes, ...file }) => file), motion_revision: motion?.id || null, submission_hash: submissionHash };
     if (choiceDetails) candidate.choice_details = choiceDetails;
     if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
+    if (model) candidate.model = model;
+    if (agentId) candidate.agent_id = agentId;
     if (draft) candidate.xhs_draft = draft;
     if (receipt) candidate.draft_receipt = receipt;
     candidate.sha256 = digest(JSON.stringify(candidate));

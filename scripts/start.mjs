@@ -7,9 +7,9 @@ import { createInterface } from 'node:readline';
 import { consoleRoot, server, requireRuntime, checkEnvironment, prepare } from './environment.mjs';
 
 const args = process.argv.slice(2).filter(arg => arg !== '--host');
-let port = process.env.XIXI_PORT || undefined, open = false, check = false, setup = false;
+let port = process.env.XIXI_PORT || undefined, open, check = false, setup = false;
 let background = false, stop = false;
-let currentModel = null;
+let currentModel = null, hermes = false;
 const availableModels = new Set();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--port') port = args[++i] ?? '';
@@ -20,15 +20,20 @@ for (let i = 0; i < args.length; i++) {
     if (flag === '--current-model') currentModel = id;
     else availableModels.add(id);
   }
+  else if (args[i] === '--hermes') hermes = true;
   else if (args[i] === '--open') open = true;
+  else if (args[i] === '--no-open') open = false;
   else if (args[i] === '--check') check = true;
   else if (args[i] === '--setup') setup = true;
   else if (args[i] === '--background') background = true;
   else if (args[i] === '--stop') stop = true;
   else throw Error(`未知参数 ${args[i]}`);
 }
+if (!process.argv.includes('--host') && process.env.HERMES_SESSION_ID) hermes = true;
 if (stop && args.length !== 1) throw Error('--stop 请单独使用。');
 if (background && (setup || check)) throw Error('请先单独执行 --setup 或 --check，再启动后台工作台。');
+// Local Agent launches run in the background. Remote foreground sessions provide their own preview.
+open ??= background;
 if (port !== undefined && (!/^\d+$/.test(port) || Number(port) > 65535)) throw Error('端口应为0–65535');
 requireRuntime();
 if (setup) prepare();
@@ -41,7 +46,9 @@ if (check || (setup && !open)) {
   }
   process.exit(report.ready ? 0 : 1);
 }
-const env = {...process.env};
+// Restoring pending work can precede the first HTTP model registration.
+const env = {...process.env,
+  XIXI_HERMES_ON_START:hermes ? '1' : '0', XIXI_HERMES_MODEL:hermes ? currentModel || '' : ''};
 if (port !== undefined) env.XIXI_PORT = port;
 if (env.XIXI_DATA_DIR) env.XIXI_DATA_DIR = path.resolve(env.XIXI_DATA_DIR);
 
@@ -50,17 +57,19 @@ async function showWorkbench(link) {
   const registration = await fetch(url.origin + '/api/host/models/register', {
     method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
     headers:{'X-Workbench-Token':url.hash.slice('#token='.length), 'Content-Type':'application/json'},
-    body:JSON.stringify({current_model:currentModel, models:[...availableModels]}),
+    body:JSON.stringify({current_model:currentModel, models:[...availableModels], automatic_hermes:hermes}),
   });
   if (!registration.ok) {
     const error = await registration.json().catch(() => ({}));
     throw Error(error.error || 'HTTP ' + registration.status);
   }
+  if (hermes && !(await registration.json()).automatic_hermes)
+    throw Error('当前服务尚未支持 Hermes 自动领取，请升级并重启本机服务');
   console.log('MXStudio 工作台：' + link);
   if (open) {
     const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
     const opener = spawn(command, [link], { stdio:'ignore', windowsHide:true });
-    const reportFailure = () => console.error('自动打开失败，请使用上面的链接。');
+    const reportFailure = () => console.error('工作台已启动，无法自动打开系统默认浏览器。请在浏览器中打开上面的完整链接。');
     opener.once('error', reportFailure);
     opener.once('exit', code => { if (code && process.platform !== 'win32') reportFailure(); });
   }

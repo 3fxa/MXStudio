@@ -30,7 +30,7 @@ const reviewNames = Object.values(reviewByStage);
 const configuredFields = ['start_from','goal','inputs','review_points','audio_mode','progression'];
 const manualGoals = ['course_outline','topics','research_plan','narration','video','publishing_materials'];
 const manualGoalsByStart = {
-  course:['course_outline'],
+  course:['topics','course_outline'],
   topic:['topic','research_plan','narration'],
   narration:['narration','video'],
 };
@@ -41,7 +41,10 @@ function check(condition, message) {
 }
 
 export function createTaskPlan(input) {
-  if (!configuredFields.some(field => Object.hasOwn(input, field))) return null;
+  if (!configuredFields.some(field => Object.hasOwn(input, field))) {
+    if (input.course_material === undefined && !input.source_files?.length) return null;
+    input = {...input, progression:'manual'};
+  }
   const inputs = input.inputs ?? [];
   check(Array.isArray(inputs) && inputs.length <= 1, '请选择一份本次任务的现有产物');
   const startFrom = input.start_from ?? (inputs.length ? inputs[0]?.type : 'course');
@@ -57,7 +60,7 @@ export function createTaskPlan(input) {
     inputs[0].content.trim(), `请提供${startFrom === 'narration' ? '口播稿' : '已选题目'}`);
 
   const review = input.review_points ?? (!manual && startFrom === 'course' && goal === 'publishing_materials'
-    ? reviewNames : ['final_preview']);
+    ? reviewNames.filter(name => name !== 'course_outline') : ['final_preview']);
   check(Array.isArray(review) && review.every(name => reviewNames.includes(name)), '确认节点无效');
   const videoGoal = goal === 'video' || goal === 'publishing_materials';
   check(input.audio_mode === undefined ||
@@ -146,6 +149,7 @@ export function extendManualPlan(plan, target, input) {
 
 export function rewindPlan(plan, target) {
   if (plan?.progression !== 'manual') return plan;
+  if (target === 1 && plan.steps.includes(2)) target = 2;
   const goal = target >= 6 && target <= 9 ? 'video' : manualGoals.find(goal => manualStage[goal] === target);
   const end = goal === 'video' ? 9 : manualStage[goal];
   return {...plan, goal, steps:plan.steps.filter(stage => stage <= end)};

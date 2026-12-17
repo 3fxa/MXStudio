@@ -1,13 +1,14 @@
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { contentSummaryPath } from '../public/production-workflow.mjs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
 
 const inputsByStage = {
   1:['course_source'],
-  2:['course_source','course_outline','transcript'],
-  3:['topic','course_outline','transcript'],
-  4:['topic','course_outline','transcript','research_plan'],
+  2:['course_source','course_outline','transcript','content_summary'],
+  3:['topic','course_outline','transcript','content_summary'],
+  4:['topic','course_outline','transcript','content_summary','research_plan'],
   6:['narration'],
   7:['narration','short_preview','storyboard'],
   8:['editable_project'],
@@ -53,9 +54,9 @@ function addArtifact(task, type, fields, {candidate, variant, source = 'agent', 
 }
 
 export function addProvidedArtifact(task, type, content, filename) {
-  const artifact = addArtifact(task, type, {content}, {source:'user'});
+  const artifact = addArtifact(task, type, {content:Buffer.isBuffer(content) ? null : content}, {source:'user'});
   if (filename) {
-    const bytes = Buffer.from(content, 'utf8');
+    const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
     artifact.path = `artifacts/${artifact.artifact_id}/${artifact.version}/${filename}`;
     artifact.filename = filename;
     artifact.sha256 = digest(bytes);
@@ -74,6 +75,8 @@ export function addCandidateArtifacts(task, candidate, previewFiles) {
   if (stage === 1) {
     const transcript = files.find(file => /(?:^|\/)course-transcript\.md$/.test(file.path));
     if (transcript) withFile('transcript', transcript);
+    const summary = files.find(file => file.path === contentSummaryPath(candidate.run_id));
+    if (summary) withFile('content_summary', summary);
     artifact('course_outline', {content:candidate.content});
   }
   if (stage === 2) artifact('topics', {content:candidate.choices.map((title, index) => ({title,

@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { TaskStore, digest, requireThat, safeFile, selectedCandidate, textField } from './agent-store.mjs';
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
-import { maxTaskRequestLength, productionStages, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
+import { maxSourceBytes, maxTaskRequestLength, productionStages, workflow } from '../public/production-workflow.mjs';
 import { demoPlan } from '../public/demo-data.mjs';
 import { HostRunner } from './host-runner.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
@@ -19,7 +19,7 @@ const json = (res, status, value) => {
   res.end(JSON.stringify({ schema_version: 1, ...value }));
 };
 // JSON can use six bytes per UTF-16 code unit, plus the task metadata.
-const taskRequestBodyLimit = maxTaskRequestLength * 6 + 1024;
+const taskRequestBodyLimit = maxTaskRequestLength * 6 + Math.ceil(maxSourceBytes / 3) * 4 + 16384;
 const validModelId = value => typeof value === 'string' && value.length > 0 &&
   value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 function download(res, filename, bytes) {
@@ -48,7 +48,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile,
+  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticHermes = false, hermesModel = null,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -70,12 +70,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     store = new TaskStore(path.join(root, 'tasks'));
     runner = runnerFactory ? runnerFactory(store) : new HostRunner({store, repositoryRoot, bilibiliSession});
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
-  let hostModels = {current_model:null, models:[], selected_model:null};
+  let hostModels = {current_model:hermesModel, models:[], selected_model:null, ...(automaticHermes && {automatic_hermes:true})};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id);
-    try { runner.launch(task, options); } catch (error) { store.fail(id, task.run_id, error.message); }
+    try {
+      runner.launch(task, {...options,
+        hermes:hostModels.automatic_hermes && hostModels.selected_model === null ? {model:hostModels.current_model} : null,
+      });
+    } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
   };
   let closing = false;
@@ -272,10 +276,13 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/host/models/register') {
         requireThat(req.method === 'POST', '方法不支持', 405);
-        const {current_model, models} = await body(req);
+        const {current_model, models, automatic_hermes = false} = await body(req);
         requireThat(current_model === null || validModelId(current_model), '宿主当前模型标识无效');
         requireThat(Array.isArray(models) && models.every(validModelId), '宿主模型清单无效');
-        hostModels = {current_model, models:[...new Set(models)], selected_model:null};
+        requireThat(typeof automatic_hermes === 'boolean', 'Hermes 自动执行设置无效');
+        requireThat(!automatic_hermes || !current_model || !current_model.startsWith('-'), 'Hermes 模型标识无效');
+        hostModels = {current_model, models:[...new Set(models)], selected_model:null,
+          ...(automatic_hermes && {automatic_hermes:true})};
         json(res, 200, hostModels); return true;
       }
       if (url.pathname === '/api/host/models') {
@@ -302,10 +309,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         json(res, 200, { bilibili_connected: false }); return true;
       }
       if (url.pathname === '/api/tasks') {
-        if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => task) });
+        if (req.method === 'GET') json(res, 200, { tasks: store.list().map(({ events, ...task }) => {
+          if (task.status === 'running' && events.findLast(e => e.run_id === task.run_id && e.type === 'progress')?.client_event_id === 'host-ready')
+            task.awaiting_host = true;
+          return task;
+        }) });
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
-          const input = await body(req, taskRequestBodyLimit, taskRequestLimitMessage);
+          const input = await body(req, taskRequestBodyLimit, '资料过大，附件合计最多 32 MB。');
           requireThat(input.auto_start === undefined || typeof input.auto_start === 'boolean', '启动设置无效');
           const task = store.create(input);
           json(res, 201, { task: input.auto_start && task.status === 'idle' ? start(task.task_id) : task });
@@ -397,7 +408,8 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           if (data.run_id !== undefined) requireThat(current.run_id === data.run_id && current.status === 'failed', '课程输入版本已更新', 409);
           if (current.error_code === 'bilibili_login_required') await stopRun(id, current.run_id);
           else bilibiliSession.cancel(id + '/' + current.run_id);
-          json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true }) });
+          json(res, 200, { task: start(id, { skipLogin: data.skip_bilibili_login === true,
+            resumeBilibili: current.error_code === 'bilibili_login_required' }) });
         }
         else if (action === 'continue') {
           const {task:planned, duplicate} = store.continue(id, data);

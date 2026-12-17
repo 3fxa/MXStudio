@@ -63,12 +63,14 @@ export function createBilibiliFetch({ request = fetch, proxySettings = systemPro
   let proxy, dispatcher;
   return async (target, options = {}) => {
     const destination = new URL(target);
+    // Resolve only a single public share redirect. Never forward session headers.
+    const share = destination.hostname === 'b23.tv' && /^\/[a-z0-9_-]+$/i.test(destination.pathname);
     if (destination.protocol !== 'https:' || destination.username || destination.password || destination.port ||
-        !/(^|\.)(bilibili\.com|hdslb\.com)$/.test(destination.hostname)) throw Error('无效的 B 站请求地址');
+        (!share && !/(^|\.)(bilibili\.com|hdslb\.com)$/.test(destination.hostname))) throw Error('无效的 B 站请求地址');
     const { signal, ...init } = options;
     const attempt = agent => {
       const timeout = AbortSignal.timeout(8000);
-      return request(destination, { ...init, redirect:'error', dispatcher:agent,
+      return request(destination, { ...(share ? {redirect:'manual',headers:{'User-Agent':'Mozilla/5.0'}} : {...init,redirect:'error'}), dispatcher:agent,
         signal:signal ? AbortSignal.any([signal, timeout]) : timeout });
     };
     try { return await attempt(direct); }

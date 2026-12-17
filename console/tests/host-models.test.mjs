@@ -79,7 +79,12 @@ test('the workbench selects host models for newly claimed stages and can resume 
   assert.equal((await call(stageRoute)).stage.model, 'writer-B');
   await call(models, {selected_model:'unknown'}, 400);
   const result = {kind:'candidate', summary:'课程提纲', content:'缓存示例', choices:[], artifacts:[]};
-  const submission = {run_id:stage.run_id, result};
+  function withSummary(stage) {
+    const file = `course/${stage.run_id}/content-summary.md`;
+    fs.writeFileSync(path.join(stage.workspace, file), '缓存命中时使用已有副本。');
+    return {...result, artifacts:[file]};
+  }
+  const submission = {run_id:stage.run_id, result:withSummary(stage)};
   await call(stageRoute, submission, 409);
   await call(stageRoute, {...submission, model:'editor-A'}, 409);
   await call(stageRoute, {...submission, model:'writer-B'}, 202);
@@ -90,7 +95,7 @@ test('the workbench selects host models for newly claimed stages and can resume 
   await call(models, {selected_model:'editor-A'});
   await page.waitForFunction(() => document.querySelector('#host-model').value === 'editor-A');
   assert.equal((await call(inherited)).stage.model, null);
-  await call(inherited, {run_id:inheritedStage.run_id,result}, 202);
+  await call(inherited, {run_id:inheritedStage.run_id,result:withSummary(inheritedStage)}, 202);
   const blocked = await startTask();
   const blockedStage = (await call(blocked)).stage;
   assert.equal(blockedStage.model, 'editor-A');
@@ -106,4 +111,7 @@ test('the workbench selects host models for newly claimed stages and can resume 
   await call(register, {current_model:'next-session', models:[]});
   await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === '跟随会话 · next-session');
   assert.equal(await select.inputValue(), '');
+  await call(register, {current_model:'reader', models:[], automatic_hermes:true});
+  await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === 'Hermes 自动整理与选题 · reader');
+  assert.match(await page.locator('#host-model-help').textContent(),/自动领取资料和选题/);
 });

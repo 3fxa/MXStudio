@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { courseTranscriptPath } from '../public/production-workflow.mjs';
 import { workbenchPaths } from '../scripts/runtime-paths.mjs';
 
 test('the local task directory is independent of the port and accepts a custom location', () => {
@@ -14,6 +17,47 @@ test('the local task directory is independent of the port and accepts a custom l
   assert.equal(workbenchPaths({XIXI_PORT:'64701'}).data, data);
   const custom = path.resolve('custom team location');
   assert.equal(workbenchPaths({XIXI_DATA_DIR:custom}).data, custom);
+});
+
+test('local launches open the system browser once, including on reuse, unless suppressed', async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-browser-'));
+  const launcher = path.resolve(import.meta.dirname, '../../scripts/start.mjs');
+  // Exercise the real service and model registration without launching a desktop app.
+  const stub = path.join(data, 'capture-opener.mjs');
+  fs.writeFileSync(stub, `
+    import processes from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const spawn = processes.spawn;
+    processes.spawn = (command, args, options) => {
+      if (command === process.execPath) return spawn(command, args, options);
+      console.log(JSON.stringify([command, ...args]));
+      return spawn(process.execPath, ['-e', ''], options);
+    };
+    syncBuiltinESMExports();
+  `);
+  function run(...args) {
+    const result = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, launcher, ...args], {
+      env:{...process.env, XIXI_DATA_DIR:data, XIXI_PORT:'0'}, encoding:'utf8', timeout:12000, windowsHide:true,
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    return result.stdout.trim().split(/\r?\n/);
+  }
+  t.after(async () => {
+    try {
+      run('--stop');
+      for (let i = 0; i < 40 && fs.existsSync(path.join(data, 'server.lock')); i++) await delay(50);
+    } finally {
+      fs.rmSync(data, {recursive:true, force:true});
+    }
+  });
+  const command = {darwin:'open', win32:'explorer.exe'}[process.platform] ?? 'xdg-open';
+  const lines = run('--background');
+  const link = lines[0].match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}$/)?.[0];
+  assert.ok(link);
+  assert.deepEqual(lines, [lines[0], JSON.stringify([command, link])]);
+  assert.deepEqual(run('--background', '--open'), lines);
+  assert.deepEqual(run('--background', '--no-open'), [lines[0]]);
+  assert.deepEqual(run('--port', '0').slice(-1), [lines[0]]);
 });
 
 test('a second launch reuses the authenticated workbench and its existing task list', { timeout:20000 }, async t => {
@@ -128,4 +172,113 @@ test('the launcher keeps the token and prefers the last port after a restart', {
   await fallback.stop();
   assert.equal((await start([]).address()).href, alternative.href);
   assert.notEqual((await start(['--port', '0'], path.join(root, 'separate')).address()).hash, link.hash);
+});
+
+test('host CLI hands a material run to a new worker on the same model without an approval', async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-handoff-'));
+  const cwd = path.resolve(import.meta.dirname,'../..');
+  function run(script,...args) {
+    const result = spawnSync(process.execPath,['scripts/' + script + '.mjs',...args],{
+      cwd,env:{...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0'},encoding:'utf8',timeout:12000,windowsHide:true,
+    });
+    assert.equal(result.status,0,result.stderr || result.error?.message);
+    return result.stdout;
+  }
+  t.after(async () => {
+    run('start','--stop');
+    for (let i=0; i<40 && fs.existsSync(path.join(data,'server.lock')); i++) await delay(50);
+    fs.rmSync(data,{force:true,recursive:true});
+  });
+  run('start','--background','--no-open');
+  const host = (...args) => JSON.parse(run('host', ...args));
+  const file = path.join(data,'fixture.json');
+  const save = value => fs.writeFileSync(file,JSON.stringify(value));
+  const course_material = 'https://www.bilibili.com/video/BV1Be8X6RE2X/';
+  save({course_material,request:'请给我 3 个选题'});
+  const {task:{task_id:id}} = host('create',file,'--start');
+  const {stage:first} = host('wait',id);
+  assert.equal(first.agent.role,'material_reader');
+  assert.ok(first.prompt.includes(course_material));
+  assert.match(first.prompt,/bilibili_subtitles/);
+  // Simulate a reader that already has the text and chooses not to call the tool.
+  const transcript = courseTranscriptPath(first.run_id);
+  fs.writeFileSync(path.join(first.workspace,transcript),'## 缓存原理\n\n缓存可以减少重复请求。');
+  save({kind:'candidate',summary:'资料已整理',content:'**内容名称**：缓存入门\n**一句话介绍**：介绍缓存的原理。\n\n## 内容大纲\n- **缓存原理**\n  缓存可以减少重复请求。',choices:[],artifacts:[transcript]});
+  host('submit',id,first.run_id,file,'--model','fixture','--agent-id','reader');
+  const {stage:second} = host('wait',id);
+  assert.equal(second.agent.role,'topic_planner');
+  assert.match(second.prompt,/缓存原理/);
+  assert.match(second.prompt,/请给我 3 个选题/);
+  assert.ok(!second.prompt.includes(course_material));
+  assert.doesNotMatch(second.prompt,/bilibili_subtitles/);
+  const choices = ['缓存在哪里','什么时候过期','为什么更快'];
+  save({kind:'candidate',summary:'选题',content:'缓存的三个角度',choices,
+    choice_details:choices.map(title => title + '的例子'),artifacts:[]});
+  host('submit',id,second.run_id,file,'--agent-id','planner','--model','fixture');
+  const {task} = host('get',id);
+  assert.equal(task.status,'complete');
+  assert.deepEqual(task.next.choices,choices);
+  assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
+});
+
+test('Hermes takes both material stages without a host poll, each in a fresh CLI process', {skip:process.platform === 'win32'}, async t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
+  const cwd = path.resolve(import.meta.dirname,'../..');
+  const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
+  delete env.HERMES_SESSION_ID;
+  function run(script,...args) {
+    const result = spawnSync(process.execPath,['scripts/' + script + '.mjs',...args],{
+      cwd,env,encoding:'utf8',timeout:12000,windowsHide:true,
+    });
+    assert.equal(result.status,0,result.stderr || result.error?.message);
+    return result.stdout;
+  }
+  t.after(async () => {
+    run('start','--stop');
+    for (let i=0; i<40 && fs.existsSync(path.join(data,'server.lock')); i++) await delay(50);
+    fs.rmSync(data,{force:true,recursive:true});
+  });
+  fs.writeFileSync(path.join(data,'hermes'),`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const model = args[args.indexOf('--model')+1];
+if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
+const prompt = fs.readFileSync(0,'utf8');
+const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
+const first = prompt.includes('只执行第 1 步');
+const revision = prompt.includes('请修订工作目录');
+const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
+if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
+const artifacts = [];
+if (first) {
+  const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
+  fs.writeFileSync(file,'缓存减少重复请求。');
+  if (revision) artifacts.push(file);
+} else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
+console.log(JSON.stringify({type:'system',subtype:'init',model}));
+console.log(JSON.stringify({type:'tool_use',name:revision?'write_file':'read_file'}));
+console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:0,
+  text:!first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
+    JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
+    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));
+`,{mode:0o700});
+  run('start','--background','--no-open','--hermes','--current-model','registered');
+  const host = (...args) => JSON.parse(run('host', ...args));
+  const file = path.join(data,'input.json');
+  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记',request:'给我 3 个选题'}));
+  let {task} = host('create',file,'--start');
+  for(let i=0;i<40 && ['idle','running'].includes(task.status);i++) {
+    await delay(100);
+    task = host('get',task.task_id).task;
+  }
+  assert.equal(task.status,'complete',task.error);
+  assert.equal(task.next.choices.length,3);
+  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,2);
+  assert.ok(task.candidates.every(c=>c.model==='registered'));
+  assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
+  const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));
+  assert.deepEqual(events.map(e=>e.client_event_id),['hermes-tool-1','hermes-tool-2']);
+  assert.notEqual(events[0].message,events[1].message);
+  assert.equal(task.events.filter(e=>e.client_event_id==='topic-revision').length,1);
+  assert.equal(task.events.filter(e=>e.client_event_id==='hermes-json-revision').length,1);
 });

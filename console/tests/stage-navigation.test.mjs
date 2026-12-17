@@ -184,8 +184,8 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await issues.getAttribute('rel'), 'noopener noreferrer');
   const connection = page.locator('#connection');
   await connection.filter({hasText:'工作台已连接'}).waitFor();
-  await page.getByRole('button',{name:'✓ 课程输入'}).click();
-  assert.match(await currentStep.textContent(), /课程输入$/);
+  await page.getByRole('button',{name:'✓ 资料输入'}).click();
+  assert.match(await currentStep.textContent(), /资料输入$/);
   const content = page.locator('#candidate-content');
   const typography = element => {
     const {fontSize, lineHeight} = getComputedStyle(element);
@@ -209,7 +209,7 @@ test('previous stages can be browsed without approving or losing the current sta
     assert.ok(Math.abs(button.y + button.height / 2 - (input.y + input.height / 2)) <= 1);
     assert.ok(button.x + button.width <= page.viewportSize().width);
   };
-  await page.getByRole('heading', {name:'课程大纲'}).waitFor();
+  await page.getByRole('heading', {name:'内容大纲'}).waitFor();
   assert.equal(await content.isVisible(),true);
   assert.equal(await content.locator('li').textContent(), '缓存命中的判断');
   assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
@@ -221,8 +221,8 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(await courseSource.isVisible(), true);
   assert.equal((await courseSource.innerText()).trim(), '缓存入门');
   assert.equal(await page.locator('#task-list option:checked').textContent(), '缓存入门 · 等待你确认');
-  const reader = page.getByRole('region', { name:'课程逐字稿' });
-  await reader.getByRole('heading', {name:'课程逐字稿'}).waitFor();
+  const reader = page.getByRole('region', { name:'内容逐字稿' });
+  await reader.getByRole('heading', {name:'内容逐字稿'}).waitFor();
   await reader.getByRole('heading', { name:'缓存命中' }).waitFor();
   assert.deepEqual(await reader.locator('p').allTextContents(), ['这是一段整理后的原话。', '这是下一段原话。']);
   assert.doesNotMatch(await reader.textContent(), /课程原名|旧课程附件|内部字幕数据/);
@@ -330,11 +330,15 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(sent.body.revision,3);
   const postsBeforeDemo = requests.filter(request => request.method === 'POST').length;
   await page.getByRole('button', {name:'查看演示'}).click();
-  assert.equal((await courseSource.innerText()).trim(), '大模型推理入门 · KV Cache');
+  assert.equal(await courseSource.locator('#course-name').innerText(), '大模型推理入门 · KV Cache');
+  assert.equal(await courseSource.locator('#course-intro').innerText(), '这段视频讲解大模型如何用显存换取更快的文本生成速度。');
   await reader.getByText('今天我们讲大模型生成文字时的一项优化', {exact:false}).waitFor();
   const steps = page.getByRole('navigation', { name:'创作流程' });
   const workspace = page.locator('#stage-workspace');
   await page.setViewportSize({ width:1440, height:900 });
+  assert.ok(await content.evaluate(node => node.scrollHeight <= node.clientHeight));
+  assert.equal(await content.locator('.chapter-link').count(),3);
+  assert.equal(await content.locator('.chapter-point').count(),3);
   const sidebarSteps = await steps.boundingBox();
   assert.ok(sidebarSteps.x + sidebarSteps.width <= (await workspace.boundingBox()).x);
   await page.setViewportSize({ width:720, height:900 });
@@ -487,15 +491,15 @@ test('previous stages can be browsed without approving or losing the current sta
   ]);
   await page.locator('#run-operation').getByText('正在请求模型，等待响应').waitFor();
   assert.equal(await courseSource.isVisible(), false);
-  await page.getByRole('button',{name:'✓ 课程输入'}).click();
+  await page.getByRole('button',{name:'✓ 资料输入'}).click();
   assert.equal(await courseSource.isVisible(), true);
   assert.equal((await courseSource.innerText()).trim(), '缓存入门');
   assert.equal(await page.locator('#course-name').textContent(), '缓存入门');
   assert.equal(await page.locator('#run-operation').textContent(), '正在请求模型，等待响应');
-  const nextEvent = event(4,'progress','正在读取资料 · 课程逐字稿');
+  const nextEvent = event(4,'progress','正在读取资料 · 内容逐字稿');
   task.events.push(nextEvent);
   eventStream.write(`data: ${JSON.stringify(nextEvent)}\n\n`);
-  await page.locator('#run-operation').getByText('正在读取资料 · 课程逐字稿').waitFor();
+  await page.locator('#run-operation').getByText('正在读取资料 · 内容逐字稿').waitFor();
   await page.getByRole('button',{name:'03 研究与计划'}).click();
   const draft = event(4.5,'progress','实时草稿：第一条选题');
   task.events.push(draft);
@@ -636,7 +640,7 @@ test('previous stages can be browsed without approving or losing the current sta
     event(15,'progress','正在生成工具参数 · 764 字节 · 255 个数据块'),
   ];
   await page.reload();
-  await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕，正在整理课程大纲和逐字稿').waitFor();
+  await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕，正在整理内容大纲和逐字稿').waitFor();
   assert.equal(await page.getByText('执行详情', {exact:true}).count(), 0);
   assert.doesNotMatch(await page.locator('#run-progress').textContent(),/字节|数据块/);
 
@@ -644,7 +648,7 @@ test('previous stages can be browsed without approving or losing the current sta
     error:'三轮独立盲审后仍有标题未通过，请补充课程资料或重试。'});
   await page.reload();
   await page.getByText('选题暂未通过检查。可以在下方补充要求后重新生成。').waitFor();
-  await page.getByRole('button',{name:'✓ 课程输入'}).click();
+  await page.getByRole('button',{name:'✓ 资料输入'}).click();
   assert.equal(await page.locator('#stage-error').isVisible(), false);
 
   await page.setViewportSize({width:320,height:800});
@@ -704,7 +708,7 @@ test('previous stages can be browsed without approving or losing the current sta
     run_id:null, revision:0, formats:['portrait_3_4'], review_points:['final_preview'], audio_mode:'generate',
   });
   await currentStep.filter({hasText:'视频制作'}).waitFor();
-  assert.deepEqual(await page.locator('#steps button').allTextContents(), ['01课程输入', '02选题', '03研究与计划', '✓口播稿', '05视频制作', '06发布材料']);
+  assert.deepEqual(await page.locator('#steps button').allTextContents(), ['01资料输入', '02选题', '03研究与计划', '✓口播稿', '05视频制作', '06发布材料']);
 
   await page.setViewportSize({width:1280,height:720});
   const project = {...candidate(7,'动画完成'), preview_run:'project-run'};

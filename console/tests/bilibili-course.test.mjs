@@ -5,6 +5,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { HostRunner } from '../scripts/host-runner.mjs';
+import {courseUrl,resolveVideoUrl} from '../scripts/course-input.mjs';
+import { bilibiliMethod } from '../scripts/input-methods.mjs';
+import { contentSummaryPath, courseTranscriptPath } from '../public/production-workflow.mjs';
 import { createAgentApi } from '../scripts/agent-api.mjs';
 import { createBilibiliFetch, macProxy, windowsProxy } from '../scripts/bilibili-fetch.mjs';
 import { BilibiliSession } from '../scripts/bilibili-session.mjs';
@@ -182,6 +186,39 @@ test('does not migrate credentials without the workbench lock and releases the l
   assert.equal(fs.readFileSync(file, 'utf8'), legacy);
 });
 
+test('mobile share links resolve one redirect to a canonical Bilibili video without sending credentials', async () => {
+  const link = courseUrl('视频 https://b23.tv/aB9_12?share=123');
+  assert.equal(link,'https://b23.tv/aB9_12');
+  let target = 'https://www.bilibili.com/video/BV1Be8X6RE2X/?p=3&share=123';
+  const fetch = createBilibiliFetch({request:async (url,opts) => {
+    assert.equal(url.href,link);
+    assert.equal(opts.redirect,'manual');
+    assert.equal(opts.headers.Cookie,undefined);
+    return Response.redirect(target);
+  }});
+  assert.equal(await resolveVideoUrl(link,undefined,fetch),'https://www.bilibili.com/video/BV1Be8X6RE2X?p=3');
+  target = 'https://example.org/?url=https://www.bilibili.com/video/BV1Be8X6RE2X';
+  assert.equal(await resolveVideoUrl(link,undefined,fetch),null);
+});
+
+test('AI Chinese subtitles win over earlier non-AI tracks, with ordinary Chinese as fallback', async () => {
+  for (const useAI of [true,false]) {
+    const fetch = async address => {
+      const url = new URL(address);
+      if (url.pathname.endsWith('/view')) return Response.json({code:0,data:{aid:1,pages:[{page:1,cid:2,duration:20}]}});
+      if (url.pathname.endsWith('/v2')) return Response.json({code:0,data:{subtitle:{subtitles:[
+        {lan:'zh-CN',subtitle_url:'https://i.hdslb.com/regular'},
+        {lan:'ai-zh',subtitle_url:'https://i.hdslb.com/ai'},
+      ]}}});
+      if (url.pathname === '/ai' && !useAI) return Response.json({body:[]});
+      return Response.json({body:[{from:0,to:1,content:url.pathname}]});
+    };
+    const track = await readBilibiliSubtitles('https://www.bilibili.com/video/BV1Be8X6RE2X',AbortSignal.timeout(3000),{fetch});
+    assert.equal(track.ai,useAI);
+    assert.ok(track.srt.includes(useAI ? '/ai' : '/regular'));
+  }
+});
+
 test('selects the requested part, handles logged-out metadata and reads logged-in AI subtitles without forwarding cookies to the CDN', async () => {
   const transcriptUrl = 'https://aisubtitle.hdslb.com/fixture.json';
   const requests = [];
@@ -242,26 +279,49 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const launches = [];
   let finishCourse;
   const repositoryRoot = path.resolve(import.meta.dirname, '../..');
-  const api = createAgentApi({ root, repositoryRoot, bilibiliSession: session, runnerFactory: store => ({
-    availability: () => ({ available: true, version: 'fixture' }),
-    launch(task, options) {
-      launches.push(task);
-      const source = task.course_material ?? task.request;
-      if (source.startsWith('https://') && !session.credential() && !options?.skipLogin) {
-        store.fail(task.task_id, task.run_id, '字幕需要登录', 'bilibili_login_required');
-      } else {
-        const complete = () => store.result(task.task_id, task.run_id, {
-          kind: 'candidate', summary: '课程已读取', content: '**课程名称**：测试课程名称\n\n## 课程大纲\n\n- 示例课程内容',
-        });
-        if (source.startsWith('https://')) {
-          store.progress(task.task_id, task.run_id, {client_event_id:'subtitle-ready', message:'已取得 B 站 AI 字幕，正在整理逐字稿和大纲'});
-          finishCourse = complete;
-        } else complete();
+  const api = createAgentApi({ root, repositoryRoot, bilibiliSession:session, runnerFactory: store => {
+    const runner = new HostRunner({store,repositoryRoot,bilibiliSession:session});
+    const launch = runner.launch.bind(runner);
+    runner.launch = (task,options) => { if (task.stage === 1) launches.push(task); return launch(task,options); };
+    runner.methods = [{...bilibiliMethod, async read(source, runDir, signal, {session}) {
+      if (!session.credential()) return {loginRequired:true};
+      return {hasSubtitles:true,subtitleLabel:'B 站 AI 字幕',context:'已获得测试字幕。'};
+    }}];
+    const prepare = runner.prepareInput.bind(runner);
+    runner.prepareInput = async (task,job,skipLogin) => {
+      await prepare(task,job,skipLogin);
+      if (!job.ready) return;
+      runner.read(task.task_id);
+      const result = await respond(job);
+      runner.submit(task,{run_id:job.runId,result,agent_id:'fixture-'+task.stage});
+    };
+    const respond = async ({stage}) => {
+      const {task, workspace, runId, prompt} = stage;
+      if (task.stage === 2) {
+        assert.equal(stage.agent.role,'topic_planner');
+        assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|vd_source=fixture|课{10}/);
+        assert.match(prompt,/示例课程内容/);
+        const choices = Array.from({length:10},(_,i) => '选题 ' + i);
+        return {kind:'candidate',summary:'选题',content:'可选题目',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
       }
-    },
-    stop: async () => {},
-    close: async () => {},
-  }) });
+      assert.equal(stage.agent.role,'material_reader');
+      const video = task.course_material.startsWith('https://');
+      if (video && !prompt.includes('已获得测试字幕')) {
+        assert.match(prompt,/bilibili_subtitles/);
+        return {kind:'bilibili_subtitles',summary:'请求字幕',content:'需原文',choices:[],artifacts:[]};
+      }
+      if (video) {
+        assert.match(prompt,/已获得测试字幕/);
+        assert.ok(!stage.schema.properties.kind.enum.includes('bilibili_subtitles'));
+        await new Promise(resolve => {finishCourse = resolve;});
+      }
+      const file = video ? courseTranscriptPath(runId) : contentSummaryPath(runId);
+      fs.writeFileSync(path.join(workspace,file), video ? '## 示例课程内容\n\n这是整理后的原话。\n\n## 主要观点\n\n这是下一段原话。' : '文档的核心结论。');
+      return {kind:'candidate',summary:'资料已读取',content:'**内容名称**：测试课程名称\n**一句话介绍**：介绍示例的主要内容。\n\n## 内容大纲\n\n1. **示例课程内容**\n   示例说明如何复用资源。\n\n2. **主要观点**\n   复用能减少重复计算。',
+        choices:[],artifacts:[file]};
+    };
+    return runner;
+  }});
   const assets = path.join(repositoryRoot, 'console/public');
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -290,10 +350,10 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const panel = page.getByRole('complementary', { name: '登录 B 站获取字幕' });
   assert.equal(await panel.isVisible(), false);
   const request = page.getByLabel('制作要求（选填）');
-  const material = page.getByLabel('课程资料', {exact:true});
+  const material = page.getByLabel('输入资料', {exact:true});
   const overLimit = '课'.repeat(100_001);
   await request.fill(overLimit);
-  await page.getByRole('button', { name: '整理课程资料' }).click();
+  await page.getByRole('button', { name: '整理资料' }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
   assert.equal((await request.inputValue()).length, overLimit.length);
   assert.equal(api.store.list().length, 0);
@@ -309,13 +369,23 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('最多 10 万字'));
   assert.equal(await material.inputValue(), previousMaterial);
   await request.fill('额外要求：用竖屏。');
+  await page.locator('#source-files').setInputFiles({name:'example.bin',mimeType:'application/octet-stream',buffer:Buffer.from([0,255])});
+  await page.getByRole('button', {name:'移除 example.bin'}).waitFor();
 
-  await page.getByRole('button', { name: '整理课程资料' }).click();
-  await page.getByRole('heading', { name: '课程大纲' }).waitFor();
+  await page.getByRole('button', { name: '整理资料' }).click();
+  async function reviewMaterial() {
+    await page.locator('#choices input[type="radio"]').first().waitFor({state:'attached'});
+    await page.getByRole('button', {name:'✓ 资料输入'}).click();
+  }
+  await reviewMaterial();
+  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
-  assert.equal(await page.getByText('已提交课程资料',{exact:true}).isVisible(), true);
+  assert.equal(await page.getByText('已提交资料',{exact:true}).isVisible(), true);
   await page.getByText('已提交制作要求',{exact:true}).click();
   assert.equal(await page.locator('#course-requirements-body').innerText(), '额外要求：用竖屏。');
+  await page.getByRole('heading', { name:'内容总结' }).waitFor();
+  await page.locator('#course-transcript-body').getByText('文档的核心结论。').waitFor();
+  assert.ok(launches[0].artifacts.some(a => a.filename === 'example.bin'));
   assert.equal(launches[0].request, '额外要求：用竖屏。');
   assert.equal(launches[0].course_material, 'course.txt\n' + source);
   await page.getByRole('button', { name: '新任务' }).click();
@@ -323,7 +393,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await material.fill(courseUrl);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#stage-workspace').isVisible(), false);
-  await page.getByRole('button', { name: '整理课程资料' }).click();
+  await page.getByRole('button', { name: '整理资料' }).click();
   await panel.getByRole('img', { name: 'B 站登录二维码' }).waitFor();
   assert.ok(await panel.evaluate(element => Boolean(element.closest('#run-progress'))));
   assert.equal(await page.locator('.output-options').isVisible(), false);
@@ -331,17 +401,24 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const courseSource = page.locator('#course-source');
   const selectedTask = page.locator('#task-list option:checked');
   assert.equal(await courseSource.isVisible(), false);
-  await selectedTask.getByText(/^课程链接/).waitFor({state:'attached'});
+  await selectedTask.getByText(/^资料链接/).waitFor({state:'attached'});
   await panel.getByText('已扫码，请在手机上确认。').waitFor();
   await page.locator('#run-operation').getByText('已取得 B 站 AI 字幕', {exact:false}).waitFor();
   assert.equal(await page.locator('#candidate-empty').isVisible(), false);
   assert.equal(await courseSource.isVisible(), false);
   finishCourse();
-  await page.getByRole('heading', { name: '课程大纲' }).waitFor();
+  await reviewMaterial();
+  await page.getByRole('heading', { name:'内容逐字稿' }).waitFor();
+  await page.locator('#course-transcript-body').getByText('这是整理后的原话。').waitFor();
+  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');
-  assert.equal((await courseSource.innerText()).trim(), '测试课程名称');
+  assert.equal(await page.locator('#course-intro').innerText(), '介绍示例的主要内容。');
+  assert.deepEqual(await page.locator('#candidate-content .chapter-link').allTextContents(),['示例课程内容','主要观点']);
+  assert.deepEqual(await page.locator('#candidate-content .chapter-point').allTextContents(),['示例说明如何复用资源。','复用能减少重复计算。']);
+  await page.locator('#candidate-content').getByRole('button',{name:'主要观点'}).click();
+  assert.equal(await page.locator('#course-transcript-body h2:focus').innerText(),'主要观点');
   assert.equal(await selectedTask.textContent(), '测试课程名称 · 当前步骤已完成');
   assert.equal(launches[1].task_id, launches[2].task_id);
   assert.notEqual(launches[1].run_id, launches[2].run_id);
