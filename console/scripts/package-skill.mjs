@@ -47,7 +47,7 @@ const runtimeEntries = [
   'docs/workflow.md', 'docs/agent-integration.md', 'docs/templates/style-profile.md',
   'vendor/motion-showreel/LICENSE',
   ...[
-    'package-skill.mjs','hermes-runner.mjs','host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','input-methods.mjs','course-subtitle-excerpt.mjs','materials.mjs',
+    'package-skill.mjs','hermes-runner.mjs','material-reader.md','host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','input-methods.mjs','course-subtitle-excerpt.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs','task-artifacts.mjs','task-plan.mjs',
     'task-attention-sound.mjs','assets/task-attention.wav',

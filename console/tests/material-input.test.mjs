@@ -178,6 +178,28 @@ test('an extra method can return a gap to the host and blocked is never treated 
   assert.equal(store.get(id).candidates.length,0);
 });
 
+test('Hermes loads course input from a file without downstream goals or prior drafts', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-context-'));
+  const store = new TaskStore(root);
+  const runner = new HostRunner({store,repositoryRoot});
+  t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
+  const task = store.start(store.create({course_material:'原始教材',request:'制作一分钟视频'}).task_id);
+  runner.executeHermes = async ({stage},{prompt}) => {
+    assert.match(prompt,/课程整理成大纲和逐字稿/);
+    assert.doesNotMatch(prompt,/原始教材|视频|工作台|左栏|previous_candidates|选题/);
+    const source = path.join(stage.runDir,'source.txt');
+    assert.ok(prompt.includes(source));
+    assert.equal(fs.readFileSync(source,'utf8'),'原始教材');
+    fs.writeFileSync(path.join(stage.workspace,'notes.md'),'正文');
+    return {model:'fixture',agentId:'reader',result:{kind:'candidate',summary:'资料',content:'# 大纲',choices:[],artifacts:['notes.md']}};
+  };
+  runner.launch(task,{hermes:{model:'fixture'}});
+  await runner.jobs.get(task.task_id).done;
+  const saved = store.get(task.task_id);
+  assert.equal(saved.stage,2,saved.error);
+  assert.equal(saved.request,'制作一分钟视频');
+});
+
 for (const blocked of [true,false]) test('Hermes decides whether login is necessary: ' + blocked, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-structure-'));
   const store = new TaskStore(root);
