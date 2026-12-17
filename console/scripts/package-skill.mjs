@@ -47,12 +47,16 @@ const runtimeEntries = [
   'docs/workflow.md', 'docs/agent-integration.md', 'docs/templates/style-profile.md',
   'vendor/motion-showreel/LICENSE',
   ...[
-    'package-skill.mjs','hermes-runner.mjs','material-reader.md','host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','input-methods.mjs','course-subtitle-excerpt.mjs','materials.mjs',
+    'package-skill.mjs','luna-runner.mjs','hermes-runner.mjs','material-reader.md',
+    'storyboard.mjs','check-storyboard.mjs','storyboard-format.md','storyboard-cues.mjs','storyboard-timing.mjs','storyboard-logic.mjs',
+    'storyboard-voice.mjs','storyboard-illustrations.js','storyboard-scene.js',
+    'host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','input-methods.mjs','course-subtitle-excerpt.mjs','materials.mjs',
     'voice-context.mjs','motion-format.md','motion-project.mjs','motion-scene/index.html','motion-scene/player.js','motion-scene/runtime.js','motion-scene/CAPTIONS-FONT-LICENSE.txt','motion-render.mjs','scene-renderer.mjs','video-preview-progress.mjs','repository-files.mjs',
     'runtime-paths.mjs','serve-workbench.mjs','workbench-connection.mjs','publishing-materials.mjs','render-draft-frames.mjs','task-artifacts.mjs','task-plan.mjs',
     'task-attention-sound.mjs','assets/task-attention.wav',
   ].map(name=>'console/scripts/'+name),
   ...[
+    'storyboard-cues.test.mjs','storyboard-logic.test.mjs','storyboard-timing.test.mjs','storyboard-voice.test.mjs','visual-kit.test.mjs','key-shots.test.mjs','production-feedback.test.mjs',
     'agent-workbench.test.mjs','host-models.test.mjs','bilibili-course.test.mjs','motion-integration.test.mjs','motion-project.test.mjs','repository-files.test.mjs',
     'voice-context.test.mjs','topic-selection.test.mjs','skill-runtime-paths.test.mjs','material-input.test.mjs','legacy-feedback.test.mjs','stage-navigation.test.mjs','workflow.test.mjs','publishing-materials.test.mjs','task-artifacts.test.mjs',
   ].map(name=>'console/tests/'+name),

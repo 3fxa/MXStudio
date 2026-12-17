@@ -227,3 +227,31 @@ for (const blocked of [true,false]) test('Hermes decides whether login is necess
     assert.equal(saved.stage,2,saved.error);
   }
 });
+
+test('reader can select one part then fetch all remaining videos before a single topic handoff', async t => {
+  const links = Array.from({length:10}, (_, i) => video.replace('p=2','p=' + (i+1)));
+  const repo = 'https://github.com/pallets/flask';
+  const calls = [];
+  const method = {...bilibiliMethod, async read(url, dir, signal, {sourceIndex}) {
+    calls.push([url,sourceIndex]);
+    return {context:'字幕编号' + sourceIndex,hasSubtitles:true};
+  }};
+  const {runner,stage,submit,candidate,id,run_id,store} = start(t,
+    [...links,repo,video].join('\n'),{request:'给我 1 个选题'},[method]);
+  assert.deepEqual(JSON.parse(stage.prompt.split('\n').find(line => line.startsWith('{"task_id"'))).links,[...links,repo]);
+  assert.deepEqual(calls,[]);
+  submit({...requestSubtitles,content:video.replace('/?', '?')});
+  await runner.jobs.get(id).done;
+  assert.deepEqual(calls,[[video,2]]);
+  assert.match(runner.read(id).prompt,/bilibili_subtitles/);
+  submit(requestSubtitles);
+  await runner.jobs.get(id).done;
+  assert.deepEqual(calls.sort((a,b) => a[1]-b[1]),links.map((url,i) => [url,i+1]));
+  const resumed = runner.read(id);
+  assert.doesNotMatch(resumed.prompt,/bilibili_subtitles/);
+  assert.equal(resumed.prompt.match(/字幕编号/g).length,10);
+  submit(candidate('## 入口与主要流程\n\n综合总结。',courseTranscriptPath(run_id)));
+  await runner.jobs.get(id).done;
+  runner.launch(store.start(id));
+  assert.match(runner.read(id).prompt,/返回 1 个不同的选题标题/);
+});

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { unzipSync } from 'fflate';
+import { digest } from '../scripts/agent-store.mjs';
+import { workflow } from '../public/production-workflow.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 import { SceneRenderer } from '../scripts/scene-renderer.mjs';
 import os from 'node:os';
@@ -36,6 +39,89 @@ test('new production accepts only scene manifests and submitted dependency snaps
   assert.throws(() => read({...plan, scene:'../escape.js'}), /相对资源/);
   assert.throws(() => read({...plan, width:368}), /画幅/);
   assert.throws(() => read({...plan, shots:[{...plan.shots[0], captions:[[0,2,'越界']]}]}), /字幕/);
+});
+
+test('three-shot review checks distinct clips, user-selected audio and per-shot previews', async t => {
+  const {folder, plan} = fixture(t);
+  const format = 'portrait_3_4', manifest = 'motion/lesson/' + format + '.json';
+  const task = {stage:6, run_id:randomUUID(), video_flow:'mx-studio-key-shots', formats:[format],
+    plan:{audio_mode:'silent', review_points:['short_preview', 'final_preview']}};
+  const runDir = path.join(folder, 'runs', task.run_id);
+  fs.mkdirSync(runDir, {recursive:true});
+  fs.mkdirSync(path.dirname(path.join(folder, manifest)), {recursive:true});
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({artifacts:[manifest, plan.scene]}));
+  const submit = () => {
+    fs.writeFileSync(path.join(folder, manifest), JSON.stringify(plan));
+    return renderMedia({task, workspace:folder, directory:folder, report(){}});
+  };
+  // Exercise preview publication without launching Chromium.
+  t.mock.method(SceneRenderer.prototype, 'validate', async (snapshot, {duration}) => {
+    const {start} = JSON.parse(fs.readFileSync(path.join(snapshot, 'scene.json')));
+    return [0, duration / 2, duration * .95].map(time => ({t:time, image:Buffer.from(String(time + start))}));
+  });
+  await assert.rejects(submit(), /三个名称不同/);
+  plan.shots.push({name:' 输入 ', seconds:1, captions:[]});
+  await assert.rejects(submit(), /三个名称不同/);
+  plan.shots[2].name = '输出';
+  task.plan.audio_mode = 'generate';
+  await assert.rejects(submit(), /绑定已对齐的配音/);
+  task.plan.audio_mode = 'silent';
+  const result = await submit();
+  const published = path.join(folder,'preview',task.run_id,format,'.showreel-progress/status.json');
+  const status = JSON.parse(fs.readFileSync(published));
+  assert.deepEqual(status.shots.map(item => [item.id, item.name]), [['s1','输入'], ['s2','变换'], ['s3','输出']]);
+  assert.equal(status.preview.id, result.revisions[format]);
+  assert.deepEqual(result.review_frames.map(f => f.time_seconds), [.5,.95,1.5,1.95,2.5,2.95]);
+  assert.equal(result.review_report.formats[0].shots, 3);
+  assert.equal(result.review_report.formats[0].audio, false);
+  assert.equal(result.review_report.formats[0].captions, 1);
+  assert.deepEqual(result.review_report.formats[0].warnings, []);
+});
+
+test('full film provides verified frames, retains its review and exports the selected narration revision', async t => {
+  const {folder, plan} = fixture(t);
+  const format = 'portrait_3_4', manifest = 'motion/lesson/' + format + '.json';
+  const task = {stage:7, workflow, decisions:[], candidates:[], run_id:randomUUID(), video_flow:'mx-studio-key-shots', formats:[format],
+    plan:{goal:'video', audio_mode:'silent', review_points:['short_preview', 'final_preview']}};
+  const runDir = path.join(folder, 'runs', task.run_id);
+  fs.mkdirSync(runDir, {recursive:true});
+  fs.mkdirSync(path.dirname(path.join(folder, manifest)), {recursive:true});
+  fs.writeFileSync(path.join(folder, manifest), JSON.stringify(plan));
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({artifacts:[manifest, plan.scene]}));
+  t.mock.method(SceneRenderer.prototype, 'validate', async (snapshot, {duration}) =>
+    [{t:duration / 2, image:Buffer.from('verified image')}]);
+  const input = {task, workspace:folder, directory:folder, report(){}};
+  const film = await renderMedia(input);
+  assert.deepEqual(film.review_frames.map(item => item.time_seconds), [.5, 1.5]);
+  for (const frame of film.review_frames)
+    assert.equal(fs.readFileSync(path.join(folder, frame.path), 'utf8'), 'verified image');
+  assert.equal(film.review_report.formats[0].warnings.length, 2);
+  task.stage = 8;
+  task.run_id = randomUUID();
+  const review = await renderMedia({...input, approved:{preview_run:film.previewRun,
+    motion_revisions:film.revisions, review_report:film.review_report}});
+  assert.equal(review.previewRun, film.previewRun);
+  assert.notEqual(review.revisions[format], film.revisions[format]);
+  assert.deepEqual(review.review_report.formats[0].checks, [...film.review_report.formats[0].checks, '审片预览复验']);
+
+  const selected = {candidate_id:randomUUID(), stage:7, run_id:film.previewRun, sha256:digest('selected')};
+  const script = Buffer.from('修订后的成片口播稿。');
+  const draft = {path:'motion/' + film.previewRun + '/narration.md', sha256:digest(script)};
+  const snapshot = path.join(folder, 'candidates', selected.candidate_id);
+  fs.mkdirSync(snapshot, {recursive:true});
+  fs.writeFileSync(path.join(snapshot, draft.sha256), script);
+  task.candidates = [{...selected, artifacts:[draft]}];
+  task.decisions = [];
+  task.accepted = [selected];
+  task.artifacts = [{type:'narration', stage:7, state:'current', candidate_id:selected.candidate_id, sha256:draft.sha256}];
+  task.stage = 9;
+  task.run_id = randomUUID();
+  t.mock.method(SceneRenderer.prototype, 'video', async (project, config, output) => fs.writeFileSync(output, 'test'));
+  const delivery = await renderMedia({...input, approved:{preview_run:review.previewRun, motion_revisions:review.revisions}});
+  const archive = unzipSync(fs.readFileSync(delivery.outputs.find(file => file.path === 'MXStudio-project.zip').file));
+  assert.deepEqual(Buffer.from(archive['narration.md']), script);
+  assert.deepEqual(Buffer.from(archive['source/' + draft.path]), script);
+  assert.ok(archive['preview/' + format + '/scene.json']);
 });
 
 test('draft frames use the real scene renderer before artifact submission', t => {
@@ -108,6 +194,10 @@ test('scene preview freezes assets, preserves the global clock and isolates the 
   assert.equal(await caption.textContent(), longCaption);
   const bounds = await caption.boundingBox();
   assert.ok(bounds.y > 0 && bounds.height > 25 && bounds.y + bounds.height < 480);
+  await page.evaluate(() => window.verifyCaptions());
+  const oversized = await page.addStyleTag({content:'#caption { min-height:25vh }'});
+  await assert.rejects(page.evaluate(() => window.verifyCaptions()), /字幕超出安全区/);
+  await oversized.evaluate(el => el.remove());
   await page.evaluate(() => window.render(0.98));
   assert.equal(await caption.isVisible(), false);
 });

@@ -9,7 +9,7 @@ import { consoleRoot, server, requireRuntime, checkEnvironment, prepare } from '
 const args = process.argv.slice(2).filter(arg => arg !== '--host');
 let port = process.env.XIXI_PORT || undefined, open, check = false, setup = false;
 let background = false, stop = false;
-let currentModel = null, hermes = false;
+let currentModel = null, luna = false, hermes = false;
 const availableModels = new Set();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--port') port = args[++i] ?? '';
@@ -21,6 +21,10 @@ for (let i = 0; i < args.length; i++) {
     else availableModels.add(id);
   }
   else if (args[i] === '--hermes') hermes = true;
+  else if (args[i] === '--luna') {
+    luna = true;
+    availableModels.add('gpt-6-luna');
+  }
   else if (args[i] === '--open') open = true;
   else if (args[i] === '--no-open') open = false;
   else if (args[i] === '--check') check = true;
@@ -29,7 +33,8 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '--stop') stop = true;
   else throw Error(`未知参数 ${args[i]}`);
 }
-if (!process.argv.includes('--host') && process.env.HERMES_SESSION_ID) hermes = true;
+if (!luna && !process.argv.includes('--host') && process.env.HERMES_SESSION_ID) hermes = true;
+if (hermes && luna) throw Error('请只指定一个自动执行方式');
 if (stop && args.length !== 1) throw Error('--stop 请单独使用。');
 if (background && (setup || check)) throw Error('请先单独执行 --setup 或 --check，再启动后台工作台。');
 // Local Agent launches run in the background. Remote foreground sessions provide their own preview.
@@ -47,7 +52,7 @@ if (check || (setup && !open)) {
   process.exit(report.ready ? 0 : 1);
 }
 // Restoring pending work can precede the first HTTP model registration.
-const env = {...process.env,
+const env = {...process.env, XIXI_LUNA_ON_START:luna ? '1' : '0',
   XIXI_HERMES_ON_START:hermes ? '1' : '0', XIXI_HERMES_MODEL:hermes ? currentModel || '' : ''};
 if (port !== undefined) env.XIXI_PORT = port;
 if (env.XIXI_DATA_DIR) env.XIXI_DATA_DIR = path.resolve(env.XIXI_DATA_DIR);
@@ -57,7 +62,7 @@ async function showWorkbench(link) {
   const registration = await fetch(url.origin + '/api/host/models/register', {
     method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
     headers:{'X-Workbench-Token':url.hash.slice('#token='.length), 'Content-Type':'application/json'},
-    body:JSON.stringify({current_model:currentModel, models:[...availableModels], automatic_hermes:hermes}),
+    body:JSON.stringify({current_model:currentModel, models:[...availableModels], automatic_luna:luna, automatic_hermes:hermes}),
   });
   if (!registration.ok) {
     const error = await registration.json().catch(() => ({}));
@@ -65,6 +70,8 @@ async function showWorkbench(link) {
   }
   if (hermes && !(await registration.json()).automatic_hermes)
     throw Error('当前服务尚未支持 Hermes 自动领取，请升级并重启本机服务');
+  if (luna && !(await registration.json()).automatic_luna)
+    throw Error('当前服务尚未支持 Luna 自动执行，请升级并重启本机服务');
   console.log('MXStudio 工作台：' + link);
   if (open) {
     const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';

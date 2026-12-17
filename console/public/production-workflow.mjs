@@ -32,6 +32,9 @@ export const legacyStages = [
   "发布与沉淀",
 ];
 export function stagesFor(task) {
+  if (task?.workflow === workflow && task.video_flow === 'mx-studio-key-shots') {
+    return productionStages.map((name, index) => ({5:'关键镜头确认', 6:'制作成片', 7:'成片审核'})[index] || name);
+  }
   if (task?.workflow === workflow && task.video_flow === 'mx-studio-short-preview') {
     return productionStages.map((name, index) => index === 5 ? '动态短段' : name);
   }

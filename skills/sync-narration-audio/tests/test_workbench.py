@@ -62,6 +62,89 @@ class WorkbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(VoiceError, 'hash differs'):
             workbench.bind_motion(self.args)
 
+    def test_video_edits_and_excerpts_bind_separate_versions(self):
+        voice = self.root / 'voice-input/r1'
+        voice.mkdir(parents=True)
+        (voice / 'narration.md').write_bytes((self.root / 'narration.md').read_bytes())
+        self.context.update(revision_target={'artifact_id': 'full', 'version': 3},
+                            excerpt_target={'artifact_id': 'part', 'version': 1})
+        cli.dump(voice / 'context.json', self.context)
+        folder = self.root / 'motion/r1'
+        folder.mkdir(parents=True)
+        draft = folder / 'narration.md'
+        draft.write_text('第一句。第二句。第三句。', encoding='utf-8')
+        args = SimpleNamespace(context=voice / 'context.json', excerpt=False)
+        output = self.root / workbench.revise(args)['context']
+        revised, source = workbench.bound_input(output)
+        self.assertEqual(source, draft.resolve())
+        self.assertEqual(revised['artifact_id'], 'full')
+        self.assertEqual(revised['artifact_version'], 3)
+        self.assertFalse(revised['confirmed'])
+        self.assertNotIn('candidate_id', revised)
+        args.excerpt = True
+        excerpt = folder / 'excerpt.md'
+        excerpt.write_text('其他台词。\n\n第二句。\n\n第三句。', encoding='utf-8')
+        with self.assertRaisesRegex(VoiceError, '三段原文'):
+            workbench.revise(args)
+        excerpt.write_text('第一句。\n\n第二句。\n\n第三句。', encoding='utf-8')
+        workbench.revise(args)
+        selected, source = workbench.bound_input(output)
+        self.assertEqual(selected['artifact_id'], 'part')
+        self.assertEqual(selected['artifact_version'], 1)
+        self.assertEqual(source, excerpt.resolve())
+        self.assertEqual(cli.read(args.context), self.context)
+        excerpt.write_text('替换内容', encoding='utf-8')
+        with self.assertRaisesRegex(VoiceError, 'hash differs'):
+            workbench.bound_input(output)
+
+    def test_reuse_matches_exact_measured_phrases_and_audio(self):
+        folder = self.root / 'bundle'
+        args = SimpleNamespace(context=self.root / 'context.json', audio=folder / 'voice.wav',
+                               timestamps=folder / 'captions.json', out=self.root / 'reused')
+        result = workbench.reuse(args)
+        self.assertEqual(result['granularity'], 'phrase')
+        self.assertEqual(result['audio_sha256'], file_hash(args.audio))
+        self.assertEqual(cli.read(args.out / 'script.json')['voices']['narrator'], 'existing')
+        self.assertEqual(cli.read(args.out / 'captions.json')['captions'],
+                         cli.read(args.timestamps)['captions'])
+        args.out = self.root / 'second'
+        cues = cli.read(args.timestamps)
+        cues['audio_sha256'] = 'f' * 64
+        cli.dump(args.timestamps, cues)
+        with self.assertRaisesRegex(VoiceError, '不属于'):
+            workbench.reuse(args)
+        cues['captions'][1]['text'] = '内容已经变化'
+        cli.dump(args.timestamps, cues['captions'])
+        with self.assertRaisesRegex(VoiceError, '台词不符'):
+            workbench.reuse(args)
+        self.assertFalse(args.out.exists())
+
+    def test_three_disjoint_phrases_are_spliced_in_the_recorded_order(self):
+        audio = self.root / 'voice.wav'
+        tone(audio, 5)
+        text = ['第一句', '略去', '第三句', '再次略去', '第五句']
+        cues = [{'text': t, 'start': i + .1, 'end': i + .9} for i, t in enumerate(text)]
+        cli.dump(self.root / 'times.json', cues)
+        source = self.root / 'excerpt.md'
+        source.write_text('第一句。\n\n第三句。\n\n第五句。', encoding='utf-8')
+        self.context.update(script_file=source.name, source_sha256=file_hash(source),
+                            confirmed=False, artifact_id='excerpt', artifact_version=2)
+        cli.dump(self.root / 'context.json', self.context)
+        args = SimpleNamespace(context=self.root / 'context.json', audio=audio,
+                               timestamps=self.root / 'times.json', out=self.root / 'three')
+        result = workbench.reuse(args)
+        self.assertEqual(result['duration'], 3)
+        captions = cli.read(args.out / 'captions.json')['captions']
+        self.assertEqual([c['text'] for c in captions], [s + '。' for s in text[::2]])
+        for i, c in enumerate(captions):
+            self.assertAlmostEqual(c['start'], i + .1)
+            self.assertAlmostEqual(c['end'], i + .9)
+        args.out = self.root / 'changed'
+        cues[0]['end'] = 1.7
+        cli.dump(args.timestamps, cues)
+        with self.assertRaisesRegex(VoiceError, '重叠'):
+            workbench.reuse(args)
+
     def test_prepare_rejects_a_second_voice(self):
         args = SimpleNamespace(context=self.root / 'context.json', out=self.root / 'split.json',
                                narrator='qinghe', character='vivian')

@@ -279,7 +279,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const launches = [];
   let finishCourse;
   const repositoryRoot = path.resolve(import.meta.dirname, '../..');
-  const api = createAgentApi({ root, repositoryRoot, bilibiliSession:session, runnerFactory: store => {
+  const api = createAgentApi({ root, repositoryRoot, bilibiliSession:session, automaticLuna:true, runnerFactory: store => {
     const runner = new HostRunner({store,repositoryRoot,bilibiliSession:session});
     const launch = runner.launch.bind(runner);
     runner.launch = (task,options) => { if (task.stage === 1) launches.push(task); return launch(task,options); };
@@ -287,15 +287,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
       if (!session.credential()) return {loginRequired:true};
       return {hasSubtitles:true,subtitleLabel:'B 站 AI 字幕',context:'已获得测试字幕。'};
     }}];
-    const prepare = runner.prepareInput.bind(runner);
-    runner.prepareInput = async (task,job,skipLogin) => {
-      await prepare(task,job,skipLogin);
-      if (!job.ready) return;
-      runner.read(task.task_id);
-      const result = await respond(job);
-      runner.submit(task,{run_id:job.runId,result,agent_id:'fixture-'+task.stage});
-    };
-    const respond = async ({stage}) => {
+    runner.executeLuna = async ({stage}) => {
       const {task, workspace, runId, prompt} = stage;
       if (task.stage === 2) {
         assert.equal(stage.agent.role,'topic_planner');

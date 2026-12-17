@@ -61,6 +61,21 @@ export function courseSubtitleFiles(runDirectory) {
     .map(entry => entry.name).sort();
 }
 
+export function materialLinks(source) {
+  const links = source.match(/https?:\/\/[^\s<>"'，。；、！？（）【】]+/gi) || [];
+  return [...new Set(links.map(link => link.replace(/[),.;\]]+$/, '')))];
+}
+
+export function courseUrls(source) {
+  const videos = new Map();
+  for (const link of materialLinks(source)) {
+    if (!/^https?:\/\/(?:(?:www\.|m\.)?bilibili\.com\/video\/|b23\.tv\/)/i.test(link)) continue;
+    const url = courseUrl(link);
+    if (url && !videos.has(url)) videos.set(url, link);
+  }
+  return [...videos.values()];
+}
+
 export function courseUrl(request) {
   const match = request.match(
     /https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]+|av\d+)(?:\/)?(?:\?[^\s<>]*)?/i,
@@ -88,7 +103,7 @@ export async function resolveVideoUrl(link, signal, fetch = fetchBilibili) {
   return courseUrl(url.href);
 }
 
-export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory } = {}) {
+export async function readCourse(request, runDirectory, signal, { session, skipLogin = false, previousRunDirectory, sourceIndex } = {}) {
   if (hasSubtitleCues(request)) return { context:'', hasSubtitles:true };
   const link = courseUrl(request);
   if (!link) return { context: "", hasSubtitles: false };
@@ -96,7 +111,10 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
   if (!url) return { context:'B 站短链接未能解析为视频，请提供完整视频链接或字幕。', hasSubtitles:false };
   const destination = path.join(runDirectory, "course");
   fs.mkdirSync(destination, { recursive: true });
-  const previousSubtitles = previousRunDirectory ? courseSubtitleFiles(previousRunDirectory) : [];
+  const prefix = sourceIndex ? 'course.source-' + sourceIndex + '.' : 'course.';
+  const subtitlesForSource = directory => courseSubtitleFiles(directory).filter(name =>
+    sourceIndex ? name.startsWith(prefix) : !name.startsWith('course.source-'));
+  const previousSubtitles = previousRunDirectory ? subtitlesForSource(previousRunDirectory) : [];
   if (previousSubtitles.length) {
     const files = previousSubtitles.map(name => {
       const file = path.join(destination, name);
@@ -111,7 +129,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
   catch { signal.throwIfAborted(); }
   const titleMetadata = result?.title ? 'B 站元数据中的课程名称为 ' + JSON.stringify(result.title) + '。' : '';
   if (result?.state === "found") {
-    const file = path.join(destination, "course.zh.srt");
+    const file = path.join(destination, prefix + 'zh.srt');
     fs.writeFileSync(file, result.srt);
     return { hasSubtitles: true, subtitleLabel: result.ai ? "B 站 AI 字幕" : "B 站字幕", context: titleMetadata + `已取得 B 站${result.ai ? " AI 生成" : ""}字幕。来源 ${url}，分 P ${result.part}，CID ${result.cid}。请读取带时间轴的字幕文件 ${file} 作为课程资料。` };
   }
@@ -137,7 +155,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
         "--retries",
         "1",
         "-o",
-        path.join(destination, "course.%(ext)s"),
+        path.join(destination, prefix + '%(ext)s'),
         "--",
         url,
       ],
@@ -147,7 +165,7 @@ export async function readCourse(request, runDirectory, signal, { session, skipL
     proc.once("close", resolve);
   });
   if (code === 0) {
-    const subtitles = courseSubtitleFiles(runDirectory);
+    const subtitles = subtitlesForSource(runDirectory);
     if (subtitles.length)
       return { hasSubtitles: true, context: (
         titleMetadata + "已取得公开字幕。来源 " +

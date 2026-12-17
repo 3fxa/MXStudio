@@ -31,7 +31,8 @@ export function bindOutputSettings(panel) {
     const preferences = {
       formats: task?.formats?.length ? task.formats : ['portrait_3_4'],
       platforms: task?.platforms?.length ? task.platforms : ['xhs'],
-      review_points: task?.plan?.review_points ?? [],
+      // Before entering video production the saved review points belong to earlier steps.
+      review_points: ['short_preview', 'final_preview'],
     };
     for (const option of panel.querySelectorAll('input[type="checkbox"]')) option.checked = preferences[option.name].includes(option.value);
     $('[name="audio_mode"]').value = task?.plan?.audio_mode ?? 'generate';

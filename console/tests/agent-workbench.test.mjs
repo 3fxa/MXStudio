@@ -114,7 +114,7 @@ test('planned tasks serve unmodified imports and resume automatic progression', 
   const root = temporary(t);
   const uiToken = 'ui-test-token';
   const launches = [];
-  const runnerFactory = () => ({ launch: task => launches.push(task), async close() {} });
+  const runnerFactory = () => ({ launch: (task, options) => launches.push({...task, options}), async close() {} });
   let api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory});
   const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
   server.listen(0,'127.0.0.1');
@@ -151,8 +151,9 @@ test('planned tasks serve unmodified imports and resume automatic progression', 
   const advanced = api.store.result(intake.task_id, intake.run_id, candidate());
   assert.equal(advanced.status, 'idle');
   await api.close();
-  api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory});
+  api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory, automaticLuna:true});
   await nextTurn();
+  assert.equal(launches[1].options.automaticLuna, true);
   assert.deepEqual(launches.map(task => [task.task_id, task.stage]), [[intake.task_id, 1], [intake.task_id, 2]]);
   assert.equal(api.store.get(idle.task_id).status, 'idle');
   assert.deepEqual(api.store.get(intake.task_id).decisions, []);
@@ -441,6 +442,10 @@ test('later stages only receive timed subtitle excerpts when asking for the orig
   assert.equal(courseSubtitleExcerpt(next, directory, '查原片讲交叉注意力那一段。'), byKeyword);
   const withTopic = {...next, decisions:[...next.decisions, {stage:2, choice:'用「交叉注意力」读原句'}]};
   assert.equal(courseSubtitleExcerpt(withTopic, directory, '标一下已选题目的原片时间。'), byKeyword);
+  fs.renameSync(source, source.replace('course.zh', 'course.source-1.zh'));
+  fs.writeFileSync(source.replace('course.zh', 'course.source-2.zh'), 'WEBVTT\n\n00:06.000 --> 00:08.000\n第二段视频的原话\n');
+  const both = courseSubtitleExcerpt(next, directory, '请核对原片 00:07 的原话。');
+  assert.match(both, /"source":"1".*这里讲交叉.*"source":"2".*第二段视频的原话/);
 });
 
 test('course material and production instructions stay separate from intake to later stages', async t => {

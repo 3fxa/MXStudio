@@ -73,18 +73,31 @@ async function request(route, data, raw = false, signal) {
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
+let automaticLuna = false;
+function showLunaAction() {
+  $('#take-with-luna').hidden = !(automaticLuna && !demo && !viewedStage && task?.status === 'running' &&
+    task.events?.findLast(event => event.run_id === task.run_id && event.type === 'progress')?.client_event_id === 'host-ready');
+}
 function bindHostModels() {
   const select = $('#host-model'), help = $('#host-model-help'), error = $('#host-model-error');
   const modelRequest = data => request('/api/host/models', data, false, AbortSignal.timeout(8000));
   let state, reading = false, saving = false, revision = 0;
   function render(next) {
-    if (!state || next.automatic_hermes !== state.automatic_hermes || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
-      const inherit = next.automatic_hermes ? 'Hermes 自动执行 · ' + (next.current_model || '默认模型') : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
-      select.replaceChildren(new Option(inherit, ''), ...next.models.map(model => new Option(model, model)));
+    const automatic = model => next.automatic_luna && model === 'gpt-6-luna';
+    automaticLuna = automatic(next.selected_model);
+    showLunaAction();
+    if (!state || next.automatic_hermes !== state.automatic_hermes || next.automatic_luna !== state.automatic_luna || next.current_model !== state.current_model ||
+        JSON.stringify(next.models) !== JSON.stringify(state.models)) {
+      const inherit = next.automatic_hermes ? 'Hermes 自动执行 · ' + (next.current_model || '默认模型')
+        : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
+      select.replaceChildren(new Option(inherit, ''), ...next.models.map(model =>
+        new Option(automatic(model) ? model + ' · 自动执行' : model, model)));
       error.textContent = '';
     }
     if (state && state.selected_model !== next.selected_model) error.textContent = '';
-    help.textContent = next.automatic_hermes && !next.selected_model ? 'Hermes 自动执行各阶段，按流程等待用户确认。' : next.models.length ? '下次领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
+    help.textContent = automatic(next.selected_model) ? '下个阶段启动时自动调用 Luna，确认节点仍由你决定。'
+      : next.automatic_hermes && !next.selected_model ? 'Hermes 自动执行各阶段，按流程等待用户确认。'
+      : next.models.length ? '下次由宿主 Agent 领取阶段时生效。' : '当前会话尚未提供可切换的模型。';
     state = next;
     if (select.value !== (next.selected_model ?? '')) select.value = next.selected_model ?? '';
     select.disabled = false;
@@ -150,6 +163,7 @@ function videoStages() {
   return task && !demo && (task.stage === 5 || task.decisions.some(decision => decision.stage === 5)) ? [5, 6, 7, 8] : [6, 7, 8];
 }
 function manualTask() { return task?.plan?.progression === 'manual'; }
+function keyShotFlow() { return task?.video_flow === 'mx-studio-key-shots'; }
 function isVideoDelivery(stage) { return stage === 9 && (manualTask() || task?.plan?.goal === 'video'); }
 function isPublishingStage(stage) { return manualTask() ? stage === 10 : stage === 9 && !isVideoDelivery(stage); }
 function providedStage(stage) {
@@ -212,7 +226,13 @@ function steps() {
   const manual = !task || manualTask();
   const plannedSteps = task?.plan?.steps;
   const readableSteps = readableSourceStage(4) && plannedSteps && !plannedSteps.includes(4) ? [4, ...plannedSteps] : plannedSteps;
+  const plannedVideo = readableSteps?.filter(stage => video.includes(stage) || isVideoDelivery(stage));
   const groups = manual ? [[1], [2], [3], [4], [6, 7, 8, 9], [10]]
+    : keyShotFlow() && plannedVideo?.length ? [
+      ...readableSteps.filter(stage => stage < 6).map(stage => [stage]),
+      plannedVideo,
+      ...readableSteps.filter(isPublishingStage).map(stage => [stage]),
+    ]
     : readableSteps ? readableSteps.map(stage => [stage])
       : [[1], [2], [3], [4], video, ...names.slice(video.at(-1)).map((_, index) => [video.at(-1) + index + 1])];
   sidebar.hidden = groups.length === 0;
@@ -237,12 +257,104 @@ function steps() {
 }
 function renderVideoWorkspace(inVideo, candidate, terminalDelivery) {
   $('#video-workspace').hidden = !inVideo;
+  if (!inVideo || demo) clearKeyShots();
   const side = $('#video-side');
   const downloads = terminalDelivery && candidate?.artifacts.some(file => /\.(mp4|zip)$/i.test(file.path));
   side.hidden = !inVideo || !(candidate?.choices.length || downloads);
   side.setAttribute('aria-label', downloads ? '视频交付' : '视频审核内容');
   const candidateParent = inVideo ? side : $('#candidate-home');
   if ($('#candidate-panel').parentElement !== candidateParent) candidateParent.append($('#candidate-panel'));
+}
+const formatNames = {portrait:'竖屏 9:16', portrait_3_4:'竖屏 3:4', landscape:'横屏 16:9', square:'方形 1:1'};
+function renderProductionReview(stage, candidate) {
+  const heading = $('#production-heading'), notes = $('#production-notes'), picker = $('#preview-format');
+  const active = keyShotFlow() && (videoStages().includes(stage) || isVideoDelivery(stage));
+  heading.hidden = !active;
+  notes.hidden = !active;
+  $('#feedback').placeholder = !active ? '说说哪里需要调整…' : stage === 6
+    ? '告诉我想调整哪个镜头，也可以修改口播…' : '说说哪里需要调整，可指定镜头或时间段…';
+  if (!active) return;
+  const project = stage <= 7 ? candidate : resultCandidate(7);
+  const preview = isVideoDelivery(stage) ? resultCandidate(8) : candidate;
+  $('#production-title').textContent = stage === 6 ? '关键镜头预览' : stage === 7 ? '制作成片'
+    : stage === 8 ? '成片审核' : candidate ? '已导出成片' : '导出成片';
+  const version = preview && task.candidates.filter(item => item.stage === preview.stage)
+    .findIndex(item => item.candidate_id === preview.candidate_id) + 1;
+  const model = preview?.model || project?.model || (stage === task.stage && task.execution_model);
+  $('#production-meta').textContent = [model, version && 'V' + version, task.plan?.audio_mode === 'silent' && '无声',
+    task.auto_repair && stage === task.stage && `自动返修 ${task.auto_repair.attempt}/2`]
+    .filter(Boolean).join(' · ');
+  picker.hidden = task.formats.length < 2;
+  const formatsKey = [task.task_id, ...task.formats].join('/');
+  if (picker.dataset.task !== formatsKey) {
+    picker.dataset.task = formatsKey;
+    picker.replaceChildren(...task.formats.map(format => new Option(formatNames[format] || format, format)));
+  }
+  const source = project || preview;
+  const key = [task.task_id, stage, preview?.candidate_id, source?.candidate_id].join('/');
+  if (notes.dataset.key === key) {
+    notes.hidden = !notes.childElementCount;
+    return;
+  }
+  notes.dataset.key = key;
+  notes.replaceChildren();
+  function addNote(label, text) {
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    summary.textContent = label;
+    const body = document.createElement('div');
+    body.className = 'candidate-markdown';
+    body.textContent = text;
+    details.append(summary, body);
+    notes.append(details);
+    return body;
+  }
+  const plan = [source, resultCandidate(6)].find(item => item?.artifacts.some(file => file.path.endsWith('/storyboard.md')));
+  const storyboard = plan?.artifacts.find(file => file.path.endsWith('/storyboard.md'));
+  if (storyboard) {
+    const body = addNote('查看完整分镜', '正在载入分镜…');
+    request(`/api/tasks/${task.task_id}/artifacts/${plan.candidate_id}/${storyboard.sha256}`, undefined, true)
+      .then(result => result.text()).then(text => renderMarkdown(body, text))
+      .catch(() => { body.textContent = '分镜载入失败，请刷新重试。'; });
+  }
+  const narration = preview?.narration_revision || source?.narration_revision || resultCandidate(6)?.narration_revision;
+  if (narration) addNote('查看口播修订版 V' + narration.version, narration.content);
+  const report = preview?.review_report || source?.review_report;
+  if (report) {
+    const lines = (report.formats ?? []).map(f =>
+      [`${formatNames[f.format] || f.format} · ${f.shots} 个镜头 · ${Math.round(f.duration_seconds * 100) / 100} 秒 · ${f.captions} 条字幕 · ${f.audio ? '有声' : '无声'}`,
+        '已检查' + f.checks.join('、'), ...(f.warnings ?? []).map(warning => '请复核 ' + warning)].join('\n'));
+    if (report.editorial) {
+      const {model, samples, repairs, summary} = report.editorial;
+      lines.push([model, samples && `抽查 ${samples} 帧`, repairs && `自动返修 ${repairs} 轮`, summary].filter(Boolean).join(' · '));
+    }
+    const warnings = report.formats?.some(f => f.warnings?.length);
+    const label = stage === 6 ? '查看镜头检查结果' : '查看审片报告';
+    addNote(warnings ? label + ' · 有待复核项' : label, lines.join('\n\n'));
+  }
+  notes.hidden = !notes.childElementCount;
+}
+function clearKeyShots() {
+  $('#key-shot-grid').hidden = true;
+  $('#key-shot-grid').replaceChildren();
+  $('#motion-frame').hidden = false;
+}
+function showKeyShots(url, shots, format) {
+  const grid = $('#key-shot-grid');
+  grid.dataset.format = format;
+  grid.replaceChildren(...shots.map((shot, index) => {
+    const figure = document.createElement('figure'), caption = document.createElement('figcaption');
+    const frame = document.createElement('iframe');
+    const src = new URL(url, location.href);
+    src.searchParams.set('key_shot', shot.preview.id);
+    frame.title = `镜头 ${index + 1} · ${shot.name}`;
+    frame.sandbox = 'allow-scripts allow-same-origin';
+    frame.src = src.href;
+    caption.textContent = frame.title;
+    figure.append(frame, caption);
+    return figure;
+  }));
+  grid.hidden = false;
+  $('#motion-frame').hidden = true;
 }
 function taskOptionLabel(task) {
   const start = task.plan?.start_from;
@@ -486,13 +598,14 @@ function renderImportedSource(stage, candidate) {
   const imported = task?.artifacts?.find(artifact => artifact.source === 'user' && artifact.type === source);
   const narration = source === 'narration';
   const revisedNarration = narration && (candidate?.stage === 4 || Boolean(resultCandidate(4)));
+  const productionEdit = stage >= 6 && (candidate?.narration_revision || resultCandidate(7)?.narration_revision || resultCandidate(6)?.narration_revision);
   const inlineNarration = narration && stage === 4 && !revisedNarration;
   renderNarrationSource(inlineNarration ? imported : null);
   panel.hidden = inlineNarration || !imported || !['topic', 'narration'].includes(source);
   const key = !panel.hidden ? `${task.task_id}/${imported.artifact_id}/${imported.version}` : '';
   const currentSource = manualTask() && providedStage(stage) && !revisedNarration;
   if (key) $('#imported-source-label').textContent = narration
-    ? (revisedNarration ? '原始口播稿' : '本次使用的口播稿') : '本次使用的选题';
+    ? (revisedNarration || productionEdit ? '原始口播稿' : '本次使用的口播稿') : '本次使用的选题';
   if (panel.dataset.artifact === key) {
     if (panel.dataset.active !== String(currentSource)) panel.open = currentSource;
     panel.dataset.active = String(currentSource);
@@ -673,7 +786,8 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   approve.hidden = !canApprove;
   if (task.plan) {
     approve.lang = 'zh-CN';
-    approve.textContent = candidate.stage === task.plan.steps.at(-1) ? '确认并完成'
+    approve.textContent = keyShotFlow() && candidate.stage === 6 ? '确认并制作成片'
+      : candidate.stage === task.plan.steps.at(-1) ? '确认并完成'
       : candidate.stage === 8 && task.plan.goal === 'video' ? '确认并导出' : '确认并继续';
   } else {
     approve.lang = 'en';
@@ -776,7 +890,7 @@ function showCandidate(candidate, canApprove, needsChoice = false) {
   $('#artifacts').replaceChildren(...Array.from(downloads.values(), ({file, source}) => {
     const button = document.createElement('button'); button.className = 'button'; button.type = 'button';
     const format = /^video-(.+)\.mp4$/i.exec(file.path)?.[1];
-    const formatLabel = {portrait: '竖屏 9:16', portrait_3_4: '竖屏 3:4', landscape: '横屏 16:9', square: '方形 1:1'}[format];
+    const formatLabel = formatNames[format];
     button.textContent = {'MXStudio.zip':'下载完整材料包 ZIP', 'MXStudio-project.zip':'下载可编辑工程 ZIP'}[file.path]
       ?? (formatLabel ? `下载${formatLabel} MP4` : `下载 ${file.path.split('/').at(-1)}`);
     button.addEventListener('click', () => action(() => downloadArtifact(file, artifact => loadArtifact(artifact, source))));
@@ -823,7 +937,15 @@ function renderRunProgress(stage, reviewing) {
   if (panel.hidden) return;
   const status = $('#run-operation');
   status.hidden = needsLogin;
-  const message = running ? runOperation(task) : interrupted ? statuses[task.status] + '。提交修改意见后继续。' : '';
+  let message = running ? runOperation(task) : interrupted ? statuses[task.status] + '。提交修改意见后继续。' : '';
+  const progress = $('#shot-progress');
+  const shots = keyShotFlow() && running && message.match(/^(\w+) · (正在渲染)?镜头 (\d+)\/(\d+)/);
+  progress.hidden = !shots;
+  if (shots) {
+    progress.max = Number(shots[4]);
+    progress.value = Number(shots[3]) - (shots[2] ? 1 : 0);
+    message = message.replace(shots[1], formatNames[shots[1]] || shots[1]);
+  }
   if (status.textContent !== message) status.textContent = message;
   const draft = running && stage === task.stage
     ? task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress' && event.message.startsWith('实时草稿：'))
@@ -898,7 +1020,10 @@ function render() {
     if (noticeAnchor.nextElementSibling !== message) noticeAnchor.after(message);
   } else if ($('#stage-view').firstElementChild !== message) $('#stage-view').prepend(message);
   const stageError = $('#stage-error');
+  showLunaAction();
   const error = stage === task?.stage && task.error_code !== 'bilibili_login_required' ? task.error : '';
+  $('#retry-production').hidden = !(inVideo && keyShotFlow() && stage === task?.stage &&
+    ['failed', 'interrupted', 'cancelled'].includes(task.status));
   stageError.hidden = !error;
   stageError.textContent = /^三轮独立盲审后仍有标题未通过/.test(error || '')
     ? '选题暂未通过检查。可以在下方补充要求后重新生成。'
@@ -907,6 +1032,7 @@ function render() {
   renderStageReview(stage, reviewing);
   continueForm.hidden = !(task && settings.show(continueForm, next?.goal, task));
   renderImportedSource(stage, visible);
+  renderProductionReview(stage, visible);
   steps();
   renderVideoWorkspace(inVideo, visible, inlineDelivery && !manualTask());
   if (!task) {
@@ -927,26 +1053,39 @@ function render() {
   }
   showFeedbackDraft(task.task_id, feedbackStage(stage));
   if (inVideo) {
-    const format = task.formats[0];
+    const format = (keyShotFlow() && $('#preview-format').value) || task.formats[0];
     if (demo) {
       showDemoMotion(stage, format);
       return;
     }
     const early = task.workflow === workflow && [5, 6].includes(stage);
     const production = resultCandidate(7);
-    const sampleRun = stage === 6 && task.video_flow === 'mx-studio-short-preview'
+    const sampleRun = stage === 6 && (task.video_flow === 'mx-studio-short-preview' || keyShotFlow())
       ? (task.stage === 6 ? task.run_id : visible?.preview_run) : null;
     const run = sampleRun || (early ? `draft-${stage}` : task.workflow !== workflow ? 'legacy' : task.stage === 7 ? task.run_id : production?.preview_run);
-    const key = [task.task_id,run,format].join('/');
+    const shotRevision = stage === 6 && keyShotFlow() && visible?.motion_revisions?.[format];
+    const reviewRevision = keyShotFlow() && stage >= 8 && resultCandidate(8)?.motion_revisions?.[format];
+    const key = [task.task_id,run,format,shotRevision,reviewRevision].join('/');
     if (motionTask !== key) {
       motionTask = key;
+      clearKeyShots();
       $('#motion-frame').removeAttribute('src');
       $('#motion-error').textContent = '';
-      request(`/api/tasks/${task.task_id}/motion`, {format, ...(early ? {view_stage:stage} : {})}).then(result=>{
-        if (motionTask === key) $('#motion-frame').src = result.url;
+      const base = `/api/tasks/${task.task_id}`;
+      request(base + '/motion', {format, ...(early ? {view_stage:stage} : {})}).then(async result=>{
+        if (motionTask !== key) return;
+        if (shotRevision) {
+          const {progress} = await request(base + '/motion-state?view_stage=6&format=' + encodeURIComponent(format)).catch(() => ({}));
+          if (motionTask !== key) return;
+          if (progress?.preview?.id === shotRevision && progress.shots?.length === 3) {
+            showKeyShots(result.url, progress.shots, format);
+            return;
+          }
+        }
+        $('#motion-frame').src = result.url;
       }).catch(error=>{if (motionTask === key) { $('#motion-error').textContent=error.message; motionTask=null; }});
     }
-  } else if (demo && motionTask) {
+  } else if (motionTask) {
     motionTask = null;
     $('#motion-frame').removeAttribute('src');
   }
@@ -959,10 +1098,13 @@ async function refresh(id) {
   lastEvent = eventId;
   if (refreshError && $('#notice').textContent === refreshError) notice();
   refreshError = null;
+  const statusChanged = task?.task_id === id && task.status !== result.task.status;
   task = result.task;
   const option = [...$('#task-list').options].find(option => option.value === id);
   if (option) option.textContent = taskOptionLabel(task);
   render();
+  if (statusChanged && !viewedStage && keyShotFlow() && task.stage >= 6 && ['waiting','failed'].includes(task.status))
+    resetStageScroll();
 }
 function scheduleRefresh(id, delay = 80) {
   clearTimeout(refreshTimer);
@@ -1029,8 +1171,29 @@ async function selectTask(id) {
   $('#task-list').value = id;
 }
 $('#choices').onchange = () => previewSelectedStyle();
+$('#preview-format').onchange = () => render();
+$('#take-with-luna').onclick = () => action(async () => {
+  const {task_id:id, run_id} = task;
+  await request(`/api/tasks/${id}/take-with-luna`, {run_id});
+  await refresh(id);
+});
+$('#retry-production').onclick = () => action(async () => {
+  const {task_id:id, run_id, revision, stage} = task;
+  await request(`/api/tasks/${id}/retry`, {run_id, revision, target_stage:stage});
+  await refresh(id);
+  await taskList();
+  resetStageScroll();
+});
 $('#motion-frame').onload = () => { motionRateSaving = false; previewSelectedStyle(); };
 window.addEventListener('message', event => {
+  if (event.data?.type === 'mxstudio-shot-playing') {
+    const frames = [...document.querySelectorAll('#key-shot-grid iframe')];
+    if (frames.some(frame => frame.contentWindow === event.source)) {
+      for (const frame of frames) if (frame.contentWindow !== event.source)
+        frame.contentWindow.postMessage({type:'mxstudio-shot-pause'}, '*');
+    }
+    return;
+  }
   if (event.source !== $('#motion-frame').contentWindow || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin) ||
       event.data?.type !== 'mxstudio-playback-rate-saving') return;
   motionRateSaving = event.data.saving === true;

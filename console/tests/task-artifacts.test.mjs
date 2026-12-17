@@ -37,7 +37,7 @@ test('the requested goal plans only its needed capabilities and selected review 
   assert.deepEqual(createTaskPlan({...topic, goal:'narration'}).plan.steps, [4]);
   const narration = {inputs:[{type:'narration', content:'原稿'}], goal:'video'};
   assert.deepEqual(createTaskPlan(narration).plan,
-    {start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview'], audio_mode:'generate'});
+    {start_from:'narration', goal:'video', steps:[6,7,8,9], review_points:['short_preview','final_preview'], audio_mode:'generate'});
   assert.deepEqual(createTaskPlan({...narration, review_points:['short_preview']}).plan.steps, [6,7,8,9]);
   assert.throws(() => createTaskPlan({...narration, goal:'topics'}), /无法满足/);
   assert.throws(() => createTaskPlan({start_from:'narration', goal:'video'}), /提供口播稿/);
@@ -49,7 +49,7 @@ test('the requested goal plans only its needed capabilities and selected review 
 test('imported narration is preserved and can be used in a fork without past approvals', t => {
   const store = temporaryStore(t);
   const original = '\n  原稿留有空格和换行。\r\n  请保留这些内容。\n';
-  const task = store.create({start_from:'narration', goal:'video', platforms:[], inputs:[{type:'narration', content:original}]});
+  const task = store.create({start_from:'narration', goal:'video', review_points:['final_preview'], platforms:[], inputs:[{type:'narration', content:original}]});
   assert.equal(task.stage, 7);
   assert.deepEqual(task.decisions, []);
   assert.deepEqual(task.candidates, []);
@@ -192,7 +192,7 @@ test('feedback revises an imported manual narration and Continue binds only the 
 
 test('feedback revising an explicit imported script retains its video goal', t => {
   const store = temporaryStore(t);
-  const task = store.create({goal:'video', inputs:[{type:'narration', content:'原稿'}]});
+  const task = store.create({goal:'video', review_points:['final_preview'], inputs:[{type:'narration', content:'原稿'}]});
   const id = task.task_id;
   const video = store.start(id);
   const revision = store.feedback(id, {run_id:video.run_id, revision:video.revision, target_stage:4, message:'补充一句说明'});
@@ -211,7 +211,7 @@ test('feedback revising an explicit imported script retains its video goal', t =
 
 test('a direct video fork and revision preserve validated preview inputs without adding approvals', t => {
   const store = temporaryStore(t);
-  const id = store.create({goal:'video', audio_mode:'silent', inputs:[{type:'narration', content:'原稿'}]}).task_id;
+  const id = store.create({goal:'video', review_points:['final_preview'], audio_mode:'silent', inputs:[{type:'narration', content:'原稿'}]}).task_id;
   const production = store.start(id);
   const format = production.formats[0];
   const root = path.join(store.directory(id), 'preview', production.run_id, format);

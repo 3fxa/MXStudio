@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { loadChromium, launch } from '../../vendor/motion-showreel/scripts/lib/browser.mjs';
+import { createProgressServer, updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
+import { createEditorServer } from '../../vendor/motion-showreel/scripts/editor.mjs';
+import { adaptWorkbenchEditor, createMotionProject, createSceneEditor } from '../scripts/motion-project.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 
 const consoleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +19,25 @@ const candidate = (stage, content, choices = []) => ({
   candidate_id:`candidate-${stage}`, stage, revision:stage, summary:`阶段 ${stage}`,
   content, choices, artifacts:[], sha256:'a'.repeat(64),
 });
+
+async function samplePlayers(t, shots) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-key-shots-'));
+  const playback = () => ({rate:1, editable:true});
+  const server = await createProgressServer(root, {}, (directory, options) =>
+    createSceneEditor(createEditorServer, directory, {...options, readOnly:true, playbackSettings:playback}));
+  t.after(async () => { await server.close(); fs.rmSync(root, {recursive:true, force:true}); });
+  adaptWorkbenchEditor(server.server, ['/', '/progress'], playback);
+  fs.writeFileSync(path.join(root, 'scene.js'), 'export function createScene({ctx}) {return {render(t) {ctx.fillRect(t,0,20,20);}}}');
+  const plan = {schema_version:2, engine:'mx-studio', width:96, height:128, fps:4, scene:'scene.js', assets:[],
+    shots:shots.map(({name}) => ({name, seconds:4, captions:[[0,4,name]]}))};
+  for (const [index, shot] of shots.entries()) {
+    const directory = `.showreel-progress/revisions/${shot.preview.id}/project`;
+    Object.assign(shot.preview, {directory, shot:shot.id, name:shot.name, stage:'scenes', final:false});
+    createMotionProject(path.join(root, directory), root, plan, {start:index * 4, shots:[plan.shots[index]]});
+  }
+  updateProgress(root, {stage:'scenes', status:'waiting'}, {shots});
+  return server.url;
+}
 
 test('previous stages can be browsed without approving or losing the current stage', async t => {
   const topicMarkdown = [
@@ -91,6 +114,13 @@ test('previous stages can be browsed without approving or losing the current sta
   const attachmentRoute = (result, file) => `/api/tasks/${taskId}/artifacts/${result.candidate_id}/${file.sha256}`;
   const reviewedRevision = '1000-0123abcd';
   const reviewedMotion = `/motion/scene/index.html?revision=${reviewedRevision}`;
+  const shots = ['问题引入', '核心机制', '结构对比'].map((name,index) => ({
+    name, id:'s' + (index + 1), preview:{id:`100${index}-0123abcd`},
+  }));
+  let sampleUrl;
+  const sample = {...candidate(6, '关键镜头就绪'), run_id:'video-run', model:'gpt-6-luna',
+    motion_revisions:{portrait_3_4:'1003-0123abcd'}, artifacts:[{path:'motion/video-run/storyboard.md',sha256:'f'.repeat(64)}],
+    narration_revision:{version:2,content:'用一个例子解释缓存命中。'}};
   let eventStream, refreshFailures = 0, failReveal = false;
   const server = http.createServer((req,res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -110,8 +140,9 @@ test('previous stages can be browsed without approving or losing the current sta
           artifacts:[{artifact_id:narrationId, type:'narration', source:'user', version:1}],
         });
         if (url.pathname.endsWith('/continue') && task.stage === 4) {
-          Object.assign(task, {stage:7, status:'running', run_id:'video-run', revision:1, formats:request.body.formats, next:null});
-          Object.assign(task.plan, {goal:'video', steps:[7,8,9], review_points:request.body.review_points});
+          Object.assign(task, {stage:6, video_flow:'mx-studio-key-shots', status:'running', run_id:'video-run',
+            execution_model:'gpt-6-luna', revision:1, formats:request.body.formats, next:null});
+          Object.assign(task.plan, {goal:'video', steps:[6,7,8,9], review_points:request.body.review_points});
         } else if (url.pathname.endsWith('/continue') && task.stage === 9) {
           Object.assign(task, {stage:10, status:'running', run_id:'publishing-run', revision:2, platforms:request.body.platforms, next:null});
           Object.assign(task.plan, {goal:'publishing_materials', steps:[7,8,9,10]});
@@ -131,13 +162,19 @@ test('previous stages can be browsed without approving or losing the current sta
       return;
     }
     if (url.pathname === '/api/agent/session') return res.end(JSON.stringify({providers:[{id:'host',available:true}]}));
-    if (url.pathname === '/api/host/models') return res.end(JSON.stringify({current_model:null, models:[], selected_model:null}));
+    if (url.pathname === '/api/host/models') return res.end(JSON.stringify(task.video_flow === 'mx-studio-key-shots'
+      ? {current_model:null, models:['gpt-6-luna'], selected_model:'gpt-6-luna', automatic_luna:true}
+      : {current_model:null, models:[], selected_model:null}));
     if (url.pathname === '/api/tasks') return res.end(JSON.stringify({tasks:[task]}));
     if (url.pathname === `/api/tasks/${taskId}/motion`) {
+      if (task.stage === 6 && sampleUrl) return res.end(JSON.stringify({url:sampleUrl}));
       const publishedPreview = task.plan && task.candidates.some(item =>
         item.stage === 8 && item.motion_revisions?.portrait_3_4 === reviewedRevision);
       return res.end(JSON.stringify({url:publishedPreview ? reviewedMotion : '/motion/scene/index.html'}));
     }
+    if (url.pathname === `/api/tasks/${taskId}/motion-state`)
+      return res.end(JSON.stringify({progress:{shots, preview:{id:sample.motion_revisions.portrait_3_4}}}));
+    if (url.pathname === attachmentRoute(sample, sample.artifacts[0])) return res.end('## 完整分镜\n\n用缓存命中引入。');
     if (url.pathname === `/api/tasks/${taskId}`) {
       if (refreshFailures > 0) {
         refreshFailures--;
@@ -699,27 +736,72 @@ test('previous stages can be browsed without approving or losing the current sta
   assert.equal(requests.some(request => request.path.endsWith('/continue')), false);
   assert.equal(await page.getByLabel('配音', {exact:true}).inputValue(), 'generate');
   const advance = page.getByRole('button', {name:'下一步',exact:true});
-  await page.getByLabel('整片预览', {exact:true}).check();
+  assert.ok(await page.getByLabel('3 个关键镜头', {exact:true}).isChecked());
+  assert.ok(await page.getByLabel('成片审核', {exact:true}).isChecked());
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/continue') && response.ok()),
     advance.click(),
   ]);
   assert.deepEqual(requests.find(request => request.path.endsWith('/continue')).body, {
-    run_id:null, revision:0, formats:['portrait_3_4'], review_points:['final_preview'], audio_mode:'generate',
+    run_id:null, revision:0, formats:['portrait_3_4'], review_points:['short_preview','final_preview'], audio_mode:'generate',
   });
   await currentStep.filter({hasText:'视频制作'}).waitFor();
   assert.deepEqual(await page.locator('#steps button').allTextContents(), ['01资料输入', '02选题', '03研究与计划', '✓口播稿', '05视频制作', '06发布材料']);
 
   await page.setViewportSize({width:1280,height:720});
-  const project = {...candidate(7,'动画完成'), preview_run:'project-run'};
+  await page.locator('#production-meta').getByText('gpt-6-luna').waitFor();
+  sampleUrl = await samplePlayers(t, shots);
+  Object.assign(task, {status:'waiting', candidate:sample, candidates:[sample]});
+  await page.reload();
+  const sampleButton = page.getByRole('button', {name:'确认并制作成片'});
+  await sampleButton.waitFor();
+  await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0]?.text === 'gpt-6-luna · 自动执行');
+  const sampleGrid = page.locator('#key-shot-grid');
+  await sampleGrid.waitFor();
+  assert.equal(await sampleGrid.locator('iframe').count(), 3);
+  for (const shot of shots) {
+    const player = sampleGrid.frameLocator(`iframe[src*="key_shot=${shot.preview.id}"]`);
+    await player.locator('.key-shot-player #play:enabled').waitFor({timeout:15000});
+    await player.frameLocator('#scene').locator('#caption').filter({hasText:shot.name}).waitFor();
+    await sampleGrid.getByText(shot.name).waitFor();
+  }
+  const keyPlayers = sampleGrid.frameLocator('iframe');
+  await keyPlayers.first().getByRole('button', {name:'播放', exact:true}).click();
+  await keyPlayers.first().getByRole('button', {name:'暂停', exact:true}).waitFor();
+  await keyPlayers.nth(1).getByRole('button', {name:'播放', exact:true}).click();
+  await keyPlayers.first().getByRole('button', {name:'播放', exact:true}).waitFor();
+  await page.setViewportSize({width:360,height:800});
+  const narrowConfirm = await sampleButton.boundingBox();
+  assert.ok(narrowConfirm.x >= 0 && narrowConfirm.x + narrowConfirm.width <= 360 && narrowConfirm.y + narrowConfirm.height <= 800);
+  await page.setViewportSize({width:1280,height:720});
+  assert.equal(await page.locator('#motion-frame').isVisible(), false);
+  assert.equal(await downloadActions.count(), 0);
+  await page.getByText('查看完整分镜', {exact:true}).click();
+  await page.getByText('用缓存命中引入。', {exact:true}).waitFor();
+  await page.getByText('查看口播修订版 V2', {exact:true}).click();
+  await page.getByText(sample.narration_revision.content, {exact:true}).waitFor();
+  assert.equal(await page.locator('#imported-source-label').textContent(), '原始口播稿');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/approve') && response.ok()),
+    sampleButton.click(),
+  ]);
+  assert.equal(requests.findLast(request => request.path.endsWith('/approve')).body.candidate_id, sample.candidate_id);
+  const project = {...candidate(7,'动画完成'), model:'gpt-6-luna', preview_run:'project-run'};
   const previewResult = {...candidate(8,'整片可预览'), preview_run:project.preview_run,
+    review_report:{formats:[{format:'portrait_3_4',shots:12,duration_seconds:95,captions:35,audio:true,
+      checks:['字幕时段'], warnings:['检查第 3 镜头']}],editorial:{model:'gpt-6-luna', summary:'已检查代表画面。'}},
     motion_revisions:{portrait_3_4:reviewedRevision}};
-  Object.assign(task, {stage:8, status:'waiting', candidate:previewResult, candidates:[project, previewResult],
+  Object.assign(task, {stage:8, status:'waiting', candidate:previewResult, candidates:[sample,project,previewResult],
+    decisions:[{stage:6,candidate_id:sample.candidate_id}],
     accepted:[{stage:7, candidate_id:project.candidate_id, source:'workflow'}]});
   await page.reload();
   await page.getByRole('button', {name:'确认并导出'}).waitFor();
   const reviewedFrame = page.locator(`#motion-frame[src="${reviewedMotion}"]`);
   await reviewedFrame.waitFor();
+  await page.getByText('查看审片报告 · 有待复核项').click();
+  await page.locator('#production-notes').getByText(/已检查代表画面/).waitFor();
+  assert.match(await page.locator('#production-notes').textContent(), /检查第 3 镜头/);
+  assert.equal(await sampleGrid.isVisible(), false);
 
   task.candidates.push(exported);
   task.accepted.push({stage:9, candidate_id:exported.candidate_id, source:'workflow'});

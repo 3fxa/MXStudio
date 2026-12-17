@@ -1,5 +1,9 @@
 import { workflow } from '../public/production-workflow.mjs';
 
+export const keyShotFlow = 'mx-studio-key-shots';
+export const hasMotionSample = task => task.video_flow === keyShotFlow || task.video_flow === 'mx-studio-short-preview';
+const videoReviews = ['short_preview','final_preview'];
+
 const capabilities = {
   course_outline: {stage:1, needs:['course_source']},
   topics: {stage:2, needs:['course_outline']},
@@ -60,7 +64,7 @@ export function createTaskPlan(input) {
     inputs[0].content.trim(), `请提供${startFrom === 'narration' ? '口播稿' : '已选题目'}`);
 
   const review = input.review_points ?? (!manual && startFrom === 'course' && goal === 'publishing_materials'
-    ? reviewNames.filter(name => name !== 'course_outline') : ['final_preview']);
+    ? reviewNames.filter(name => !['course_outline','editable_project'].includes(name)) : videoReviews);
   check(Array.isArray(review) && review.every(name => reviewNames.includes(name)), '确认节点无效');
   const videoGoal = goal === 'video' || goal === 'publishing_materials';
   check(input.audio_mode === undefined ||
@@ -136,7 +140,7 @@ export function extendManualPlan(plan, target, input) {
     next.steps.push(target.stage);
     return next;
   }
-  const review = input.review_points ?? ['final_preview'];
+  const review = input.review_points ?? videoReviews;
   check(Array.isArray(review) && review.every(name => ['short_preview','editable_project','final_preview'].includes(name)), '确认节点无效');
   const audio = input.audio_mode ?? plan.audio_mode ?? (plan.start_from === 'narration' ? 'generate' : undefined);
   check(audio === undefined || ['generate','silent'].includes(audio), '配音设置无效');

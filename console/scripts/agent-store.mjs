@@ -6,10 +6,10 @@ import { EventEmitter } from 'node:events';
 import { maxSourceBytes, maxSourceFiles, maxTaskRequestLength, persistedWorkflow, taskRequestLimitMessage, workflow } from '../public/production-workflow.mjs';
 import { courseSubtitleFiles, hasSubtitleCues } from './course-input.mjs';
 import { createMaterials, validateStage, validateVideoDelivery } from './materials.mjs';
-import { createTaskPlan, extendManualPlan, initialStage, nextManualGoal, nextStage, publishingStage,
+import { createTaskPlan, extendManualPlan, initialStage, nextManualGoal, nextStage, hasMotionSample, keyShotFlow, publishingStage,
   reachedStage, requiresReview, rewindPlan, videoExportOnly } from './task-plan.mjs';
 import { acceptArtifacts, addCandidateArtifacts, addProvidedArtifact, addSelectedTopic, artifactRef, boundInputs, digest,
-  importedNarration, narrationRevisionRef } from './task-artifacts.mjs';
+  candidateNarration, importedNarration, narrationRevisionRef, restoreNarration } from './task-artifacts.mjs';
 import { validPathComponent } from './runtime-paths.mjs';
 import { updateProgress } from '../../vendor/motion-showreel/scripts/lib/editor-progress.mjs';
 import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
@@ -98,6 +98,15 @@ export function readNarration(task, directory) {
     item.confirmation_status !== 'pending' && (!narrationRefs?.length || narrationRefs.some(ref => matchesArtifact(ref, item))));
   requireThat(artifact || !narrationRefs?.length, '本轮绑定的口播版本不可用');
   if (!artifact) return readApprovedNarration(task, directory);
+  if (artifact.candidate_id && [6,7].includes(artifact.stage)) {
+    const candidate = selectedCandidate(task, artifact.stage);
+    requireThat(candidate && candidate.candidate_id === artifact.candidate_id &&
+      candidate.artifacts.some(file => file.path === `motion/${candidate.run_id}/narration.md` && file.sha256 === artifact.sha256),
+      '成片口播版本与工程不符', 409);
+    const bytes = fs.readFileSync(safeFile(directory, `candidates/${candidate.candidate_id}/${artifact.sha256}`));
+    requireThat(digest(bytes) === artifact.sha256, '成片口播快照内容发生变化', 409);
+    return {candidate, artifact, bytes};
+  }
   if (artifact.candidate_id) {
     const selected = readApprovedNarration(task, directory);
     requireThat(selected?.candidate.candidate_id === artifact.candidate_id && selected.artifact.sha256 === artifact.sha256,
@@ -156,7 +165,7 @@ function selectionRecord(task, candidate, {choice = '', note = '', source}) {
 
 function advanceTask(task) {
   const next = nextStage(task);
-  if (task.stage === 4 && importedNarration(task)) delete task.run_inputs;
+  if ((task.stage === 4 && importedNarration(task)) || (task.video_flow === keyShotFlow && [6,7].includes(task.stage))) delete task.run_inputs;
   task.candidate = null;
   if (next === undefined) {
     task.status = 'complete';
@@ -356,6 +365,7 @@ export class TaskStore extends EventEmitter {
     task.artifacts = [];
     if (configuration) {
       task.plan = configuration.plan;
+      task.video_flow = keyShotFlow;
       task.stage = initialStage(task.plan);
       task.accepted = [];
       if (!task.plan.steps.length) task.status = 'complete';
@@ -413,6 +423,7 @@ export class TaskStore extends EventEmitter {
     if (target.goal === 'publishing_materials') requireThat(selectedCandidate(task, 9), '缺少本次视频导出结果', 409);
     return {duplicate:false, task:this.change(id, 'continued', current => {
       if (topics) addSelectedTopic(current, topics, choice);
+      if (target.goal === 'video') current.video_flow = keyShotFlow;
       current.plan = plan;
       current.stage = plan.steps[task.plan.steps.length];
       current.formats = nextFormats;
@@ -468,6 +479,7 @@ export class TaskStore extends EventEmitter {
       task.artifacts = parent.artifacts.filter(artifact => artifact.source === 'user' ||
         inherited.has(artifact.candidate_id));
     }
+    if (task.video_flow === keyShotFlow) restoreNarration(task);
     this.event(task, 'forked', { provenance });
     const staging = fs.mkdtempSync(path.join(this.root, '.fork-'));
     try {
@@ -483,12 +495,28 @@ export class TaskStore extends EventEmitter {
       requireThat(['idle', 'failed', 'interrupted', 'cancelled'].includes(task.status), '当前状态不能启动', 409);
       if (task.workflow === workflow && task.stage === 2) task.topic_count = requestedTopicCount(task);
       task.provider = 'host'; task.run_id = randomUUID(); task.revision++; task.status = 'running'; task.candidate = null; task.error = null;
+      delete task.execution_model;
       task.run_inputs = boundInputs(task);
       if (task.run_inputs.length) data.input_refs = task.run_inputs;
       delete task.error_code;
     }, data);
   }
   current(task, runId) { requireThat(task.status === 'running' && task.run_id === runId, '执行已结束或版本已过期', 409); }
+  claim(id, runId, model) {
+    return this.change(id, 'progress', task => {
+      this.current(task, runId);
+      task.execution_model = model;
+    }, {message:model + ' 已接手本阶段', client_event_id:'model-claimed', model});
+  }
+  repair(id, runId, message) {
+    const prior = this.get(id).auto_repair?.attempt ?? 0;
+    if (prior >= 2) return this.fail(id, runId, '两轮自动返修后仍需处理：' + message);
+    return this.change(id, 'advanced', task => {
+      this.current(task, runId);
+      task.auto_repair = {attempt:prior + 1, run_id:runId, message:message.slice(0, 3000)};
+      task.status = 'idle';
+    }, {message:'自动返修 ' + (prior + 1) + '/2 · ' + message.slice(0, 500), repair:true});
+  }
   progress(id, runId, data) {
     const message = textField(data.message, 4000);
     const clientId = textField(data.client_event_id, 128);
@@ -535,7 +563,11 @@ export class TaskStore extends EventEmitter {
         ...(media?.outputs.filter(file => file.source === relative) || [])]);
     if (media) descriptors.push(...media.outputs.filter(file => !file.source));
     const files = descriptors.map(({path:relative,file}) => {
-      requireThat(fs.statSync(file).size <= 64 * 1024 * 1024, '单个附件不能超过64MB');
+      // A workbench archive contains one frozen runtime and soundtrack per format.
+      // Keep the total limit, and keep the per-file limit on all authored inputs.
+      const archive = videoDelivery && relative === 'MXStudio-project.zip' &&
+        media?.outputs.some(output => output.path === relative && output.file === file);
+      requireThat(archive || fs.statSync(file).size <= 64 * 1024 * 1024, '单个附件不能超过64MB');
       totalBytes += fs.statSync(file).size;
       requireThat(totalBytes <= 256 * 1024 * 1024, '附件总量不能超过256MB');
       const bytes = fs.readFileSync(file), sha256 = digest(bytes);
@@ -555,8 +587,8 @@ export class TaskStore extends EventEmitter {
           (!/^course\/[a-f0-9-]{36}\//.test(file.path) || file.path.startsWith('course/' + runId + '/')) &&
           /\.(?:md|markdown|txt)$/i.test(file.path) && file.bytes.toString('utf8').trim()), '请提交本轮资料正文，文件缺失或内容为空');
       }
-      if (task.stage >= 7 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) requireThat(media, '需要本机制作器完成渲染校验');
-      if (task.stage === 7 || task.stage === 8 || (task.stage === 6 && task.video_flow === 'mx-studio-short-preview')) {
+      if (task.stage >= 7 || (task.stage === 6 && hasMotionSample(task))) requireThat(media, '需要本机制作器完成渲染校验');
+      if (task.stage === 7 || task.stage === 8 || (task.stage === 6 && hasMotionSample(task))) {
         for (const format of task.formats) {
           const root = path.join(this.directory(id),'preview',media.previewRun,format);
           const status = JSON.parse(fs.readFileSync(safeFile(root,'.showreel-progress/status.json'),'utf8'));
@@ -597,12 +629,23 @@ export class TaskStore extends EventEmitter {
     if (media) { candidate.motion_revisions = media.revisions; candidate.preview_run = media.previewRun; }
     if (model) candidate.model = model;
     if (agentId) candidate.agent_id = agentId;
+    if (task.video_flow === keyShotFlow && [6,7,8].includes(task.stage)) {
+      const project = task.stage === 8 && selectedCandidate(task, 7);
+      const revision = task.stage === 8 ? project?.narration_revision ?? selectedCandidate(task, 6)?.narration_revision
+        : candidateNarration(task, files);
+      if (revision) candidate.narration_revision = revision;
+      if (project?.model) candidate.model = project.model;
+      const report = media?.review_report ?? project?.review_report;
+      if (report) candidate.review_report = {...report,
+        ...(project?.review_report?.editorial && {editorial:project.review_report.editorial})};
+    }
     if (draft) candidate.xhs_draft = draft;
     if (receipt) candidate.draft_receipt = receipt;
     candidate.sha256 = digest(JSON.stringify(candidate));
     const review = requiresReview(task);
     const event = review ? 'candidate' : nextStage(task) === undefined ? 'completed' : 'advanced';
     return this.change(id, event, current => {
+      delete current.auto_repair;
       current.candidates.push(candidate);
       if (current.workflow === workflow) {
         current.artifacts ??= [];
@@ -672,6 +715,8 @@ export class TaskStore extends EventEmitter {
       task.decisions = task.decisions.filter(d => d.stage < target);
       if (task.accepted) task.accepted = task.accepted.filter(item => item.stage < target);
       for (const artifact of task.artifacts || []) if (artifact.stage >= target) artifact.state = 'stale';
+      if (task.video_flow === keyShotFlow) restoreNarration(task);
+      delete task.auto_repair;
       if (task.plan) task.plan = rewindPlan(task.plan, target);
       if (original && !task.plan.steps.includes(4)) task.plan = {...task.plan, steps:[4, ...task.plan.steps]};
       task.stage = target; task.status = 'cancelled'; task.candidate = null;

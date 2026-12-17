@@ -31,7 +31,7 @@ CLI 自动读取工作台的本机连接信息。直接使用 HTTP 的宿主也�
   "goal": "video",
   "formats": ["portrait_3_4"],
   "audio_mode": "generate",
-  "review_points": ["final_preview"]
+  "review_points": ["short_preview", "final_preview"]
 }
 ```
 
@@ -63,9 +63,18 @@ Hermes 启动或复用时带 `--hermes`。启动器检测到 `HERMES_SESSION_ID`
 
 各 Agent 阶段由 Hermes 自动领取，每个阶段创建独立 ACP 会话，补充资料和输出纠正沿用同一会话。工作台保存会话 ID，校验交付物并管理用户确认。Hermes 自主选择工具、Skill、子 Agent 和检查方式，实际可用能力取决于本机 ACP 配置。工作台不传工具白名单，不禁用规则或记忆。默认不限制会话时长，启动服务前可用 `MXSTUDIO_HERMES_TIMEOUT_MS` 设置毫秒数（1 到 2147483647）。
 支持 `accept_edits` 时使用该模式，以便写入任务文件。额外授权请求会停止本轮，由用户在 Hermes 中处理后重试。选择外部宿主模型后由对应宿主领取。手动模式下页面若显示「待领取」，将页面给出的任务编号发回启动工作台的会话即可，无需重复创建。
+
+## Luna 自动执行
+
+在“跟随当前会话”模式下启动的任务若还在等 Agent 领取，可先选择自动执行模型，再点“让 Luna 接手当前步骤”。已经领取的阶段由原执行者完成，切换模型只影响后续步骤。
+
+制作[结构化分镜](../console/scripts/storyboard-format.md)时，在本轮工作目录运行 `node <MXStudio>/console/scripts/check-storyboard.mjs` 检查拍号、组件输入、字幕与音频版本。确认后导出的 ZIP 保留原始分镜和展开关键镜头后的 `storyboard.resolved.json`，可据此逐镜返修。混合绘制模块、配音和编译后的每种画幅清单在 `source/` 中。
+
+本机安装并登录 Codex CLI 后，用 `node scripts/start.mjs --background --port 0 --luna` 开启。新启动的模型任务使用 gpt-6-luna，工作台保留确认与导出权限。资料整理与选题分别使用全新的临时会话。选题只读，制作文件时使用 workspace-write，审片另开只读会话，采样每画幅首尾及中间镜头，最多 12 帧。自动返修最多两轮，检查失败保留草稿并指出问题。抽帧不能代替连续观看和试听。切回跟随会话后，新任务由外部 Agent 领取。
+
 ## 视频制作工具与抽帧
 
-第 6 步先提交可播放短段，用户在网页确认风格。第 7 步沿用已确认的工程快照制作完整场景。宿主可在任务工作目录运行下列命令抽帧，输出的 PNG 用于核查画面。
+新任务的第 6 步提交三个动态关键镜头，第 7 步复用已确认工程库和模块生成整片。按[结构化分镜](../console/scripts/storyboard-format.md)提交 storyboard.json，运行 `node <运行时目录>/console/scripts/check-storyboard.mjs` 可在任务 workspace 只读校验。特殊项目仍可直接提供 v2 工程。宿主可在任务工作目录运行下列命令抽帧，输出的 PNG 用于核查画面。
 
 ```sh
 node <运行时目录>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径> [全片秒数...]

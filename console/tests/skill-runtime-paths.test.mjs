@@ -55,7 +55,7 @@ test('local launches open the system browser once, including on reuse, unless su
   const link = lines[0].match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}$/)?.[0];
   assert.ok(link);
   assert.deepEqual(lines, [lines[0], JSON.stringify([command, link])]);
-  assert.deepEqual(run('--background', '--open'), lines);
+  assert.deepEqual(run('--background', '--open', '--luna'), lines);
   assert.deepEqual(run('--background', '--no-open'), [lines[0]]);
   assert.deepEqual(run('--port', '0').slice(-1), [lines[0]]);
 });
