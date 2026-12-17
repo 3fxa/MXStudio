@@ -164,9 +164,9 @@ test('automatic Hermes shares the task session and tools from QR login through n
       fs.writeFileSync(path.join(opts.cwd,file),calls.length === 2 ? '未分章' : '## 开篇\n\n这是一段原话。');
       result = {kind:'candidate',summary:'资料整理',choices:[],artifacts:[file],
         content:'**内容名称**：开场视频\n**一句话介绍**：介绍本期主题。\n\n## 内容大纲\n1. **开篇**\n   主讲人提出本期问题。'};
-    } else if (calls.length === 6) {
+    } else if (calls.length === 6 || calls.length === 7) {
       result = {kind:'candidate',summary:'调研',content:'计划围绕选中的标题展开',choices:[],artifacts:[]};
-    } else if (calls.length === 7) {
+    } else if (calls.length === 8) {
       fs.writeFileSync(path.join(opts.cwd,'narration.md'),'这是口播正文。');
       result = {kind:'candidate',summary:'口播稿',content:'完成口播稿',choices:[],artifacts:['narration.md']};
     } else if (calls.length >= 4) {
@@ -202,10 +202,13 @@ test('automatic Hermes shares the task session and tools from QR login through n
   const narration = await advance({});
   assert.equal(narration.status,'complete',narration.error);
   assert.match(calls[6].prompt,/计划围绕选中的标题展开/);
+  assert.match(calls[6].prompt,/本轮只交付口播稿/);
+  assert.ok(narration.events.some(e=>/上一步的研究计划.*narration\.md.*补交/.test(e.message)));
+  assert.deepEqual(calls[7].args,calls[6].args);
   assert.deepEqual(narration.candidates.map(c=>c.agent_id),Array(4).fill('task-session'));
   const videoTask = await advance({audio_mode:'silent',review_points:[]});
   assert.equal(videoTask.events.at(-1).client_event_id,'host-ready');
-  assert.equal(calls.length,7);
+  assert.equal(calls.length,8);
   assert.ok(!calls[0].args.includes('--resume'));
   for (const {args,cwd} of calls) {
     assert.equal(cwd,store.workspace(id));

@@ -99,6 +99,12 @@ export class HostRunner extends StageRunner {
         frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
         break;
       } catch (error) {
+        if (error.code === 'MISSING_ARTIFACTS' && !revision) {
+          progress(error.message + '正在请 Hermes 补交。', 'artifact-revision');
+          revision = '\n上次提交未通过。' + error.message +
+            '请先用文件工具核对本轮正文，补写缺失的文件，将相对路径列入 artifacts 后重新提交。无法完成请返回 blocked 并说明原因。';
+          continue;
+        }
         if (error.code === 'READING_FORMAT' && readingRevisions < 2) {
           readingRevisions++;
           progress('正在核对目录并整理正文段落', 'reading-revision-' + readingRevisions);

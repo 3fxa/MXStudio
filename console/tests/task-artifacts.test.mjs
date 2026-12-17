@@ -21,6 +21,28 @@ function candidate(fields = {}) {
   return {kind:'candidate', summary:'本轮交付', content:'生成的 Markdown 正文', choices:[], artifacts:[], ...fields};
 }
 
+test('Hermes gets one correction for missing narration and reports the actual remaining gap', async t => {
+  const store = temporaryStore(t);
+  const {task_id:id} = store.create({goal:'narration', inputs:[{type:'topic', content:'缓存'}]});
+  const runner = new HostRunner({store,repositoryRoot:path.resolve(import.meta.dirname,'../..')});
+  const prompts = [];
+  runner.executeHermes = async (job,{prompt}) => {
+    prompts.push(prompt);
+    if (prompts.length === 2) fs.writeFileSync(path.join(job.stage.workspace,'narration.md'),'本轮口播正文');
+    return {agentId:'writing-session',model:'fixture',
+      result:candidate({artifacts:prompts.length === 1 ? ['narration.md'] : []})};
+  };
+  runner.launch(store.start(id),{hermes:{model:'fixture'}});
+  await runner.jobs.get(id).done;
+  const task = store.get(id);
+  assert.equal(prompts.length,2,task.error);
+  assert.match(prompts[1],/工作目录中缺少文件 narration\.md/);
+  assert.equal(task.status,'failed');
+  assert.match(task.error,/提交清单中缺少附件 narration\.md/);
+  assert.doesNotMatch(task.error,/草稿已保留/);
+  assert.equal(task.candidates.length,0);
+});
+
 test('the requested goal plans only its needed capabilities and selected review points', () => {
   assert.equal(createTaskPlan({request:'既有调用方'}), null);
   const course = {start_from:'course', course_material:'课程资料'};
