@@ -64,6 +64,7 @@ export class HostRunner extends StageRunner {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
     }).finally(() => {
+      job.acp?.close();
       if ((builtIn || job.automatic) && this.jobs.get(id) === job) this.jobs.delete(id);
     });
   }
@@ -71,7 +72,7 @@ export class HostRunner extends StageRunner {
   executeHermes = runHermes;
 
   async produce(task, job, progress) {
-    job.session = taskSession(this.store.directory(task.task_id), job.hermes.model, task.candidates);
+    job.session = taskSession(this.store.directory(task.task_id), job.hermes.model, task.candidates, job.hermes.transport);
     progress(job.hermes.startMessage, 'hermes-start');
     let result, frozen, revision = '', readingRevisions = 0;
     while (!job.stopped) {

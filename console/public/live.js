@@ -85,8 +85,11 @@ function bindHostModels() {
   const modelRequest = data => request('/api/host/models', data, false, AbortSignal.timeout(8000));
   let state, reading = false, saving = false, revision = 0;
   function render(next) {
-    if (!state || next.automatic_hermes !== state.automatic_hermes || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
-      const inherit = next.automatic_hermes ? 'Hermes 自动执行 · ' + (next.current_model || '默认模型') : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
+    if (!state || next.automatic_hermes !== state.automatic_hermes || next.hermes_acp !== state.hermes_acp
+      || next.current_model !== state.current_model || JSON.stringify(next.models) !== JSON.stringify(state.models)) {
+      const automatic = next.hermes_acp ? 'Hermes ACP 自动执行 · ' : 'Hermes 自动执行 · ';
+      const inherit = next.automatic_hermes ? automatic + (next.current_model || '默认模型')
+        : next.current_model ? '跟随会话 · ' + next.current_model : '跟随当前会话';
       select.replaceChildren(new Option(inherit, ''), ...next.models.map(model => new Option(model, model)));
       error.textContent = '';
     }

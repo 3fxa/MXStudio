@@ -1,4 +1,5 @@
 import childProcess from 'node:child_process';
+import {createAcp} from './hermes-acp.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
@@ -27,60 +28,48 @@ function validSession(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(id) && id.toLowerCase() !== 'latest';
 }
 
-export function taskSession(directory, model, candidates = []) {
+export function taskSession(directory, model, candidates = [], transport = 'cli') {
   const file = path.join(directory, 'hermes-session.json');
   let id;
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (saved && saved.model === model && validSession(saved.id)) id = saved.id;
+    if (saved && saved.model === model && validSession(saved.id)) {
+      if ((saved.transport ?? 'cli') !== transport)
+        throw Error('此任务使用另一种 Hermes 连接，请用原启动选项继续或新建任务');
+      id = saved.id;
+    }
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
   }
   return {
-    id,
+    id, transport,
     forget() {
       fs.rmSync(file,{force:true});
       this.id = undefined;
     },
     remember(next) {
+      if (!validSession(next)) throw Error('Hermes 未返回有效会话 ID，请检查版本');
       if (this.id === next) return;
       if (candidates.some(candidate => candidate.agent_id === next)) throw Error('Hermes 会话与当前任务不一致，请重试');
       const temp = file + '.tmp';
-      fs.writeFileSync(temp, JSON.stringify({id:next,model}), {mode:0o600});
+      fs.writeFileSync(temp, JSON.stringify({id:next,model,transport}), {mode:0o600});
       fs.renameSync(temp, file);
       this.id = next;
     },
   };
 }
 
-// Never echo stderr, tool arguments, model output or source material to task events.
-export async function runHermes(job, {prompt, model, progress}, repairing = false) {
-  const {workspace,runDir,task} = job.stage;
-  const video = task && usesVideoSkill(task);
-  const args = ['chat','--oneshot','--format','stream-json','--query-file','-',
-    '--toolsets', 'file,web,terminal,vision', '--ignore-rules'];
-  if (model) args.push('--model',model);
-  if (job.session?.id) args.push('--resume',job.session.id);
+function spawnHermes(workspace,args) {
   const env = {...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'};
   delete env.HERMES_SESSION_ID;
-  const child = childProcess.spawn('hermes',args,{cwd:workspace,windowsHide:true,detached:process.platform !== 'win32',
+  return childProcess.spawn('hermes',args,{cwd:workspace,windowsHide:true,detached:process.platform !== 'win32',
     env,
     stdio:['pipe','pipe','pipe']});
+}
+
+async function chat(job, child, prompt, onTool, diagnose) {
   job.child = child;
-  let final, actual, progressError, reason = '', stderr = '', tools = 0;
-  job.hermesAttempt = (job.hermesAttempt || 0) + 1;
-  job.hermesToolSerial ??= 0;
-  function diagnose(text) {
-    if (/unauthorized|invalid api key|401 Unauthorized|authentication failed/i.test(text)) reason = '请检查 Hermes 的模型登录或密钥配置';
-    else if (/not a valid model|model.*(not found|not available|does not exist)|no endpoints found|invalid model/i.test(text)) reason = '请检查 Hermes 当前配置是否支持所选模型';
-    else if (/timeout|connection refused|connection error|network is unreachable/i.test(text)) reason = '请检查 Hermes 与模型服务的连接';
-    else if (/rate limit|insufficient credits|quota exceeded/i.test(text)) reason = '请检查模型服务限额';
-  }
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data',chunk => {
-    stderr = (stderr + chunk).slice(-16384);
-    diagnose(chunk);
-  });
+  let final, actual, progressError, timedOut = false;
   child.stdin.on('error',()=>{});
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
@@ -88,11 +77,8 @@ export async function runHermes(job, {prompt, model, progress}, repairing = fals
     try {e = JSON.parse(line);} catch { return; }
     if (e?.type === 'system' && e.subtype === 'init') actual = e.model;
     if (e?.type === 'result') { final = e; if (e.error) diagnose(e.error); }
-    if (e?.type === 'tool_use' && !job.stopped && !progressError && ++tools <= 30) {
-      try {
-        const message = video ? job.hermes.startMessage : e.name === 'write_file' ? 'Hermes 正在保存整理结果' : 'Hermes 正在查阅资料';
-        progress(message, 'hermes-tool-'+(++job.hermesToolSerial));
-      } catch (error) {
+    if (e?.type === 'tool_use' && !progressError) {
+      try { onTool(e.name); } catch (error) {
         progressError = error;
         stopProcess(child);
       }
@@ -101,7 +87,7 @@ export async function runHermes(job, {prompt, model, progress}, repairing = fals
   child.stdin.end(prompt,'utf8');
   const code = await new Promise((resolve,reject) => {
     const timer = setTimeout(() => {
-      reason = '本次执行超时';
+      timedOut = true;
       stopProcess(child);
       const force = setTimeout(()=>stopProcess(child,'SIGKILL'),2000);
       child.once('close',()=>clearTimeout(force));
@@ -111,7 +97,61 @@ export async function runHermes(job, {prompt, model, progress}, repairing = fals
   });
   if (job.stopped) throw Error('已停止执行');
   if (progressError) throw progressError;
-  if (code !== 0 || !final || final.exit_code !== 0 || final.error) {
+  return {final,actual,code,timedOut};
+}
+
+// Never echo stderr, tool arguments, model output or source material to task events.
+export async function runHermes(job, {prompt, model, progress}, repairing = false) {
+  const {workspace,runDir,task} = job.stage;
+  const video = task && usesVideoSkill(task);
+  if (job.stopped) throw Error('已停止执行');
+  const acp = job.session?.transport === 'acp';
+  const args = acp ? ['acp'] : ['chat','--oneshot','--format','stream-json','--query-file','-',
+    '--toolsets', 'file,web,terminal,vision', '--ignore-rules'];
+  if (!acp && model) args.push('--model',model);
+  if (!acp && job.session?.id) args.push('--resume',job.session.id);
+  const child = job.acp?.child ?? spawnHermes(workspace,args);
+  let final, actual, code = 0, reason = '', stderr = '', tools = 0;
+  job.hermesAttempt = (job.hermesAttempt || 0) + 1;
+  job.hermesToolSerial ??= 0;
+  function diagnose(text) {
+    if (/unauthorized|invalid api key|401 Unauthorized|authentication failed/i.test(text)) reason = '请检查 Hermes 的模型登录或密钥配置';
+    else if (/not a valid model|model.*(not found|not available|does not exist)|no endpoints found|invalid model/i.test(text)) reason = '请检查 Hermes 当前配置是否支持所选模型';
+    else if (/timeout|connection refused|connection error|network is unreachable/i.test(text)) reason = '请检查 Hermes 与模型服务的连接';
+    else if (/rate limit|insufficient credits|quota exceeded/i.test(text)) reason = '请检查模型服务限额';
+  }
+  function onTool(name) {
+    if (job.stopped || ++tools > 30) return;
+    const message = video ? job.hermes.startMessage : name === 'write_file' ? 'Hermes 正在保存整理结果' : 'Hermes 正在查阅资料';
+    progress(message, 'hermes-tool-'+(++job.hermesToolSerial));
+  }
+  function onStderr(chunk) {
+    stderr = (stderr + chunk).slice(-16384);
+    diagnose(chunk);
+  }
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data',onStderr);
+  try {
+    if (acp) {
+      if (!job.acp) {
+        job.acp = createAcp(child,job.courseAbort?.signal,diagnose);
+        await job.acp.open(workspace,job.session,model);
+      }
+      final = await job.acp.prompt(prompt,onTool,diagnose);
+      actual = final.model;
+    } else {
+      const reply = await chat(job,child,prompt,onTool,diagnose);
+      ({final,actual,code} = reply);
+      if (reply.timedOut) reason = '本次执行超时';
+    }
+  } catch (error) {
+    if (!acp || job.stopped) throw error;
+    job.acp?.close();
+    throw Error(error.message + (reason ? '。'+reason : '') + saveFailure(runDir, job.hermesAttempt, child.exitCode ?? 'ACP', stderr));
+  } finally {
+    child.stderr.off('data',onStderr);
+  }
+  if (!acp && (code !== 0 || !final || final.exit_code !== 0 || final.error)) {
     if (job.session?.id && !tools && typeof final?.error === 'string' && final.error.startsWith("No session found matching '" + job.session.id + "'.")) {
       job.session.forget();
       progress('Hermes 会话已失效，正在根据本轮资料重新开始', 'hermes-restart-'+job.hermesAttempt);

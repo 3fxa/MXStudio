@@ -17,7 +17,7 @@
 | --- | --- |
 | GET /api/agent/session | 当前工作台状态、阶段信息、B 站登录状态 |
 | GET /api/host/models | 读取启动会话报告的模型 `current_model`、可切换的 `models` 和网页选择的 `selected_model` |
-| POST /api/host/models/register | 宿主启动时登记 `{current_model, models}`。`--hermes` 登记 `automatic_hermes:true`，在跟随会话时自动领取资料整理、选题、研究计划、口播稿、动态短段、动画工程和发布文案步骤。每次登记都恢复为跟随该会话 |
+| POST /api/host/models/register | 宿主启动时登记 `{current_model, models}`。`--hermes` 登记 `automatic_hermes:true`，在跟随会话时自动领取资料整理、选题、研究计划、口播稿、动态短段、动画工程和发布文案步骤。`--hermes-acp` 同时登记 `automatic_hermes:true` 和 `hermes_acp:true`，后者省略时使用原有 CLI 模式。每次登记都恢复为跟随该会话 |
 | POST /api/host/models | 网页提交 `{selected_model}`。可选已登记的模型 ID，或传 `null` 恢复跟随会话 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 按输入和交付目标创建任务。`auto_start: true` 在创建后立即启动。旧客户端可继续使用 `course_material` 或 `request`。 |

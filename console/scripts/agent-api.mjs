@@ -49,7 +49,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticHermes = false, hermesModel = null,
+  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticHermes = false, hermesAcp = false, hermesModel = null,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -71,14 +71,17 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     store = new TaskStore(path.join(root, 'tasks'));
     runner = runnerFactory ? runnerFactory(store) : new HostRunner({store, repositoryRoot, bilibiliSession});
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
-  let hostModels = {current_model:hermesModel, models:[], selected_model:null, ...(automaticHermes && {automatic_hermes:true})};
+  let hostModels = {current_model:hermesModel, models:[], selected_model:null,
+    ...(automaticHermes && {automatic_hermes:true}), ...(automaticHermes && hermesAcp && {hermes_acp:true})};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id);
     try {
       runner.launch(task, {...options,
-        hermes:hostModels.automatic_hermes && hostModels.selected_model === null ? {model:hostModels.current_model} : null,
+        hermes:hostModels.automatic_hermes && hostModels.selected_model === null ? {
+          model:hostModels.current_model, transport:hostModels.hermes_acp ? 'acp' : 'cli',
+        } : null,
       });
     } catch (error) { store.fail(id, task.run_id, error.message); }
     return store.get(id);
@@ -277,13 +280,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/host/models/register') {
         requireThat(req.method === 'POST', '方法不支持', 405);
-        const {current_model, models, automatic_hermes = false} = await body(req);
+        const {current_model, models, automatic_hermes = false, hermes_acp = false} = await body(req);
         requireThat(current_model === null || validModelId(current_model), '宿主当前模型标识无效');
         requireThat(Array.isArray(models) && models.every(validModelId), '宿主模型清单无效');
         requireThat(typeof automatic_hermes === 'boolean', 'Hermes 自动执行设置无效');
+        requireThat(typeof hermes_acp === 'boolean' && (!hermes_acp || automatic_hermes), 'Hermes ACP 设置无效');
         requireThat(!automatic_hermes || !current_model || !current_model.startsWith('-'), 'Hermes 模型标识无效');
         hostModels = {current_model, models:[...new Set(models)], selected_model:null,
-          ...(automatic_hermes && {automatic_hermes:true})};
+          ...(automatic_hermes && {automatic_hermes:true}), ...(hermes_acp && {hermes_acp:true})};
         json(res, 200, hostModels); return true;
       }
       if (url.pathname === '/api/host/models') {
