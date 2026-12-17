@@ -5,7 +5,7 @@ import { needsTranscript } from './course-input.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { courseTranscriptPath, workflow } from '../public/production-workflow.mjs';
 import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
-import { runHermes } from './hermes-runner.mjs';
+import { runHermes, taskSession } from './hermes-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
 
 function workbenchResult(task) {
@@ -58,14 +58,14 @@ export class HostRunner extends StageRunner {
   executeHermes = runHermes;
 
   async produce(task, job, progress) {
+    const sessionDir = task.stage === 1 ? this.store.directory(task.task_id) : job.stage.runDir;
+    job.session = taskSession(sessionDir, job.hermes.model, task.candidates);
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
     let result, frozen, revision = '', readingRevisions = 0;
     while (!job.stopped) {
       const prompt = job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
       if (job.stopped) return;
-      requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),
-        'Hermes 未创建独立会话，请重试');
       job.agentId = reply.agentId;
       job.model = reply.model;
       result = reply.result;

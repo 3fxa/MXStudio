@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import childProcess from 'node:child_process';
-import {runHermes} from '../scripts/hermes-runner.mjs';
+import {runHermes, taskSession} from '../scripts/hermes-runner.mjs';
 import {randomUUID} from 'node:crypto';
 import {chapterIndexes, contentSummaryPath, courseTranscriptPath, outlineEntries} from '../public/production-workflow.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
@@ -99,7 +99,7 @@ test('binary attachments are snapshotted and survive a fork without entering the
 test('Hermes reads UTF-8 and repairs each round independently without exposing stderr', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-test-'));
   t.after(() => fs.rmSync(root, {recursive:true,force:true}));
-  const job = {stage:{workspace:root,runDir:root,agent:{role:'material_reader'}}};
+  const job = {stage:{workspace:root,runDir:root,agent:{role:'material_reader'}},session:taskSession(root)};
   const spawn = childProcess.spawn;
   const events = [];
   const options = {prompt:'整理中文资料 📖',progress:(message,id) => events.push(id)};
@@ -121,6 +121,9 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
     assert.equal(opts.env.PYTHONUTF8,'1');
     assert.equal(opts.env.PYTHONIOENCODING,'utf-8');
+    assert.equal(opts.env.HERMES_SESSION_ID,undefined);
+    assert.equal(args.includes('--resume'),attempt > 0);
+    if (attempt) assert.deepEqual(args.slice(-2),['--resume','session-'+attempt]);
     return spawn(process.execPath,['-e','('+fixture+')('+(++attempt)+')'],opts);
   });
   for (let i = 0; i < 2; ++i) {
@@ -134,6 +137,84 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   const log = fs.readFileSync(path.join(root,'hermes-5.stderr.log'),'utf8');
   assert.match(log,/unknown exception/);
   assert.doesNotMatch(log,/private-value/);
+});
+
+test('automatic Hermes resumes across QR login and reading repairs, then repairs topics in a separate session', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-session-'));
+  const store = new TaskStore(root);
+  const first = new HostRunner({store,repositoryRoot});
+  const runner = new HostRunner({store,repositoryRoot});
+  t.after(async () => {
+    await first.close();
+    await runner.close();
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  const id = store.create({course_material:video,progression:'manual'}).task_id;
+  const hermes = {model:'fixture'};
+  first.methods = [{...bilibiliMethod,read:async () => ({loginRequired:true})}];
+  runner.methods = [{...bilibiliMethod,read:async () => ({hasSubtitles:true,context:'字幕已获取'})}];
+  const spawn = childProcess.spawn;
+  const calls = [];
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    const stage = (runner.jobs.get(id) || first.jobs.get(id)).stage;
+    calls.push({args,cwd:opts.cwd});
+    let result = requestSubtitles;
+    if (calls.length === 2 || calls.length === 3) {
+      const file = courseTranscriptPath(stage.runId);
+      fs.writeFileSync(path.join(opts.cwd,file),calls.length === 2 ? '未分章' : '## 开篇\n\n这是一段原话。');
+      result = {kind:'candidate',summary:'资料整理',choices:[],artifacts:[file],
+        content:'**内容名称**：开场视频\n**一句话介绍**：介绍本期主题。\n\n## 内容大纲\n1. **开篇**\n   主讲人提出本期问题。'};
+    } else if (calls.length >= 4) {
+      const choices = Array.from({length:calls.length === 4 ? 2 : 10},(_,i) => '选题 '+i);
+      result = {kind:'candidate',summary:'选题',content:'选题建议',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
+    }
+    const event = {type:'result',session_id:calls.length >= 4 ? 'topic-session' : 'task-session',exit_code:0,text:JSON.stringify(result)};
+    return spawn(process.execPath,['-e',"require('node:fs').readFileSync(0);console.log("+JSON.stringify(JSON.stringify(event))+")"],opts);
+  });
+  first.launch(store.start(id),{hermes});
+  await first.jobs.get(id).done;
+  assert.equal(store.get(id).status,'failed');
+  assert.match(store.get(id).error,/登录/);
+  runner.launch(store.start(id),{hermes,resumeBilibili:true});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).stage,2,store.get(id).error);
+  runner.launch(store.start(id),{hermes});
+  await runner.jobs.get(id).done;
+  const saved = store.get(id);
+  assert.deepEqual(saved.candidates.map(c=>c.agent_id),['task-session','topic-session'],saved.error);
+  assert.equal(calls.length,5);
+  assert.ok(!calls[0].args.includes('--resume'));
+  for (const call of calls.slice(1,3)) assert.deepEqual(call.args.slice(-2),['--resume','task-session']);
+  assert.ok(!calls[3].args.includes('--resume'));
+  assert.deepEqual(calls[4].args.slice(-2),['--resume','topic-session']);
+  assert.notEqual(calls[2].cwd,calls[3].cwd);
+  assert.equal(calls[3].args[calls[3].args.indexOf('--toolsets')+1],'file');
+  assert.equal(taskSession(store.directory(id),'other-model').id,undefined);
+  const other = store.create({course_material:video}).task_id;
+  assert.equal(taskSession(store.directory(other),hermes.model).id,undefined);
+});
+
+test('Hermes restarts with current input only when the saved session is missing', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'hermes-expired-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const session = taskSession(root,'fixture');
+  session.remember('expired');
+  const job = {stage:{workspace:root,runDir:root,agent:{role:'material_reader'}},session};
+  const spawn = childProcess.spawn;
+  const calls = [];
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    calls.push(args);
+    const event = calls.length === 1
+      ? {type:'result',exit_code:1,error:"No session found matching 'expired'. Use 'hermes sessions list'."}
+      : {type:'result',exit_code:0,session_id:'fresh',text:'{"kind":"candidate"}'};
+    return spawn(process.execPath,['-e',"if(require('node:fs').readFileSync(0,'utf8')==='本轮资料') console.log("+JSON.stringify(JSON.stringify(event))+")"],opts);
+  });
+  const reply = await runHermes(job,{model:'fixture',prompt:'本轮资料',progress:()=>{}});
+  assert.equal(reply.agentId,'fresh');
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0].slice(-2),['--resume','expired']);
+  assert.ok(!calls[1].includes('--resume'));
+  assert.equal(taskSession(root,'fixture').id,'fresh');
 });
 
 test('Hermes retries the original task after a greeting and rejects non-object replies', async t => {

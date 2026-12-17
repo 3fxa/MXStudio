@@ -221,7 +221,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });
 
-test('Hermes takes both material stages without a host poll, each in a fresh CLI process', {skip:process.platform === 'win32'}, async t => {
+test('Hermes resumes repairs within each material stage and keeps topic planning separate', {skip:process.platform === 'win32'}, async t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
   const cwd = path.resolve(import.meta.dirname,'../..');
   const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
@@ -242,11 +242,13 @@ test('Hermes takes both material stages without a host poll, each in a fresh CLI
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const model = args[args.indexOf('--model')+1];
-if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
+const session = args.includes('--resume') ? args[args.indexOf('--resume')+1] : 's-'+process.pid;
+if (model !== 'registered' || !args.includes('--oneshot')) process.exit(1);
 const prompt = fs.readFileSync(0,'utf8');
 const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
 const first = prompt.includes('只执行第 1 步');
 const revision = prompt.includes('请修订工作目录');
+if ((repairJson || revision || prompt.includes('请修订上次选题')) !== args.includes('--resume')) process.exit(1);
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
 if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
 const artifacts = [];
@@ -257,7 +259,7 @@ if (first) {
 } else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
 console.log(JSON.stringify({type:'system',subtype:'init',model}));
 console.log(JSON.stringify({type:'tool_use',name:revision?'write_file':'read_file'}));
-console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:0,
+console.log(JSON.stringify({type:'result',session_id:session,exit_code:0,
   text:!first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
     JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
     ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));

@@ -112,7 +112,7 @@
 
 例如请求 B 站 AI 字幕时，提交 `kind: "bilibili_subtitles"`，`choices` 和 `artifacts` 均为空数组。每种方法每轮最多一次。需要登录时提示扫码，完成后自动恢复请求。宿主重新读取 prompt、schema、run_id 和 required_artifacts。
 
-第 1、2 步的 `stage.agent` 分别指定 `material_reader` 和 `topic_planner`，`context: "fresh"` 要求宿主每轮创建新会话。`requires_id` 为真时，宿主在 POST /host-stage 的顶层随 `run_id`、`result` 提交实际 `agent_id`。同一任务不能重复使用已提交候选的 ID。
+手动领取时，第 1、2 步的 `stage.agent` 分别指定 `material_reader` 和 `topic_planner`，`context: "fresh"` 要求宿主每轮创建新会话。`requires_id` 为真时，宿主在 POST /host-stage 的顶层随 `run_id`、`result` 提交实际 `agent_id`。同一任务不能重复使用已提交候选的 ID。
 
 第 2 步的候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 

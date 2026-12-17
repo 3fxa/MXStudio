@@ -23,15 +23,47 @@ function saveFailure(runDir, attempt, code, stderr) {
   } catch { return ''; }
 }
 
-// Start a new CLI session per invocation. The host controls the executable and model.
+function validSession(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(id) && id.toLowerCase() !== 'latest';
+}
+
+export function taskSession(directory, model, candidates = []) {
+  const file = path.join(directory, 'hermes-session.json');
+  let id;
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (saved && saved.model === model && validSession(saved.id)) id = saved.id;
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  return {
+    id,
+    forget() {
+      fs.rmSync(file,{force:true});
+      this.id = undefined;
+    },
+    remember(next) {
+      if (this.id === next) return;
+      if (candidates.some(candidate => candidate.agent_id === next)) throw Error('Hermes 会话与当前任务不一致，请重试');
+      const temp = file + '.tmp';
+      fs.writeFileSync(temp, JSON.stringify({id:next,model}), {mode:0o600});
+      fs.renameSync(temp, file);
+      this.id = next;
+    },
+  };
+}
+
 // Never echo stderr, tool arguments, model output or source material to task events.
 export async function runHermes(job, {prompt, model, progress}, repairing = false) {
   const {workspace,agent,runDir} = job.stage;
   const args = ['chat','--oneshot','--format','stream-json','--query-file','-',
     '--toolsets', agent.role === 'topic_planner' ? 'file' : 'file,web', '--ignore-rules'];
   if (model) args.push('--model',model);
+  if (job.session?.id) args.push('--resume',job.session.id);
+  const env = {...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'};
+  delete env.HERMES_SESSION_ID;
   const child = childProcess.spawn('hermes',args,{cwd:workspace,windowsHide:true,detached:process.platform !== 'win32',
-    env:{...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'},
+    env,
     stdio:['pipe','pipe','pipe']});
   job.child = child;
   let final, actual, progressError, reason = '', stderr = '', tools = 0;
@@ -78,12 +110,18 @@ export async function runHermes(job, {prompt, model, progress}, repairing = fals
   if (job.stopped) throw Error('已停止执行');
   if (progressError) throw progressError;
   if (code !== 0 || !final || final.exit_code !== 0 || final.error) {
+    if (job.session?.id && !tools && typeof final?.error === 'string' && final.error.startsWith("No session found matching '" + job.session.id + "'.")) {
+      job.session.forget();
+      progress('Hermes 会话已失效，正在根据本轮资料重新开始', 'hermes-restart-'+job.hermesAttempt);
+      return runHermes(job, {prompt, model, progress}, repairing);
+    }
     diagnose(final?.text || '');
     const log = saveFailure(runDir, job.hermesAttempt, code, stderr);
     throw Error('Hermes 执行失败。'+(reason || '请检查 Hermes CLI 的模型与连接配置') + log);
   }
-  if (!final.session_id) throw Error('Hermes 未返回独立会话 ID，请检查 CLI 版本');
+  if (!validSession(final.session_id)) throw Error('Hermes 未返回有效会话 ID，请检查 CLI 版本');
   if (model && actual && actual !== model) throw Error('Hermes 返回的模型与所选模型不一致');
+  job.session?.remember(final.session_id);
   const text = typeof final.text === 'string' ? final.text : '';
   let result, draft = false;
   try {result = parseReply(text);}
