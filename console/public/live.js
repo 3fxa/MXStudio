@@ -929,8 +929,8 @@ function runOperation(task) {
 
 function renderRunProgress(stage, reviewing) {
   const panel = $('#run-progress');
-  const running = !demo && task?.status === 'running';
-  const needsLogin = !demo && task?.stage === 1 && task?.error_code === 'bilibili_login_required' && task.status === 'failed';
+  const running = stage === task?.stage && !demo && task?.status === 'running';
+  const needsLogin = stage === 1 && !demo && task?.stage === 1 && task?.error_code === 'bilibili_login_required' && task.status === 'failed';
   const interrupted = !demo && stage === task?.stage && ['interrupted', 'cancelled'].includes(task.status);
   panel.classList.toggle('review-progress', reviewing);
   panel.hidden = !running && !needsLogin && !interrupted;
@@ -947,7 +947,7 @@ function renderRunProgress(stage, reviewing) {
     message = message.replace(shots[1], formatNames[shots[1]] || shots[1]);
   }
   if (status.textContent !== message) status.textContent = message;
-  const draft = running && stage === task.stage
+  const draft = running
     ? task.events.findLast(event => event.run_id === task.run_id && event.type === 'progress' && event.message.startsWith('实时草稿：'))
     : null;
   $('#run-draft').hidden = !draft;
