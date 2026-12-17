@@ -114,7 +114,8 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
     const draft = '整理中文资料 📖';
     if (!input.includes(draft)) throw Error('invalid input');
     for (let i = 0; i < 31; ++i) console.log(JSON.stringify({type:'tool_use',name:'write_file'}));
-    const text = n % 2 ? draft : '已完成整理：\n~~~json\n{"章节":{"内容":"中文 }"}}\n~~~\n供参考';
+    if (n % 2 === 0 && !input.startsWith('请仅修复')) throw Error('expected draft repair');
+    const text = n % 2 ? '{"content":"整理中文资料 📖"' : '已完成整理：\n~~~json\n{"章节":{"内容":"中文 }"}}\n~~~\n供参考';
     console.log(JSON.stringify({type:'result',exit_code:0,session_id:'session-'+n,text}));
   }
   t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
@@ -133,6 +134,32 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   const log = fs.readFileSync(path.join(root,'hermes-5.stderr.log'),'utf8');
   assert.match(log,/unknown exception/);
   assert.doesNotMatch(log,/private-value/);
+});
+
+test('Hermes retries the original task after a greeting and rejects non-object replies', async t => {
+  const spawn = childProcess.spawn;
+  const prompt = '读取字幕 course.zh.srt，写入 course-transcript.md';
+  const greeting = 'Ready — what would you like me to do?';
+  const replies = [greeting, JSON.stringify(greeting), '[]', '{"kind":"candidate"}'];
+  const messages = [];
+  const options = {prompt,progress:message => messages.push(message)};
+  const job = {stage:{workspace:repositoryRoot,agent:{role:'material_reader'}}};
+  function fixture(text, prompt, retry) {
+    const input = require('node:fs').readFileSync(0,'utf8');
+    if (!input.includes(prompt) || input.includes('Ready') || retry !== input.includes('请立即执行以上任务')) process.exit(1);
+    console.log(JSON.stringify({type:'result',exit_code:0,session_id:'test',text}));
+  }
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    const retry = replies.length % 2 === 1;
+    const params = JSON.stringify([replies.shift(),prompt,retry]);
+    return spawn(process.execPath,['-e','('+fixture+')(...'+params+')'],opts);
+  });
+  await assert.rejects(runHermes(job,options), error =>
+    /Hermes 未返回有效的阶段 JSON 对象/.test(error.message) && !/草稿已保留|Ready/.test(error.message));
+  assert.equal(replies.length,2);
+  assert.deepEqual((await runHermes(job,options)).result,{kind:'candidate'});
+  assert.equal(messages.length,2);
+  assert.ok(messages.every(message => message.includes('重新执行')));
 });
 
 test('one outline and one nonempty matching detail are required before a submission freezes', t => {
