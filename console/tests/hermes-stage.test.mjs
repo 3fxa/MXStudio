@@ -30,3 +30,22 @@ test('Hermes automatically owns research after imported topics and releases its 
   assert.equal(saved.candidates.at(-1).agent_id,'research');
   assert.ok(released);
 });
+
+test('only the parent submits after background reports, in the original session', async () => {
+  const {runHermes} = await import('../scripts/hermes-runner.mjs');
+  const prompts = [], waits = [], events = [];
+  const replies = ['{"kind":"waiting"}','{"kind":"waiting"}','{"kind":"candidate","content":"甲乙汇总"}'];
+  const job = {acp:{
+    start:async () => ({agentId:'parent'}),
+    turn:async prompt => {prompts.push(prompt); return replies.shift();},
+    wait:async ms => waits.push(ms)
+  }};
+  const reply = await runHermes(job,{prompt:'整理资料',progress:message=>events.push(message)});
+  assert.equal(reply.agentId,'parent');
+  assert.equal(reply.result.content,'甲乙汇总');
+  assert.match(prompts[0],/按需决定是否委派子 Agent/);
+  assert.match(prompts[1],/勿重复委派/);
+  assert.deepEqual(waits,[5000,10000]);
+  assert.equal(events.length,1);
+  assert.match(events[0],/等待子 Agent/);
+});
