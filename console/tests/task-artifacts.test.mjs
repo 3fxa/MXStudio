@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { zipSync } from 'fflate';
 import { TaskStore, digest, readNarration, selectedCandidate } from '../scripts/agent-store.mjs';
 import { createTaskPlan, rewindPlan } from '../scripts/task-plan.mjs';
+import { HostRunner } from '../scripts/host-runner.mjs';
+import { taskSession } from '../scripts/hermes-runner.mjs';
 
 function temporaryStore(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-artifacts-'));
@@ -317,7 +319,7 @@ test('manual imports immediately complete their chosen public step and retain th
   assert.equal(readNarration(next, store.directory(next.task_id)).bytes.toString(), '原稿');
 });
 
-test('continuing after video packages the exact exported MP4 and rewind restores the manual video stop', t => {
+test('Hermes resumes for publishing copy after video, keeps the exact MP4 and respects the manual video stop on rewind', async t => {
   const store = temporaryStore(t);
   const script = store.create({progression:'manual', inputs:[{type:'narration', content:'原稿'}]});
   const id = script.task_id;
@@ -360,10 +362,22 @@ test('continuing after video packages the exact exported MP4 and rewind restores
   const publish = store.start(id);
   const cover = path.join(workspace, 'cover.png');
   fs.copyFileSync(new URL('../public/motion/style-examples/a_t4.00.png', import.meta.url), cover);
-  fs.writeFileSync(path.join(workspace, 'copy-xhs.md'), '标题和正文');
+  const runner = new HostRunner({store,repositoryRoot:path.resolve(import.meta.dirname,'../..')});
+  taskSession(store.directory(id),'fixture').remember('writing-session');
+  runner.executeHermes = async (job,{prompt}) => {
+    assert.equal(job.session.id,'writing-session');
+    assert.match(prompt,/copy-xhs\.md/);
+    assert.match(prompt,/不登录、上传或公开发布/);
+    fs.writeFileSync(path.join(workspace, 'copy-xhs.md'), '标题和正文');
+    return {agentId:job.session.id,model:'fixture',result:candidate({artifacts:['copy-xhs.md']})};
+  };
+  let copy;
+  runner.complete = async (task,job,result) => { copy = result; };
+  runner.launch(publish,{hermes:{model:'fixture'}});
+  await runner.jobs.get(id).done;
+  assert.deepEqual(copy?.artifacts,['copy-xhs.md'],store.get(id).error);
   const fakeVideo = path.join(workspace, 'unrelated.mp4');
   fs.writeFileSync(fakeVideo, 'changed video');
-  const copy = candidate({artifacts:['copy-xhs.md']});
   const media = file => ({outputs:[{path:name, file},{path:'cover.png', file:cover}]});
   assert.throws(() => store.result(id, publish.run_id, copy, media(fakeVideo)), /成片版本已变化/);
   const material = store.result(id, publish.run_id, copy, media(video));

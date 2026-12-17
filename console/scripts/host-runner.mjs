@@ -8,6 +8,17 @@ import { StageRunner, prepareStage, freezeFinalSubmission, recordTopicPrompt } f
 import { runHermes, taskSession } from './hermes-runner.mjs';
 import { publishingStage, videoExportOnly } from './task-plan.mjs';
 
+function hermesProgress(task) {
+  if (task.workflow !== workflow) return null;
+  if (task.stage === 10 && publishingStage(task)) return 'Hermes 正在起草发布文案';
+  return ({
+    1:'Hermes 正在读取输入资料',
+    2:'Hermes 正在根据大纲和正文生成选题',
+    3:'Hermes 正在围绕选题制定研究计划',
+    4:'Hermes 正在撰写口播稿',
+  })[task.stage];
+}
+
 function workbenchResult(task) {
   if (task.workflow !== workflow || !task.plan) return null;
   if (task.stage === 8) return {
@@ -35,18 +46,18 @@ export class HostRunner extends StageRunner {
     const methods = task.stage === 1 && task.workflow === workflow
       ? this.methods.filter(method => !(skipLogin && method.kind === 'bilibili_subtitles') &&
         method.matches(task.course_material ?? task.request, task)) : [];
-    const stage = prepareStage(task, this.store, this.repositoryRoot, methods, {automaticHermes:!!hermes});
+    const builtIn = workbenchResult(task);
+    const startMessage = hermes && !builtIn && hermesProgress(task);
+    const stage = prepareStage(task, this.store, this.repositoryRoot, methods, {automaticHermes:!!startMessage});
     const {id, runId} = stage;
     const job = {runId, stage, methods, resumeBilibili, courseAbort:new AbortController(), stopped:false, ready:false};
     this.jobs.set(id, job);
-    const builtIn = workbenchResult(task);
     const progress = (message, client_event_id) => {
       if (!job.stopped) this.store.progress(id, runId, {message, client_event_id});
     };
     job.progress = progress;
-    // Only the two autonomous material stages can use the local Hermes CLI.
-    job.hermes = stage.agent ? hermes : null;
-    job.automatic = !!job.hermes && !builtIn;
+    job.hermes = startMessage ? {...hermes, startMessage} : null;
+    job.automatic = !!job.hermes;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
@@ -59,7 +70,7 @@ export class HostRunner extends StageRunner {
 
   async produce(task, job, progress) {
     job.session = taskSession(this.store.directory(task.task_id), job.hermes.model, task.candidates);
-    progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
+    progress(job.hermes.startMessage, 'hermes-start');
     let result, frozen, revision = '', readingRevisions = 0;
     while (!job.stopped) {
       const prompt = job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');

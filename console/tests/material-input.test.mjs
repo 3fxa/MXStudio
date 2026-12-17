@@ -139,7 +139,7 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   assert.doesNotMatch(log,/private-value/);
 });
 
-test('automatic Hermes shares the task session and tools across QR login, reading, topics and repairs', async t => {
+test('automatic Hermes shares the task session and tools from QR login through narration and stops at video', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-session-'));
   const store = new TaskStore(root);
   const first = new HostRunner({store,repositoryRoot});
@@ -157,13 +157,18 @@ test('automatic Hermes shares the task session and tools across QR login, readin
   const calls = [];
   t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
     const stage = (runner.jobs.get(id) || first.jobs.get(id)).stage;
-    calls.push({args,cwd:opts.cwd,context:stage.agent.context});
+    calls.push({args,cwd:opts.cwd,context:stage.agent?.context,prompt:stage.prompt});
     let result = requestSubtitles;
     if (calls.length === 2 || calls.length === 3) {
       const file = courseTranscriptPath(stage.runId);
       fs.writeFileSync(path.join(opts.cwd,file),calls.length === 2 ? '未分章' : '## 开篇\n\n这是一段原话。');
       result = {kind:'candidate',summary:'资料整理',choices:[],artifacts:[file],
         content:'**内容名称**：开场视频\n**一句话介绍**：介绍本期主题。\n\n## 内容大纲\n1. **开篇**\n   主讲人提出本期问题。'};
+    } else if (calls.length === 6) {
+      result = {kind:'candidate',summary:'调研',content:'计划围绕选中的标题展开',choices:[],artifacts:[]};
+    } else if (calls.length === 7) {
+      fs.writeFileSync(path.join(opts.cwd,'narration.md'),'这是口播正文。');
+      result = {kind:'candidate',summary:'口播稿',content:'完成口播稿',choices:[],artifacts:['narration.md']};
     } else if (calls.length >= 4) {
       const choices = Array.from({length:calls.length === 4 ? 2 : 10},(_,i) => '选题 '+i);
       result = {kind:'candidate',summary:'选题',content:'选题建议',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
@@ -183,9 +188,26 @@ test('automatic Hermes shares the task session and tools across QR login, readin
   const saved = store.get(id);
   assert.deepEqual(saved.candidates.map(c=>c.agent_id),['task-session','task-session'],saved.error);
   assert.equal(calls.length,5);
+  assert.ok(calls.every(call => call.context === 'task'));
+  const advance = async extra => {
+    const {run_id,revision} = store.get(id);
+    store.continue(id,{run_id,revision,...extra});
+    runner.launch(store.start(id),{hermes});
+    await runner.jobs.get(id).done;
+    return store.get(id);
+  };
+  const plan = await advance({choice:'选题 7'});
+  assert.equal(plan.status,'complete',plan.error);
+  assert.match(calls[5].prompt,/"topic":"选题 7"/);
+  const narration = await advance({});
+  assert.equal(narration.status,'complete',narration.error);
+  assert.match(calls[6].prompt,/计划围绕选中的标题展开/);
+  assert.deepEqual(narration.candidates.map(c=>c.agent_id),Array(4).fill('task-session'));
+  const videoTask = await advance({audio_mode:'silent',review_points:[]});
+  assert.equal(videoTask.events.at(-1).client_event_id,'host-ready');
+  assert.equal(calls.length,7);
   assert.ok(!calls[0].args.includes('--resume'));
-  for (const {args,cwd,context} of calls) {
-    assert.equal(context,'task');
+  for (const {args,cwd} of calls) {
     assert.equal(cwd,store.workspace(id));
     assert.equal(args[args.indexOf('--toolsets')+1],'file,web');
   }

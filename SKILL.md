@@ -9,7 +9,7 @@ description: 安装、打开或排查 MXStudio 科普视频工作台。用户说
 
 ## 执行方式
 
-由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。同一任务使用同一模型时，工作台会在选题时续接资料整理的 Hermes CLI 会话。网页显示「Hermes 自动整理与选题」时不要重复领取这两步，后续步骤按宿主模式执行。用户要求手动领取时改用 `--host`。
+由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。同一任务使用同一模型时，资料整理、选题、研究计划、口播稿和视频导出后的独立发布文案步骤共用 Hermes CLI 会话。网页显示「Hermes 自动写作」时不要重复领取这些步骤。视频制作和导出按原流程执行。用户要求手动领取时改用 `--host`。
 
 ## 由当前 Agent 执行
 
