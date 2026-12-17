@@ -256,13 +256,37 @@ test('distributed Skill includes stage instructions and can launch its packaged 
 });
 
 test('narration keeps course links, current draft and user requirements without stale instructions', () => {
-  const task = {workflow, stage:4, request:'用粤语讲 45 秒', course_material:'https://example.org/course',
+  const outline = '课程大纲\n\n| 课次 | 主题 |\n|---|---|\n| 1 | 归纳偏好 |';
+  const task = {workflow, stage:4, request:'用粤语讲 45 秒', course_material:'https://example.org/course\nhttps://example.org/docs',
     decisions:[{stage:1,candidate_id:'outline'}], candidates:[
-      {stage:1,candidate_id:'outline',content:'课程大纲',artifacts:[{path:'summary.md',sha256:'a'.repeat(64)}]},
+      {stage:1,candidate_id:'outline',content:outline,artifacts:[{path:'summary.md',sha256:'a'.repeat(64)}]},
       {stage:4,content:'旧口播'}, {stage:4,content:'最新稿件'}],
     feedback:[{target_stage:4,message:'保留结尾'}]};
   const prompt = makePrompt(task, root, '/workspace');
-  for (const text of [task.request,task.course_material,'课程大纲','summary.md','最新稿件','保留结尾'])
+  for (const text of [task.request,task.course_material,outline,'summary.md','最新稿件','保留结尾'])
     assert.ok(prompt.includes(text), text);
   assert.doesNotMatch(prompt,/旧口播|分镜|旁白|第 4 步/);
+});
+
+test('narration loads the currently selected reading and links on each run', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-reading-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const store = new TaskStore(dir);
+  const task = store.create({progression:'manual', inputs:[{type:'topic',content:'选题'}]});
+  store.continue(task.task_id, {run_id:null, revision:0});
+  const run = store.start(task.task_id);
+  for (const name of ['alpha','beta','large']) {
+    const text = name === 'large' ? '完整长稿'.repeat(10000) : '总结 ' + name;
+    const sha256 = digest(text);
+    const folder = path.join(store.directory(task.task_id),'candidates',name);
+    fs.mkdirSync(folder,{recursive:true});
+    fs.writeFileSync(path.join(folder,sha256),text);
+    run.course_material = 'https://example.org/' + name;
+    run.candidates.push({stage:1,candidate_id:name,content:'大纲 '+name,artifacts:[{path:'summary.md',sha256}]});
+    run.decisions = [{stage:1,candidate_id:name}];
+    const {prompt} = prepareStage(run, store, root, [], true);
+    for (const part of [run.course_material,'大纲 '+name,sha256]) assert.ok(prompt.includes(part),part);
+    assert.equal(prompt.includes(text), name !== 'large');
+    if (name !== 'alpha') assert.doesNotMatch(prompt,/alpha/);
+  }
 });
