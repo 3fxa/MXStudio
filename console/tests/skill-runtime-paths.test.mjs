@@ -245,6 +245,8 @@ const model = args[args.indexOf('--model')+1];
 if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
 const prompt = fs.readFileSync(0,'utf8');
 const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
+if (args.includes('--toolsets') || args.includes('-t')) process.exit(2);
+if (prompt.includes('是否委派子 Agent') === repairJson) process.exit(3);
 const first = prompt.includes('只执行第 1 步');
 const revision = prompt.includes('请修订工作目录');
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
