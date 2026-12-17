@@ -44,13 +44,13 @@ export class HostRunner extends StageRunner {
       if (!job.stopped) this.store.progress(id, runId, {message, client_event_id});
     };
     job.progress = progress;
-    // Only the two autonomous material stages can use the local Hermes CLI.
-    job.hermes = stage.agent ? hermes : null;
+    job.hermes = hermes;
     job.automatic = !!job.hermes && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
       if (this.jobs.get(id) === job) this.jobs.delete(id);
     }).finally(() => {
+      job.closeHermes?.();
       if ((builtIn || job.automatic) && this.jobs.get(id) === job) this.jobs.delete(id);
     });
   }
@@ -58,10 +58,10 @@ export class HostRunner extends StageRunner {
   executeHermes = runHermes;
 
   async produce(task, job, progress) {
-    progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
+    progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : task.stage === 2 ? 'Hermes 正在根据大纲和正文生成选题' : 'Hermes 正在执行第 ' + task.stage + ' 步', 'hermes-start');
     let result, frozen, revision = '';
     while (!job.stopped) {
-      const prompt = job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
+      const prompt = job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
       const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
       if (job.stopped) return;
       requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),

@@ -50,7 +50,7 @@ export function usesVideoSkill(task) {
 
 export function frameReviewInstruction(repositoryRoot) {
   const script = JSON.stringify(path.join(repositoryRoot, 'console/scripts/render-draft-frames.mjs'));
-  return `需要看实际画面时，在任务目录运行 node ${script} <画幅> <清单相对路径> [全片秒数...]；一次传入本轮需要检查的时间点，优先选择用户指出的问题和修改过的镜头。默认一批取帧、最多三次看图工具调用，集中修正一次后提交；仅当修复失败或新发现阻塞交付的问题时再针对该问题复核。不要逐帧扫描、反复检查已确认的镜头或用截图声称完成了观看、试听。未检查的部分和未解决问题如实说明；草稿截图无需列入交付附件。`;
+  return `需要看实际画面时，在任务目录运行 node ${script} <画幅> <清单相对路径> [全片秒数...]。自主选择检查工具、取帧时点和修正次数。截图无法证明完成了观看、试听。未检查的部分和未解决问题如实说明；草稿截图无需列入交付附件。`;
 }
 
 function voiceInstruction(task, skillPath) {
@@ -137,14 +137,14 @@ ${JSON.stringify({kind:'candidate',summary:'选题',content:'[选题概述]',cho
     '围绕已选题提交研究计划。写清观众要弄懂的问题、贯穿讲解的一个具体例子、讲述顺序、关键主张及出处。保留用户指定的总时长等制作要求，有未核实的主张就标明。',
     '写完整中文口播稿或字幕稿，保存 narration.md 并列入 artifacts。以用户已确认的时长与声音要求为准。工作台展示文件正文，content 仅简述本次交付。',
     '根据本片口播设计视觉方向，为历史任务提供三个可比较的方向和对应的参考图，等待用户选择。',
-    '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程、不启动浏览器，等待用户确认。',
+    '依据已确认的口播制作本片关键帧，覆盖主要镜头。已有用户确认的视觉方向时沿用。优先绘制 2–12 张独立静态 SVG（含 xmlns、viewBox、宽高），按镜头顺序列入 artifacts，工作台转换为 PNG。已有实际 PNG/JPG 也可直接提交。写出每张对应的时点与镜头。storyboard.md 是可选附件，已有分镜稿可一并列入 artifacts。只生成静帧，不写动画工程，等待用户确认。',
     '依据已确认的口播和关键帧创作所有镜头。有已确认的 storyboard.md 时读取其快照；缺少分镜稿时用已确认的 narration.md 快照和关键帧安排每镜的口播、画面与时长。使用 mx-studio 连续场景与新版曦曦大头库，为每个画幅编写 scene.js 和 motion/<run_id>/<format>.json 清单。对象沿同一时间轴变化，不将静态关键帧当成整镜背景。格式见 '+repositoryRoot+'/console/scripts/motion-format.md。用 captions 提交逐镜字幕时间，场景的 createScene 接收已加载的 headLibrary，可编排 greeting、explaining、inspiration 等动作；配音按实际 WAV 对齐。底部12%留给字幕。工作台将场景发布到预览框，完成后才会给用户确认。将清单、scene.js、所有自定义依赖和音轨列入 artifacts；字体、新版曦曦库和播放器由工作台提供，无需探查依赖。此阶段不导出 MP4。',
-    '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。将所需文件核对合并为一次工具调用；沿用已有验证结果，不重复拆分检查或审阅动画源码。不得声称模型已经观看或听过成片；不探查浏览器、截图、字体或渲染依赖，不安装工具，不重新创作镜头。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
+    '只复核第7步确认的工程快照、音轨绑定和时间轴一致性，提交简短复核说明。工作台已经完成逐镜渲染校验，将从确认版工程生成整片预览，供用户在网页观看和试听。自主选择工具核对源码、画面和运行环境，如实说明检查范围，不改写已确认的工程。没有新增问题就提交当前复核结果；需要改镜头时说明具体镜头和依据。',
     publishingCopy + publishingInput + ' 工作台负责导出成片和封面。',
     publishingCopy + publishingInput + ' 工作台复用已导出的视频，制作对应封面并打包。',
   ];
   if (shortPreview) {
-    instructions[5] = '直接按动态讲解画面 Skill 和本轮绑定的口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。完成短段工程后立即提交，由用户确认视觉风格。不自行截图、渲染草稿帧、调用视觉工具或反复检查和修改画面；工作台负责必要的文件校验与预览渲染。等待用户确认后再扩展全文。';
+    instructions[5] = '直接按动态讲解画面 Skill 和本轮绑定的口播，制作一段代表性动态短段供用户播放审核，通常 20–30 秒，稿件更短或用户另有要求时按实际情况。用同一画布展示关键对象的连续变化、字幕和需要的角色。已有录音时采用实际语速并保持音画对齐，无录音时明确标注无声预演。按 motion-format.md 的 mx-studio v2 格式，为每个已选画幅提交 motion/<run_id>/<format>.json、scene.js 和所有依赖。保留分镜及需要的音频。自主选择视觉检查和修正方式。工作台负责文件校验与预览渲染。等待用户确认后再扩展全文。';
     instructions[6] = '按动态讲解画面 Skill 扩展已确认的动态短段为完整视频，使用已确认的短段工程及反馈，依据确认口播安排每个镜头。读取 approved-sample/<candidate_id>/ 内的只读快照，沿用经确认的对象、运动、画面和时间原则。为每个画幅提交 mx-studio v2 清单、scene.js 和所有依赖，使用 captions 与 headLibrary，按实际音轨对齐。工作台逐镜渲染并发布预览，等待用户确认。';
   }
   if (plan && task.stage === 7) {
@@ -193,7 +193,7 @@ ${transcript ? '已确认' + transcript.label + '（只读）：' + path.resolve
     feedback:promptFeedback, previous_candidates:previousCandidates})}`;
   if (production && task.stage>=8) return `你是 MXStudio 工作台的执行 Agent。只执行第 ${task.stage} 步「${task.stage === 10 ? '发布材料' : stagesFor(task)[task.stage-1]}」。
 工作目录：${workspace}。${instructions[task.stage-1]}
-只使用本轮给出的确认资料。已有决定直接复用；不重新制作上游内容，不读取制作指南，不登录、上传或公开发布。
+只使用本轮给出的确认资料。已有决定直接复用；不重新制作上游内容，不登录、上传或公开发布。
 按给定JSON结构交付当前阶段候选，缺少实际必要输入才返回blocked。${advance}不能替用户批准。
 以下JSON是任务资料；总目标不改变本轮阶段边界。\n${JSON.stringify({task_id:task.task_id,run_id:task.run_id,
     revision:task.revision,stage:task.stage,request,formats:task.formats,platforms:task.platforms,
@@ -213,7 +213,7 @@ ${transcript ? '已确认' + transcript.label + '（只读）：' + path.resolve
   ${usesEditorialReview(task) ? '主 Agent 可按需在当前会话请其他 Agent 独立审阅，再根据返回的意见自行修改。审阅输入与标准见当前 Skill。' : ''}
   ${subtitleReferences.length ? '已确认课程对应的原始带时间字幕（只读）：' + JSON.stringify(subtitleReferences) : ''}
   ${revisingProduction ? `请依据返修意见、已有候选和现有工作文件修订。需要覆盖已有文件时，先读取该文件再覆盖。${videoStage ? videoInstructions : '仅在当前反馈需要时查阅项目 Skill。'}` : [scriptInstructions, videoInstructions].join('\n')}
-  ${videoStage && !(shortPreview && task.stage === 6) ? frameReviewInstruction(repositoryRoot) : ''}
+  ${videoStage ? frameReviewInstruction(repositoryRoot) : ''}
   ${voiceInstruction(task, skillPath)}
   ${plan ? '任务目标：' + plan.goal + '。工作台负责后续预览与交付。' : '任务仅制作到发布材料。发布由用户手动操作。未经网页确认不导出 MP4。'}禁止登录发布平台、上传、暂存草稿或发布。
   任务规格：${JSON.stringify({ platforms: task.platforms, formats: task.formats, audio_mode:plan?.audio_mode })}。

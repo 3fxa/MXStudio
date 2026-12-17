@@ -241,12 +241,20 @@ test('Hermes takes both material stages without a host poll, each in a fresh CLI
   fs.writeFileSync(path.join(data,'hermes'),`#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const model = args[args.indexOf('--model')+1];
-if (model !== 'registered' || !args.includes('--oneshot') || args.includes('--resume')) process.exit(1);
-const prompt = fs.readFileSync(0,'utf8');
-const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
-if (args.includes('--toolsets') || args.includes('-t')) process.exit(2);
-if (prompt.includes('是否委派子 Agent') === repairJson) process.exit(3);
+if (args.join(' ') !== 'acp') process.exit(1);
+const sessionId = 's-'+process.pid;
+const send = data => console.log(JSON.stringify({jsonrpc:'2.0',...data}));
+let selected = false;
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+const {id,method,params} = JSON.parse(line);
+if (method==='initialize') return send({id,result:{protocolVersion:1}});
+if (method==='session/new') return send({id,result:{sessionId}});
+if (params.sessionId!==sessionId) process.exit(2);
+if (method==='session/set_model') {selected=params.modelId==='registered'; return send({id,result:{}});}
+if (!selected || method!=='session/prompt') process.exit(3);
+const prompt = params.prompt[0].text;
+const repairJson = prompt.startsWith('请仅修复上轮回复');
+if (!repairJson && !prompt.includes('是否委派子 Agent')) process.exit(4);
 const first = prompt.includes('只执行第 1 步');
 const revision = prompt.includes('请修订工作目录');
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
@@ -256,13 +264,15 @@ if (first) {
   const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
   fs.writeFileSync(file,'缓存减少重复请求。');
   if (revision) artifacts.push(file);
-} else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
-console.log(JSON.stringify({type:'system',subtype:'init',model}));
-console.log(JSON.stringify({type:'tool_use',name:revision?'write_file':'read_file'}));
-console.log(JSON.stringify({type:'result',session_id:'s-'+process.pid,exit_code:0,
-  text:!first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
+} else if (!repairJson && (prompt.includes('原文独有标记') || !prompt.includes('缓存原理'))) process.exit(2);
+const update = update=>send({method:'session/update',params:{sessionId,update}});
+update({sessionUpdate:'tool_call',kind:revision?'edit':'read'});
+const text = !first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
     JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
-    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));
+    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})});
+update({sessionUpdate:'agent_message_chunk',content:{type:'text',text}});
+send({id,result:{stopReason:'end_turn'}});
+});
 `,{mode:0o700});
   run('start','--background','--no-open','--hermes','--current-model','registered');
   const host = (...args) => JSON.parse(run('host', ...args));

@@ -38,8 +38,8 @@ function verifyRouting(repositoryRoot) {
       assert.ok(fs.existsSync(path.join(skills, 'animate-explainer-scenes/SKILL.md')));
     }
     if (stage === 8) {
-      assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
-      assert.match(prompt,/合并为一次工具调用/);
+      assert.doesNotMatch(prompt,/不探查浏览器、截图、字体或渲染依赖/);
+      assert.doesNotMatch(prompt,/合并为一次工具调用/);
       assert.ok(!prompt.includes(path.join(skills, 'produce-course-video/SKILL.md')));
     }
   }
@@ -51,15 +51,8 @@ function verifyRouting(repositoryRoot) {
       const prompt = makePrompt(task, repositoryRoot, '/workspace');
       assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
       assert.match(prompt, /voice-input\/current-run\/narration\.md/);
-      if (stage === 6) {
-        assert.match(prompt, /完成短段工程后立即提交/);
-        assert.match(prompt, /不自行截图、渲染草稿帧、调用视觉工具/);
-        assert.doesNotMatch(prompt, /render-draft-frames\.mjs/);
-      } else {
-        assert.match(prompt, /render-draft-frames\.mjs/);
-        assert.match(prompt, /最多三次看图工具调用/);
-        assert.match(prompt, /不逐帧扫描/);
-      }
+      assert.match(prompt, /render-draft-frames\.mjs/);
+      assert.doesNotMatch(prompt, /最多三次看图|不自行截图|不逐帧扫描/);
       assert.ok(!prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }
