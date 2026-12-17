@@ -221,7 +221,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });
 
-test('Hermes resumes repairs within each material stage and keeps topic planning separate', {skip:process.platform === 'win32'}, async t => {
+test('Hermes resumes the material session for topic planning and repairs', {skip:process.platform === 'win32'}, async t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
   const cwd = path.resolve(import.meta.dirname,'../..');
   const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
@@ -248,7 +248,7 @@ const prompt = fs.readFileSync(0,'utf8');
 const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
 const first = prompt.includes('只执行第 1 步');
 const revision = prompt.includes('请修订工作目录');
-if ((repairJson || revision || prompt.includes('请修订上次选题')) !== args.includes('--resume')) process.exit(1);
+if ((!first || revision) !== args.includes('--resume')) process.exit(1);
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
 if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
 const artifacts = [];
@@ -275,7 +275,7 @@ console.log(JSON.stringify({type:'result',session_id:session,exit_code:0,
   }
   assert.equal(task.status,'complete',task.error);
   assert.equal(task.next.choices.length,3);
-  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,2);
+  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,1);
   assert.ok(task.candidates.every(c=>c.model==='registered'));
   assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
   const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));

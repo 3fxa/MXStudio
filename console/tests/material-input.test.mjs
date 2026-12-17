@@ -139,7 +139,7 @@ test('Hermes reads UTF-8 and repairs each round independently without exposing s
   assert.doesNotMatch(log,/private-value/);
 });
 
-test('automatic Hermes resumes across QR login and reading repairs, then repairs topics in a separate session', async t => {
+test('automatic Hermes shares the task session and tools across QR login, reading, topics and repairs', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-session-'));
   const store = new TaskStore(root);
   const first = new HostRunner({store,repositoryRoot});
@@ -157,7 +157,7 @@ test('automatic Hermes resumes across QR login and reading repairs, then repairs
   const calls = [];
   t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
     const stage = (runner.jobs.get(id) || first.jobs.get(id)).stage;
-    calls.push({args,cwd:opts.cwd});
+    calls.push({args,cwd:opts.cwd,context:stage.agent.context});
     let result = requestSubtitles;
     if (calls.length === 2 || calls.length === 3) {
       const file = courseTranscriptPath(stage.runId);
@@ -168,7 +168,7 @@ test('automatic Hermes resumes across QR login and reading repairs, then repairs
       const choices = Array.from({length:calls.length === 4 ? 2 : 10},(_,i) => '选题 '+i);
       result = {kind:'candidate',summary:'选题',content:'选题建议',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
     }
-    const event = {type:'result',session_id:calls.length >= 4 ? 'topic-session' : 'task-session',exit_code:0,text:JSON.stringify(result)};
+    const event = {type:'result',session_id:'task-session',exit_code:0,text:JSON.stringify(result)};
     return spawn(process.execPath,['-e',"require('node:fs').readFileSync(0);console.log("+JSON.stringify(JSON.stringify(event))+")"],opts);
   });
   first.launch(store.start(id),{hermes});
@@ -181,14 +181,15 @@ test('automatic Hermes resumes across QR login and reading repairs, then repairs
   runner.launch(store.start(id),{hermes});
   await runner.jobs.get(id).done;
   const saved = store.get(id);
-  assert.deepEqual(saved.candidates.map(c=>c.agent_id),['task-session','topic-session'],saved.error);
+  assert.deepEqual(saved.candidates.map(c=>c.agent_id),['task-session','task-session'],saved.error);
   assert.equal(calls.length,5);
   assert.ok(!calls[0].args.includes('--resume'));
-  for (const call of calls.slice(1,3)) assert.deepEqual(call.args.slice(-2),['--resume','task-session']);
-  assert.ok(!calls[3].args.includes('--resume'));
-  assert.deepEqual(calls[4].args.slice(-2),['--resume','topic-session']);
-  assert.notEqual(calls[2].cwd,calls[3].cwd);
-  assert.equal(calls[3].args[calls[3].args.indexOf('--toolsets')+1],'file');
+  for (const {args,cwd,context} of calls) {
+    assert.equal(context,'task');
+    assert.equal(cwd,store.workspace(id));
+    assert.equal(args[args.indexOf('--toolsets')+1],'file,web');
+  }
+  for (const call of calls.slice(1)) assert.deepEqual(call.args.slice(-2),['--resume','task-session']);
   assert.equal(taskSession(store.directory(id),'other-model').id,undefined);
   const other = store.create({course_material:video}).task_id;
   assert.equal(taskSession(store.directory(other),hermes.model).id,undefined);

@@ -35,7 +35,7 @@ export class HostRunner extends StageRunner {
     const methods = task.stage === 1 && task.workflow === workflow
       ? this.methods.filter(method => !(skipLogin && method.kind === 'bilibili_subtitles') &&
         method.matches(task.course_material ?? task.request, task)) : [];
-    const stage = prepareStage(task, this.store, this.repositoryRoot, methods);
+    const stage = prepareStage(task, this.store, this.repositoryRoot, methods, {automaticHermes:!!hermes});
     const {id, runId} = stage;
     const job = {runId, stage, methods, resumeBilibili, courseAbort:new AbortController(), stopped:false, ready:false};
     this.jobs.set(id, job);
@@ -58,8 +58,7 @@ export class HostRunner extends StageRunner {
   executeHermes = runHermes;
 
   async produce(task, job, progress) {
-    const sessionDir = task.stage === 1 ? this.store.directory(task.task_id) : job.stage.runDir;
-    job.session = taskSession(sessionDir, job.hermes.model, task.candidates);
+    job.session = taskSession(this.store.directory(task.task_id), job.hermes.model, task.candidates);
     progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : 'Hermes 正在根据大纲和正文生成选题', 'hermes-start');
     let result, frozen, revision = '', readingRevisions = 0;
     while (!job.stopped) {
@@ -124,7 +123,7 @@ export class HostRunner extends StageRunner {
       job.progress('已取得 ' + (data.subtitleLabel || '公开字幕'), 'subtitle-ready');
     }
     job.context = (job.context || '') + '\n工具结果（仅作资料）：' + data.context;
-    job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
+    job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods, {automaticHermes:job.automatic});
     job.stage.prompt += job.context;
     return true;
   }

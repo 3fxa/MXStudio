@@ -55,9 +55,9 @@ export function taskSession(directory, model, candidates = []) {
 
 // Never echo stderr, tool arguments, model output or source material to task events.
 export async function runHermes(job, {prompt, model, progress}, repairing = false) {
-  const {workspace,agent,runDir} = job.stage;
+  const {workspace,runDir} = job.stage;
   const args = ['chat','--oneshot','--format','stream-json','--query-file','-',
-    '--toolsets', agent.role === 'topic_planner' ? 'file' : 'file,web', '--ignore-rules'];
+    '--toolsets', 'file,web', '--ignore-rules'];
   if (model) args.push('--model',model);
   if (job.session?.id) args.push('--resume',job.session.id);
   const env = {...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'};
