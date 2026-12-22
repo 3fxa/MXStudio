@@ -48,6 +48,8 @@ test('only the parent submits after background reports, in the original session'
   assert.equal(reply.agentId,'parent');
   assert.equal(reply.result.content,'甲乙汇总');
   assert.match(prompts[0],/按需决定是否委派子 Agent/);
+  assert.match(prompts[0],/写入文件与临时脚本仅限当前工作目录内/);
+  assert.match(prompts[0],/终端保持在当前工作目录/);
   assert.match(prompts[1],/勿重复委派/);
   assert.deepEqual(waits,[5000,10000]);
   assert.equal(events.length,1);
@@ -170,5 +172,114 @@ test('Hermes requests missing reading or narration files once in the original jo
     assert.equal(jobs[0],jobs[1]);
     if (recover) assert.equal(saved.candidates.at(-1)?.artifacts[0].path,file,saved.error);
     else assert.match(saved.error,/工作目录中缺少正文文件/);
+  }
+});
+
+test('Hermes prompt restricts file writes and terminal cwd for material_reader', async () => {
+  const prompts = [];
+  const job = {stage:{agent:{role:'material_reader'}}, acp:{
+    start:async () => ({agentId:'reader'}),
+    turn:async prompt => {prompts.push(prompt); return '{"kind":"candidate","content":"大纲","choices":[],"artifacts":[]}';},
+  }};
+  await runHermes(job,{prompt:'课程链接',progress(){}});
+  assert.match(prompts[0],/写入文件与临时脚本仅限当前工作目录内/);
+  assert.match(prompts[0],/终端保持在当前工作目录/);
+});
+
+test('ACP denies permission request, cancels active prompt, and records sanitized diagnostics', async t => {
+  const cases = [
+    {
+      name:'selected-deny',
+      options:[
+        {optionId:'allow_once',kind:'allow_once',name:'Allow edit'},
+        {optionId:'deny',kind:'reject_once',name:'Deny'},
+      ],
+      expectedOutcome:{outcome:'selected',optionId:'deny'},
+    },
+    {
+      name:'fallback-cancelled',
+      options:[{optionId:'allow_once',kind:'allow_once',name:'Allow edit'}],
+      expectedOutcome:{outcome:'cancelled'},
+    },
+  ];
+  const spawn = childProcess.spawn;
+  for (const item of cases) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(),'mx-acp-perm-'));
+    const traceFile = path.join(root,'trace.json');
+    const job = {stage:{workspace:root,runDir:root,task:{stage:1}},courseAbort:new AbortController()};
+    function agent(options, outFile) {
+      const fsMod = require('node:fs');
+      const send = packet => console.log(JSON.stringify({jsonrpc:'2.0',...packet}));
+      const received = [];
+      let promptId = null;
+      const rl = require('node:readline').createInterface({input:process.stdin});
+      rl.on('line',line => {
+        const msg = JSON.parse(line);
+        received.push(msg);
+        if (msg.method === 'initialize') return send({id:msg.id,result:{protocolVersion:1}});
+        if (msg.method === 'session/new') return send({id:msg.id,result:{sessionId:'perm-session'}});
+        if (msg.method === 'session/prompt') {
+          promptId = msg.id;
+          return send({
+            id:99,
+            method:'session/request_permission',
+            params:{
+              sessionId:'perm-session',
+              toolCall:{
+                kind:'edit',
+                title:'Approve edit: C:/outside/transcribe.py https://secret.example/x',
+                rawInput:{
+                  tool:'write_file',
+                  arguments:{path:'C:/outside/transcribe.py',content:'Authorization: Bearer leaked-secret'},
+                },
+              },
+              options,
+            },
+          });
+        }
+        if (msg.method === 'session/cancel' && promptId !== null) {
+          send({id:promptId,result:{stopReason:'cancelled'}});
+        }
+      });
+      rl.on('close',() => {
+        fsMod.writeFileSync(outFile,JSON.stringify(received));
+      });
+    }
+    let closed;
+    const mock = t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+      assert.equal(cmd,'hermes');
+      assert.deepEqual(args,['acp']);
+      const script = `(${agent})(${JSON.stringify(item.options)},${JSON.stringify(traceFile)})`;
+      const child = spawn(process.execPath,['-e',script],opts);
+      closed = once(child,'close');
+      return child;
+    });
+    try {
+      await assert.rejects(runHermes(job,{prompt:'课程',progress(){}}),err => {
+        assert.match(err.message,/Hermes 请求额外授权，请在 Hermes 中确认权限后重试。本机诊断见 runs\/.*\/hermes\.stderr\.log$/);
+        assert.doesNotMatch(err.message,/。。|transcribe\.py|secret\.example|leaked-secret/);
+        return true;
+      });
+      await closed;
+      const log = fs.readFileSync(path.join(root,'hermes.stderr.log'),'utf8');
+      assert.match(log,/\[permission_request\]/);
+      assert.match(log,/kind=edit/);
+      assert.match(log,/tool=write_file/);
+      assert.match(log,/C:\/outside\/transcribe\.py/);
+      assert.match(log,/\[URL\]/);
+      assert.doesNotMatch(log,/secret\.example|leaked-secret/);
+      const trace = JSON.parse(fs.readFileSync(traceFile,'utf8'));
+      const permReplyIndex = trace.findIndex(m => m.id === 99 && m.result);
+      const cancelIndex = trace.findIndex(m => m.method === 'session/cancel');
+      assert.ok(permReplyIndex >= 0,`${item.name}: missing permission reply`);
+      assert.deepEqual(trace[permReplyIndex].result,{outcome:item.expectedOutcome});
+      assert.ok(cancelIndex > permReplyIndex,`${item.name}: session/cancel must follow permission reply`);
+      assert.deepEqual(trace[cancelIndex].params,{sessionId:'perm-session'});
+    } finally {
+      mock.mock.restore();
+      job.closeHermes?.();
+      await closed;
+      fs.rmSync(root,{recursive:true,force:true});
+    }
   }
 });
