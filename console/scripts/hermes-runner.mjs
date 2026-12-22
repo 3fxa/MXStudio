@@ -3,6 +3,23 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {stopProcess} from './stage-runner.mjs';
 
+function limit(name, fallback) {
+  const value = Number(process.env['MXSTUDIO_HERMES_' + name]);
+  return Number.isInteger(value) && value > 0 && value <= 2147483647 ? value : fallback;
+}
+
+export function hermesLane(task) {
+  return [5,6,7,8].includes(task.stage) || (task.stage === 9 && (task.plan?.goal === 'video' || task.plan?.progression === 'manual')) ? 'video' : 'main';
+}
+
+export function hermesLimits(task) {
+  return {
+    timeout:limit('TIMEOUT_MS', hermesLane(task) === 'video' ? 3600000 : 1800000),
+    wait:limit('WAIT_MS', 900000),
+    repairs:limit('MAX_REPAIRS', 3),
+  };
+}
+
 // One ACP session per stage. Follow-up turns (including subtitle retrieval and
 // schema repair) share context. Tool policy belongs to the user's Hermes profile.
 function openSession(job, progress) {
@@ -74,9 +91,11 @@ function openSession(job, progress) {
   return {close, async wait(ms) {
     await delay(ms, undefined, {signal:AbortSignal.any([lifetime.signal, job.courseAbort.signal])})
       .catch(error => { throw failure ?? error; });
-  }, timeout() {
-    fail(Error('Hermes 执行超过配置的时间上限'));
-    stopProcess(child);
+  }, timeout(message) {
+    if (closed) return;
+    if (sessionId && pending?.method === 'session/prompt') send({method:'session/cancel',params:{sessionId}});
+    fail(Error(message));
+    job.courseAbort.abort();
   }, async start(model) {
     await rpc('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'MXStudio',version:'1'}});
     const info = await rpc('session/new',{cwd,mcpServers:[]});
@@ -98,13 +117,12 @@ function openSession(job, progress) {
 
 export async function runHermes(job, {prompt, model, progress}) {
   job.hermesToolCount ??= 0;
+  const limits = job.limits ??= hermesLimits(job.stage?.task ?? {});
+  job.jsonRepairs ??= 0;
   if (!job.acp) {
     job.acp = openSession(job,progress);
-    const timeout = Number(process.env.MXSTUDIO_HERMES_TIMEOUT_MS);
-    if (Number.isInteger(timeout) && timeout > 0 && timeout <= 2147483647) {
-      job.hermesTimer = setTimeout(() => job.acp.timeout(),timeout);
-    }
-    job.closeHermes = () => { clearTimeout(job.hermesTimer); job.acp.close(); };
+    job.hermesTimer = setTimeout(() => job.acp.timeout('Hermes 本阶段执行超时，已停止，请检查后重试'),limits.timeout);
+    job.closeHermes = () => { clearTimeout(job.hermesTimer); clearTimeout(job.waitTimer); job.acp.close(); };
   }
   try {
     job.hermesSession ??= await job.acp.start(model);
@@ -120,15 +138,27 @@ export async function runHermes(job, {prompt, model, progress}) {
       try {
         result = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/gi,''));
       } catch {
-        if (!text || malformed.has(text) || (job.stage?.task?.stage !== 1 && malformed.size)) throw Error('Hermes 未返回本阶段所需的 JSON，请重试');
+        if (!text || malformed.has(text) || job.jsonRepairs >= limits.repairs) throw Error('Hermes 未返回本阶段所需的 JSON，请重试');
+        job.jsonRepairs++;
         malformed.add(text);
         progress('Hermes 正在修正返回格式','hermes-json-revision');
         text = await job.acp.turn('请仅修复上轮回复的 JSON 格式，保留原文、字段和文件路径，只返回合法 JSON 对象。' + waiting);
         continue;
       }
-      if (result?.kind !== 'waiting') return {...job.hermesSession,result};
+      if (result?.kind !== 'waiting') {
+        clearTimeout(job.waitTimer);
+        return {...job.hermesSession,result};
+      }
       // Background results arrive between ACP turns. Keep the same parent session.
       if (waitMs === 5000) progress('Hermes 正在等待子 Agent 回报并汇总','hermes-waiting');
+      const reason = 'Hermes 等待子任务达到上限，已停止，请检查后重试';
+      if (waitMs === 5000) {
+        job.waitTimer = setTimeout(() => job.acp.timeout(reason),limits.wait);
+        job.waitTimer.unref();
+      }
+      job.waited ??= 0;
+      if (job.waited + waitMs > limits.wait) throw Error(reason);
+      job.waited += waitMs;
       await job.acp.wait(waitMs);
       waitMs = Math.min(30000, waitMs * 2);
       malformed.clear();
@@ -136,7 +166,8 @@ export async function runHermes(job, {prompt, model, progress}) {
         + '全部返回后核对并提交本阶段最终 JSON，无法完成时用 kind=blocked 说明原因。');
     }
   } catch (error) {
-    job.closeHermes();
+    clearTimeout(job.waitTimer);
+    job.closeHermes?.();
     throw error;
   }
 }

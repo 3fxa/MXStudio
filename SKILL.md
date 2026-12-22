@@ -9,7 +9,7 @@ description: 安装、打开或排查 MXStudio 科普视频工作台。用户说
 
 ## 执行方式
 
-由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。工作台通过 Hermes ACP 自动执行各个 Agent 阶段，同一阶段的补充资料和纠正沿用同一会话。网页显示「Hermes 自动执行」时不要重复领取。工具和委派由 Hermes 配置决定。可用 hermes acp --check 检查依赖，默认不设执行时限，可在启动服务前用环境变量 MXSTUDIO_HERMES_TIMEOUT_MS 指定每个阶段的会话时限（毫秒）。用户要求手动领取时改用 `--host`。
+由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。工作台通过 Hermes ACP 自动执行各个 Agent 阶段，同一阶段的补充资料和纠正沿用同一会话。网页显示「Hermes 自动执行」时不要重复领取。工具和委派由 Hermes 配置决定。可用 hermes acp --check 检查依赖，内容阶段默认限时 30 分钟，视频阶段 60 分钟，等待子任务最多 15 分钟，JSON 和正文格式各最多自动返修 3 次。启动前可分别设置 MXSTUDIO_HERMES_TIMEOUT_MS、MXSTUDIO_HERMES_WAIT_MS、MXSTUDIO_HERMES_MAX_REPAIRS，使用正整数，时间单位为毫秒。用户要求手动领取时改用 `--host`。
 
 用户指定 Luna 自动执行时，确认本机已登录的 Codex CLI 可调用 gpt-6-luna，运行 `node scripts/start.mjs --background --open --port 0 --luna`。工作台会自动领取新启动的阶段，在任务工作目录运行 Codex CLI。不要再用 host.mjs 重复提交。选择跟随会话可恢复手工领取。未指定自动执行的宿主按下文接入。
 

@@ -4,7 +4,7 @@ import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { workflow } from '../public/production-workflow.mjs';
 import { StageRunner, usesNarrationSkill, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
-import { runHermes } from './hermes-runner.mjs';
+import { runHermes, hermesLimits } from './hermes-runner.mjs';
 import { lunaModel, runLuna, auditVideo } from './luna-runner.mjs';
 import { keyShotFlow, publishingStage, videoExportOnly } from './task-plan.mjs';
 
@@ -45,6 +45,7 @@ export class HostRunner extends StageRunner {
     };
     job.progress = progress;
     job.hermes = automaticLuna ? null : hermes;
+    if (job.hermes) job.limits = hermesLimits(task);
     job.automatic = (automaticLuna || !!job.hermes) && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin, progress)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
@@ -107,6 +108,7 @@ export class HostRunner extends StageRunner {
       } catch (error) {
         const issue = error.message;
         if (error.code === 'READING_FORMAT' && !corrections.has(issue)) {
+          if (job.hermes && corrections.size >= job.limits.repairs) throw Error('Hermes 正文返修达到上限：' + issue);
           corrections.add(issue);
           progress('正在修正正文提交', 'reading-revision');
           revision = '\n请修订工作目录中的本轮草稿并重新提交。' + error.message +

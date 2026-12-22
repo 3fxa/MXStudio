@@ -51,3 +51,19 @@ test('only the parent submits after background reports, in the original session'
   assert.equal(events.length,1);
   assert.match(events[0],/等待子 Agent/);
 });
+
+test('Hermes bounds distinct malformed replies and repeated waiting', async () => {
+  const {runHermes,hermesLimits} = await import('../scripts/hermes-runner.mjs');
+  for (const waiting of [false,true]) {
+    let turns = 0;
+    const job = {stage:{task:{stage:1}}, acp:{start:async()=>({agentId:'s'}),
+      wait:async()=>{}, turn:async()=> {
+        if (++turns > 50) throw Error('unbounded');
+        return waiting ? '{"kind":"waiting"}' : 'bad-' + turns;
+      }}};
+    await assert.rejects(runHermes(job,{prompt:'test',progress(){}}),waiting ? /等待子任务达到上限/ : /JSON/);
+    assert.ok(waiting ? turns < 40 : turns === 4);
+  }
+  assert.equal(hermesLimits({stage:4}).timeout,1800000);
+  assert.equal(hermesLimits({stage:7}).timeout,3600000);
+});
