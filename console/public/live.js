@@ -68,7 +68,14 @@ function workbenchHeaders() {
   return { 'X-Workbench-Token':token };
 }
 async function request(route, data, raw = false, signal) {
-  const response = await fetch(route, { method: data === undefined ? 'GET' : 'POST', signal, headers: { ...workbenchHeaders(), ...(data === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+  const headers = workbenchHeaders();
+  const options = {method:data === undefined ? 'GET' : 'POST', signal, headers};
+  if (data instanceof FormData) options.body = data;
+  else if (data !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(data);
+  }
+  const response = await fetch(route, options);
   if (!response.ok) { const error = await response.json(); throw Error(error.error || '连接失败'); }
   return raw ? response : response.json();
 }
@@ -1174,7 +1181,15 @@ $('#task-list').onchange = event => action(() => selectTask(event.target.value |
 const settings = bindOutputSettings($('#output-options'));
 const creation = bindTaskCreation({
   form: $('#create-form'), settings, action, notice,
-  createTask: async payload => task ? null : (await request('/api/tasks', {...payload, auto_start:true})).task,
+  createTask: async (payload, files) => {
+    if (task) return null;
+    const input = {...payload, auto_start:true};
+    if (!files.length) return (await request('/api/tasks', input)).task;
+    const form = new FormData();
+    form.append('task', JSON.stringify(input));
+    for (const file of files) form.append('source_files', file);
+    return (await request('/api/tasks', form)).task;
+  },
   onCreated: async created => {
     await selectTask(created.task_id);
     await taskList();

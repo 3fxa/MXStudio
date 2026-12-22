@@ -100,7 +100,7 @@ test('binary attachments are snapshotted and survive a fork without entering the
   assert.ok(!JSON.stringify(task).includes(file.base64));
   const fork = store.fork(id,{target_stage:1,client_request_id:randomUUID(),revision:task.revision,run_id}).task;
   assert.deepEqual(fs.readFileSync(path.join(store.directory(fork.task_id),source.path)),bytes);
-  for (const bad of [{...file,name:'../x'}, {...file,base64:'!'}])
+  for (const bad of [{...file,name:'../x'}, {...file,base64:'!'},{...file,base64:'Zh=='},{...file,base64:'Zm9='}])
     assert.throws(() => store.create({source_files:[bad]}),/附件/);
 });
 

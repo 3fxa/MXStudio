@@ -75,6 +75,7 @@ export class HostRunner extends StageRunner {
     const video = task.video_flow === keyShotFlow && [6,7].includes(task.stage);
     let result, frozen, revision = '';
     const corrections = new Set();
+    let requestedAttachments = false;
     while (!job.stopped) {
       const prompt = usesNarrationSkill(task) ? job.stage.prompt + revision
         : job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
@@ -107,10 +108,16 @@ export class HostRunner extends StageRunner {
         return;
       }
       try {
-        frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required});
+        frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required, repairAttachments:!!job.hermes});
         break;
       } catch (error) {
         const issue = error.message;
+        if (job.hermes && error.code === 'MISSING_ARTIFACTS' && !requestedAttachments) {
+          requestedAttachments = true;
+          progress(issue + '正在请 Hermes 补交。', 'artifact-revision');
+          revision = '\n' + issue + '请核对本轮正文，保留已有内容，补写缺失文件并将相对路径列入 artifacts 后重新提交。无法完成时返回 blocked。';
+          continue;
+        }
         if (error.code === 'READING_FORMAT' && !corrections.has(issue)) {
           if (job.hermes && corrections.size >= job.limits.repairs) throw Error('Hermes 正文返修达到上限：' + issue);
           corrections.add(issue);

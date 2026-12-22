@@ -479,7 +479,7 @@ function readingError(message) {
   throw Object.assign(Error(message), {code:'READING_FORMAT'});
 }
 
-export function freezeFinalSubmission(result, {schema, workspace, runDir, requiredArtifacts, task}) {
+export function freezeFinalSubmission(result, {schema, workspace, runDir, requiredArtifacts, task, repairAttachments = false}) {
   if (!result || typeof result !== 'object' || Array.isArray(result) || Buffer.byteLength(JSON.stringify(result)) > 180000)
     throw Error('请提交有效的阶段 JSON 对象；草稿已保留。');
   if (!schema.required.every(key=>Object.hasOwn(result,key)) ||
@@ -489,6 +489,14 @@ export function freezeFinalSubmission(result, {schema, workspace, runDir, requir
       !['candidate','blocked'].includes(result.kind) || !result.summary.trim() || !result.content.trim() ||
       result.artifacts.length>30 || new Set(result.artifacts).size!==result.artifacts.length)
     throw Error('最终结果不符合阶段结构；草稿已保留。');
+  const textStage = repairAttachments && task?.workflow === workflow && [1,4].includes(task.stage) && result.kind === 'candidate';
+  function missingArtifact(message) {
+    throw Object.assign(Error(message), {code:'MISSING_ARTIFACTS'});
+  }
+  if (textStage && task.stage === 1 && !result.artifacts.length)
+    missingArtifact('提交清单中缺少资料正文，请至少提交一份正文。');
+  if (textStage && task.stage === 4 && !result.artifacts.includes('narration.md'))
+    missingArtifact('提交清单中缺少口播稿 narration.md。');
   const compiled = task?.video_flow === keyShotFlow && usesVideoSkill(task) && result.kind === 'candidate'
     && result.artifacts.includes('storyboard.json');
   const staging=fs.mkdtempSync(path.join(runDir,'.final-'));
@@ -500,7 +508,14 @@ export function freezeFinalSubmission(result, {schema, workspace, runDir, requir
     function include(name, bytes) {
       if (files.some(f => f.name === name)) throw Error('自动生成的文件不应重复提交：' + name);
       if (!bytes) {
-        const file=safeFile(workspace,name), size=fs.statSync(file).size;
+        let file;
+        try { file = safeFile(workspace,name); }
+        catch (error) {
+          if (textStage && error.code === 'ENOENT') missingArtifact('工作目录中缺少正文文件 ' + name + '。');
+          throw error;
+        }
+        const size = fs.statSync(file).size;
+        if (!size && textStage) missingArtifact('正文文件为空：' + name + '。');
         if (!size || size>64*1024*1024) throw Error('附件为空或过大：' + name);
         bytes=fs.readFileSync(file);
         if (bytes.length!==size || digest(fs.readFileSync(file))!==digest(bytes)) throw Error('最终附件正在变化，请重试');

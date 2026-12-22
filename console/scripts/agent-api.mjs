@@ -9,6 +9,7 @@ import { TaskStore, digest, requireThat, safeFile, selectedCandidate } from './a
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
 import { maxSourceBytes, maxTaskRequestLength, productionStages, workflow } from '../public/production-workflow.mjs';
 import { lunaModel } from './luna-runner.mjs';
+import { createUploadedTask } from './task-upload.mjs';
 import { HostRunner } from './host-runner.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
 
@@ -265,10 +266,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         }) });
         else {
           requireThat(req.method === 'POST', '方法不支持', 405);
-          const input = await body(req, taskRequestBodyLimit, '资料过大，附件合计最多 32 MB。');
-          requireThat(input.auto_start === undefined || typeof input.auto_start === 'boolean', '启动设置无效');
-          const task = store.create(input);
-          json(res, 201, { task: input.auto_start && task.status === 'idle' ? start(task.task_id) : task });
+          const create = (input, stagedFiles) => {
+            requireThat(input.auto_start === undefined || typeof input.auto_start === 'boolean', '启动设置无效');
+            return {task:store.create(input, {stagedFiles}), autoStart:input.auto_start};
+          };
+          const {task, autoStart} = /^multipart\/form-data\b/i.test(req.headers['content-type'])
+            ? await createUploadedTask(req, store.root, create)
+            : create(await body(req, taskRequestBodyLimit, '资料过大，附件合计最多 32 MB。'));
+          json(res, 201, { task: autoStart && task.status === 'idle' ? start(task.task_id) : task });
         }
         return true;
       }

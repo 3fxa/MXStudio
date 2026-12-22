@@ -103,7 +103,7 @@
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-第 1 步把 `course_material` 原样作为资料交给宿主，制作要求单独放在 `request`。原始附件使用 `source_files: [{"name":"文档.pdf","base64":"…"}]`，最多 12 个，合计 32 MB。服务校验后保存原始字节与摘要，向 Agent 提供只读路径。文本框和制作要求合计最多 10 万字。文件独立计量。
+第 1 步把 `course_material` 原样作为资料交给宿主，制作要求单独放在 `request`。网页上传附件时以 `multipart/form-data` 提交，`task` 字段为不含 `source_files` 的任务 JSON，每个原始文件使用同名 `source_files` 文件字段。服务流式写入临时目录并计算 SHA-256，校验后移入任务目录。旧版 JSON 客户端仍可使用 `source_files: [{"name":"文档.pdf","base64":"…"}]`，最多 12 个，合计 32 MB。服务校验后保存原始字节与摘要，向 Agent 提供只读路径。文本框和制作要求合计最多 10 万字。文件独立计量。
 
 `candidate` 的 `content` 首两行用 `**内容名称**：原名`、`**一句话介绍**：简短介绍` 标出原始信息，随后用 `## 内容大纲` 和单层编号列表。每项以 `1. **章节名**` 起头，下一行缩进写本节核心观点。保留必要条件和不确定性，理由与例证留给正文。逐字稿中每节用 `## 章节名` 对应目录，按原话合并字幕、补标点、分自然段。优先保留原有章节名。`choices` 为空，`artifacts` 仅列一份本轮 UTF-8 Markdown。影音或字幕提交 `course/<run_id>/course-transcript.md`，仓库、文本等提交 `course/<run_id>/content-summary.md`。工作台自动将大纲和正文快照交给选题 Agent。历史逐字稿路径保持兼容。
 
