@@ -1,64 +1,59 @@
-# MXStudio · AI Infra 视频工作台
+# MXStudio · 课程推广 Agent
 
-从代码仓库、文档、视频和其他资料中提炼知识点，制作面向有编程基础的初学者的 1–3 分钟中文动效视频。
+MXStudio 帮助课程运营团队把已有课程做成面向新手的短视频。每条视频讲清一个知识点，引导感兴趣的观众继续学习完整课程。
 
-[GitLink 仓库](https://www.gitlink.org.cn/p75298136/MXStudio)
+你可以提供课程视频、文档或代码仓库。MXStudio 会从资料中提炼选题、撰写口播稿、制作动画，并准备封面和发布文案。你可以在工作台里选题、改稿、预览镜头，确认后导出 MP4 和可编辑工程。
 
-## 启动工作台
+**[在小红书观看 MXStudio 制作的成片](https://www.xiaohongshu.com/explore/6b1950bd000000001203c697?xsec_token=AB_rOGTUklwhfv18dHHvk-D-Oh_JXX2VVtmZZL5owwy_c=&xsec_source=pc_search)**（可能需要登录）
 
-在仓库根目录运行。首次使用需要 Node.js 22 或更高版本、npm、FFmpeg 和 ffprobe。
+## 快速开始
 
-```sh
-node start.mjs --setup --check
-node start.mjs --background --open --port 0
-```
+如果已经安装 MXStudio Skill，在 Codex 或 Hermes 中说一句就能打开工作台。
 
-以后打开工作台只需第二条命令。Agent 在本机启动或复用工作台时，会用这台电脑的系统默认浏览器打开网页，可工作台自动将这两项交给新的选题 Agent，选好题目后再继续。仅需后台服务时将 `--open` 换成 `--no-open`。[安装到助手的说明](docs/install.md)
+> 帮我打开 MXStudio 工作台。
 
-### 让 Luna 从口播稿开始制作
+工作台会在本机默认浏览器中打开。想先熟悉界面，可以点击「查看演示」。
 
-本机已登录 Codex CLI 且可使用 `gpt-6-luna` 时，用以下命令开启自动执行。
+### 首次安装
 
-```sh
-node start.mjs --background --open --port 0 --luna
-```
+准备好 Node.js 22 或更高版本、npm、FFmpeg 和 ffprobe。下载并解压 [MXStudio 源码](https://www.gitlink.org.cn/p75298136/MXStudio) 后，在助手中打开项目目录，发送以下请求。
 
-打开启动器给出的页面，点「口播稿」导入完整稿件，保存后点「下一步」。默认先确认三个可独立播放的关键镜头，再审核成片。可在预览下方指出镜号、时间或台词，返修会保留历史版本。成片确认后导出 MP4 和可编辑工程。配音需准备[声音环境或同稿录音与时间戳](skills/sync-narration-audio/references/workbench.md)。
+> 请按 docs/install.md 把 MXStudio 安装到当前助手的技能目录，检查依赖，然后打开工作台。
 
-Luna 可调用[八类教学镜头和绘图组件](console/scripts/storyboard-format.md)，也可以在单镜叠加动画或编写完整场景。已确认的分镜、配色、自编模块与曦曦素材随工程保留。
+也可以在项目根目录用命令行[安装或直接启动工作台](docs/install.md)。
 
-## 从哪里开始
+### 谁来执行任务
 
-| 你要做什么 | 入口 |
+| 启动方式 | 谁来执行制作任务 |
 | --- | --- |
-| 使用工作台 | [安装与启动](docs/install.md) · [课程样例](docs/example-course.md) |
-| 了解制作步骤或查成品 | [制作流程](docs/workflow.md) · [成果归档](docs/deliverables.md) |
-| 让 Codex 操作工作台 | [SKILL.md](SKILL.md) · [Codex 接入](docs/agent-integration.md) |
-| 让 Codex 修改仓库 | [AGENTS.md](AGENTS.md) |
-| 开发、测试或维护工作台 | [开发与协作](docs/development.md) · [工作台 API](docs/workbench-api.md) |
+| Codex | 默认跟随当前会话。工作台打开后，回到同一对话告诉 Codex 要制作或接续哪个任务，由它领取并执行。 |
+| Hermes | 通过 Skill 启动时默认使用 `--hermes`。看到「Hermes 自动执行」后，在网页上启动各阶段，Hermes 会自动领取任务。 |
 
-## 目录
+如果本机已登录 Codex CLI 且能调用 `gpt-6-luna`，可以告诉 Codex「用 Luna 自动执行模式打开 MXStudio」，让它通过 `--luna` 自动领取任务。详见 [Skill 执行说明](SKILL.md)。
 
-| 位置 | 内容 |
-| --- | --- |
-| `console/` | 网页工作台、任务服务、视频渲染和测试 |
-| `skills/` | 八个制作子 Skill 及其配套素材 |
-| `scripts/` | 安装、启动和 Agent 领取任务的命令 |
-| `docs/` | 课程样例、操作说明、接口及团队归档 |
-| `vendor/` | 固定版本的预览组件与许可 |
+## 制作第一条视频
 
-## 第一次使用工作台
+用[《网页缓存入门》样例](docs/example-course.md)做一条 8 秒的无声字幕动画，就能体验从选题到导出的完整流程。
 
-- 点「查看演示」了解流程。要开始真实任务，可以在左侧「资料输入」粘贴样例，点击「整理资料」。[《网页缓存入门》课程样例](docs/example-course.md)
-- 粘贴 GitHub、GitLab 等仓库地址、视频链接或文本，也可以添加原始文件。资料整理 Agent 可按提示调用 B 站 AI 字幕接口，需要登录时扫码。
-- 查看「内容大纲」和「内容总结」。视频、音频与字幕的第二项为「内容逐字稿」。从「我的任务」接续制作。
+1. **输入资料**。将样例全文粘贴到「资料输入」，点击「整理资料」，查看整理好的内容大纲和总结。
+2. **选择一个问题**。从候选选题中挑一个，例如「缓存过期后，浏览器还要重新下载整个文件吗？」点击「下一步」生成口播稿。
+3. **确认文稿**。检查讲解是否准确，按需要修改措辞。已有完整稿件时，也可以直接从左侧「口播稿」开始。
+4. **预览与返修**。进入「视频制作」，先看关键镜头，再看整片。需要修改时，指出具体镜头和时间，例如「第 2 镜收到 304 响应后，请高亮浏览器里的本地副本」。
+5. **导出成片**。确认画面和字幕后导出 MP4 和可编辑工程。需要发布时，在「发布材料」查看封面和平台文案。
 
-已有口播稿时可直接从左侧「口播稿」进入。保存或生成的结果会留在当前步骤，按需点击「下一步」继续。「视频制作」页可直接播放整片预览。「发布材料」页集中提供 MP4、可编辑工程、封面和平台文案。
+换成自己的课程时，可以粘贴视频链接、仓库地址或上传文件。中途离开后，从「我的任务」继续制作。需要配音时，请先准备[配音环境或录音](skills/sync-narration-audio/references/workbench.md)。
 
-## 当前进度与说明
+## 参与贡献
 
-- 已建立共享仓库与工作安排Issue，将八个制作子 Skill 接入统一入口，并固定工作台所用的 Motion Showreel 预览组件版本。共享存储、成员权限及排期待落实。
-- 本机工作台支持当前 Agent 领取阶段任务、网页确认、关键帧渲染、Motion 预览与成片材料包。[启动与验证](console/README.md)。
-- 第一条视频等待课程输入，暂无口播稿和已验收成片。参考工作台中的演示内容不计入项目成果。
-- 设计与调研记录保存在源码的 `docs/archive/`。分工与进度由团队在 Issue 维护。[工作安排](https://www.gitlink.org.cn/p75298136/MXStudio/issues/1)
-- 原创内容采用 [MIT License](LICENSE)。第三方内容的来源与许可见 [vendor说明](vendor/README.md)，本项目MIT许可不替代或补授第三方授权。
+欢迎分享课程案例、补充教程、改进制作 Skill，或参与工作台开发。
+
+- **分享案例或建议**。在 [GitLink Issues](https://www.gitlink.org.cn/p75298136/MXStudio/issues) 中介绍你用的课程资料、想讲的知识点和实际效果，也可以附上成片链接。
+- **提交文档或代码**。先查找或新建相关 Issue，Fork 仓库后在独立分支修改，按改动范围验证，再提交 Pull Request，附上关联 Issue 和验证结果。详见[开发与协作](docs/development.md)和[工作台 API](docs/workbench-api.md)。
+
+## 使用反馈
+
+哪一步让你犹豫了？哪段讲解不够清楚？欢迎把使用体验写进 [Issue](https://www.gitlink.org.cn/p75298136/MXStudio/issues)。如果遇到故障，请附上使用的助手、操作步骤、预期结果和实际现象，方便我们复现。
+
+## 许可
+
+项目原创内容采用 [MIT License](LICENSE)。第三方素材和组件的来源与许可见 [vendor 说明](vendor/README.md)。
