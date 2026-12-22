@@ -4,7 +4,7 @@ MXStudio 帮助课程运营团队把已有课程做成面向新手的短视频�
 
 你可以提供课程视频、文档或代码仓库。MXStudio 会从资料中提炼选题、撰写口播稿、制作动画，并准备封面和发布文案。你可以在工作台里选题、改稿、预览镜头，确认后导出 MP4 和可编辑工程。
 
-**[在小红书观看 MXStudio 制作的成片](https://www.xiaohongshu.com/explore/6b1950bd000000001203c697?xsec_token=AB_rOGTUklwhfv18dHHvk-D-Oh_JXX2VVtmZZL5owwy_c=&xsec_source=pc_search)**（可能需要登录）
+**[在小红书观看 MXStudio 制作的成片](https://www.xiaohongshu.com/explore/6b1950bd000000001203c697?xsec_token=AB_rOGTUklwhfv18dHHvk-D-Oh_JXX2VVtmZZL5owwy_c=&xsec_source=pc_search)**
 
 ## 快速开始
 
