@@ -8,28 +8,16 @@ MXStudio 帮助课程运营团队把已有课程做成面向新手的短视频�
 
 ## 快速开始
 
-如果已经安装 MXStudio Skill，在 Codex 或 Hermes 中说一句就能打开工作台。
+目前已适配 **Codex** 和 **Hermes**，也欢迎用其他 AI 助手试试。
 
-> 帮我打开 MXStudio 工作台。
+首次使用，把下面这段话复制给助手，让它按[安装说明](docs/install.md)完成配置。
 
-工作台会在本机默认浏览器中打开。想先熟悉界面，可以点击「查看演示」。
+```text
+帮我安装这个仓库里的 MXStudio，配好运行环境并打开工作台。
+https://www.gitlink.org.cn/p75298136/MXStudio
+```
 
-### 首次安装
-
-准备好 Node.js 22 或更高版本、npm、FFmpeg 和 ffprobe。下载并解压 [MXStudio 源码](https://www.gitlink.org.cn/p75298136/MXStudio) 后，在助手中打开项目目录，发送以下请求。
-
-> 请按 docs/install.md 把 MXStudio 安装到当前助手的技能目录，检查依赖，然后打开工作台。
-
-也可以在项目根目录用命令行[安装或直接启动工作台](docs/install.md)。
-
-### 谁来执行任务
-
-| 启动方式 | 谁来执行制作任务 |
-| --- | --- |
-| Codex | 默认跟随当前会话。工作台打开后，回到同一对话告诉 Codex 要制作或接续哪个任务，由它领取并执行。 |
-| Hermes | 通过 Skill 启动时默认使用 `--hermes`。看到「Hermes 自动执行」后，在网页上启动各阶段，Hermes 会自动领取任务。 |
-
-如果本机已登录 Codex CLI 且能调用 `gpt-6-luna`，可以告诉 Codex「用 Luna 自动执行模式打开 MXStudio」，让它通过 `--luna` 自动领取任务。详见 [Skill 执行说明](SKILL.md)。
+以后只要说「帮我打开 MXStudio 工作台」。
 
 ## 制作第一条视频
 
