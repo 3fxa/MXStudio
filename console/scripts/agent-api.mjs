@@ -1,13 +1,14 @@
+import { hasMotionSample } from './task-plan.mjs';
 import { attachVideoProgress, videoPreviewProgress } from './video-preview-progress.mjs';
 import { adaptWorkbenchEditor, createSceneEditor } from './motion-project.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { TaskStore, digest, requireThat, safeFile, selectedCandidate, textField } from './agent-store.mjs';
+import { TaskStore, digest, requireThat, safeFile, selectedCandidate } from './agent-store.mjs';
 import { namedPublishingFile, publishingMaterials, revealPublishingFile } from './publishing-materials.mjs';
 import { maxSourceBytes, maxTaskRequestLength, productionStages, workflow } from '../public/production-workflow.mjs';
-import { demoPlan } from '../public/demo-data.mjs';
+import { lunaModel } from './luna-runner.mjs';
 import { HostRunner } from './host-runner.mjs';
 import { BilibiliSession } from './bilibili-session.mjs';
 
@@ -48,7 +49,7 @@ async function body(req, limit = 256000, limitMessage = '请求过大') {
 }
 
 export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSession = new BilibiliSession(root),
-  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticHermes = false, hermesModel = null,
+  uiToken = randomBytes(32).toString('hex'), revealFile = revealPublishingFile, automaticLuna = false, automaticHermes = false, hermesModel = null,
 }) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const lockFile = path.join(root, 'server.lock');
@@ -70,13 +71,16 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     store = new TaskStore(path.join(root, 'tasks'));
     runner = runnerFactory ? runnerFactory(store) : new HostRunner({store, repositoryRoot, bilibiliSession});
   } catch (error) { fs.rmSync(lockFile, {force:true}); throw error; }
-  let hostModels = {current_model:hermesModel, models:[], selected_model:null, ...(automaticHermes && {automatic_hermes:true})};
+  let hostModels = automaticLuna
+    ? {current_model:null, models:[lunaModel], selected_model:lunaModel, automatic_luna:true}
+    : {current_model:hermesModel, models:[], selected_model:null, ...(automaticHermes && {automatic_hermes:true})};
   const motion = new Map(), earlyMotion = new Map(), locks = new Set(), streams = new Set();
   const skill = path.join(repositoryRoot, 'vendor/motion-showreel');
   const start = (id, options) => {
     const task = store.start(id);
     try {
       runner.launch(task, {...options,
+        automaticLuna:hostModels.automatic_luna && hostModels.selected_model === lunaModel,
         hermes:hostModels.automatic_hermes && hostModels.selected_model === null ? {model:hostModels.current_model} : null,
       });
     } catch (error) { store.fail(id, task.run_id, error.message); }
@@ -101,62 +105,6 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     bilibiliSession.cancel(id + '/' + runId);
     await runner.stop(id);
   }
-  // Convert the user-visible example into a real task only when the user sends feedback.
-  // The first three candidates are explicitly marked as example content.
-  function startDemoFeedback(input) {
-    requireThat(input.topic === 0, '研究计划示例目前使用 KV Cache 选题');
-    requireThat(typeof input.client_request_id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.client_request_id), '请求编号无效');
-    const message = textField(input.message, 10000);
-    const id = input.client_request_id.toLowerCase();
-    const fingerprint = digest(JSON.stringify({ topic: 0, message }));
-    const topic = 'KV Cache：大模型如何记住上下文？';
-    const choices = [topic, 'Prefill 和 Decode：为什么等第一个字最久？', '连续批处理：GPU 如何减少等待？'];
-    const course = '示例课程：大模型推理与 KV Cache。\n\n从课程中提炼缓存、推理阶段和调度三个方向。';
-    const plan = demoPlan;
-    let task;
-    if (fs.existsSync(path.join(store.root, id, 'task.json'))) {
-      task = store.get(id);
-      requireThat(task.provenance?.kind === 'demo-feedback' && task.provenance.fingerprint === fingerprint, '请求编号与已保存内容不匹配', 409);
-      if (!task.provenance.bootstrap) return task;
-    } else {
-      task = store.create({
-        request: `从工作台示例继续创作。以下内容是演示资料，不代表已经取得真实课程字幕。\n${course}\n当前选题：${topic}\n示例研究计划：${plan}\n请根据提交的修改意见重写研究计划，明确示例资料的范围。`,
-        platforms: ['xhs'], formats: ['portrait'],
-      }, { taskId: id, provenance: { kind: 'demo-feedback', fingerprint, bootstrap: true } });
-    }
-    const examples = [
-      { summary:'示例课程资料', content:course, choices:[] },
-      { summary:'示例选题', content:'已从工作台示例选择 KV Cache 选题。', choices },
-      { summary:'示例研究计划', content:plan, choices:[] },
-    ];
-    while (task.stage <= 3 && task.provenance.bootstrap) {
-      const stage = task.stage;
-      if (stage === 3 && task.feedback.length) {
-        if (['cancelled', 'interrupted'].includes(task.status)) task = start(id);
-        return store.change(id, 'demo_feedback_submitted', current => {
-          current.provenance.bootstrap = false;
-        }, { message:'已记录示例与修改意见' });
-      }
-      requireThat(['idle', 'interrupted', 'failed', 'running', 'waiting'].includes(task.status), '示例准备已停止，请从任务列表重试', 409);
-      if (['idle', 'interrupted', 'failed'].includes(task.status)) task = store.start(id, { example:true });
-      if (task.status === 'running') {
-        const example = examples[stage - 1];
-        task = store.result(id, task.run_id, { kind:'candidate', ...example, artifacts:[] });
-      }
-      if (stage < 3 && task.status === 'waiting') {
-        task = store.answer(id, {
-          candidate_id: task.candidate.candidate_id, sha256: task.candidate.sha256,
-          choice: stage === 2 ? topic : '', note:'用户从工作台示例提交研究计划修改，采用该示例资料和选题。',
-        }).task;
-      } else if (stage === 3 && task.status === 'waiting') {
-        task = store.feedback(id, {
-          message, run_id:task.run_id, revision:task.revision, target_stage:3,
-          shot:null, time_seconds:null, motion_revision:null,
-        });
-      }
-    }
-    return task;
-  }
   function motionSource(task, format = task.formats[0], viewStage) {
     if (task.workflow !== workflow) return path.join(store.workspace(task.task_id),'motion');
     requireThat(task.formats.includes(format),'未选择此画幅');
@@ -164,7 +112,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     requireThat(viewStage === undefined || [5,6].includes(viewStage), '视频制作查看阶段无效');
     if (viewStage !== undefined) requireThat(viewStage <= task.stage, '该制作阶段尚未开始');
     if (viewStage !== undefined && task.plan) requireThat(task.plan.steps.includes(viewStage), '此任务未安排该制作阶段');
-    if ((viewStage === 6 || (viewStage === undefined && task.stage === 6)) && task.video_flow === 'mx-studio-short-preview') {
+    if ((viewStage === 6 || (viewStage === undefined && task.stage === 6)) && hasMotionSample(task)) {
       const candidate = motionCandidate(task, 6);
       const run = task.stage === 6 ? task.run_id : candidate?.preview_run;
       requireThat(run, '短段制作开始后可打开预览');
@@ -241,10 +189,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       const server = await progress.createProgressServer(source, {}, (directory, options) =>
         createSceneEditor(createEditorServer, directory, { ...options, allowExport: false, readOnly: true, playbackSettings }));
       adaptWorkbenchEditor(server.server, ['/', '/progress'], playbackSettings);
-      if (task.video_flow === 'mx-studio-short-preview') {
+      if (hasMotionSample(task)) {
         attachVideoProgress(server.server, () => store.get(task.task_id), (viewStage ?? task.stage) === 6);
       }
-      const earlyStage = task.video_flow === 'mx-studio-short-preview' && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
+      const earlyStage = hasMotionSample(task) && (viewStage === 6 || (viewStage === undefined && task.stage === 6)) ? null : viewStage ?? (task.stage >= 5 && task.stage < 7 ? task.stage : null);
       if (task.workflow === workflow && earlyStage) {
         if (earlyStage === 5) {
           const original = server.server.listeners('request')[0];
@@ -276,13 +224,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(matches(req.headers['x-workbench-token'], uiToken), '请从启动器显示的完整链接打开工作台', 401);
       if (url.pathname === '/api/host/models/register') {
         requireThat(req.method === 'POST', '方法不支持', 405);
-        const {current_model, models, automatic_hermes = false} = await body(req);
+        const {current_model, models, automatic_luna = false, automatic_hermes = false} = await body(req);
         requireThat(current_model === null || validModelId(current_model), '宿主当前模型标识无效');
         requireThat(Array.isArray(models) && models.every(validModelId), '宿主模型清单无效');
-        requireThat(typeof automatic_hermes === 'boolean', 'Hermes 自动执行设置无效');
+        requireThat(typeof automatic_luna === 'boolean' && (!automatic_luna || models.includes(lunaModel)), '请先登记 Luna 模型');
+        requireThat(typeof automatic_hermes === 'boolean' && !(automatic_luna && automatic_hermes), '请选择一个自动执行方式');
         requireThat(!automatic_hermes || !current_model || !current_model.startsWith('-'), 'Hermes 模型标识无效');
-        hostModels = {current_model, models:[...new Set(models)], selected_model:null,
-          ...(automatic_hermes && {automatic_hermes:true})};
+        hostModels = {current_model, models:[...new Set(models)], selected_model:automatic_luna ? lunaModel : null,
+          ...(automatic_luna && {automatic_luna:true}), ...(automatic_hermes && {automatic_hermes:true})};
         json(res, 200, hostModels); return true;
       }
       if (url.pathname === '/api/host/models') {
@@ -321,11 +270,6 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           const task = store.create(input);
           json(res, 201, { task: input.auto_start && task.status === 'idle' ? start(task.task_id) : task });
         }
-        return true;
-      }
-      if (url.pathname === '/api/tasks/demo-feedback') {
-        requireThat(req.method === 'POST', '方法不支持', 405);
-        json(res, 200, { task:startDemoFeedback(await body(req)) });
         return true;
       }
       const match = /^\/api\/tasks\/([a-f0-9-]{36})(?:\/(.*))?$/.exec(url.pathname);
@@ -370,10 +314,11 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         return true;
       }
       if (action === 'motion-state' && req.method === 'GET') {
-        const file = path.join(motionSource(task,url.searchParams.get('format') || undefined), '.showreel-progress/status.json');
+        const view = url.searchParams.has('view_stage') ? Number(url.searchParams.get('view_stage')) : undefined;
+        const file = path.join(motionSource(task,url.searchParams.get('format') || undefined,view), '.showreel-progress/status.json');
         const media = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-        const progress = task.video_flow === 'mx-studio-short-preview'
-          ? videoPreviewProgress(task, media, task.stage === 6) : media;
+        const progress = hasMotionSample(task)
+          ? videoPreviewProgress(task, media, (view ?? task.stage) === 6) : media;
         json(res, 200, { progress }); return true;
       }
       const materials = /^publishing-materials\/([a-f0-9-]{36})$/.exec(action);
@@ -402,7 +347,12 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(!locks.has(id), '任务正在更新，请稍后重试', 409);
       locks.add(id);
       try {
-        if (action === 'start') {
+        if (action === 'take-with-luna') {
+          requireThat(hostModels.automatic_luna && hostModels.selected_model === lunaModel, '请先选择 Luna 自动执行', 409);
+          runner.takeWithLuna(store.get(id), data.run_id);
+          json(res, 200, {task:store.get(id)});
+        }
+        else if (action === 'start') {
           const current = store.get(id);
           requireThat(current.status !== 'running', '当前状态不能启动', 409);
           if (data.run_id !== undefined) requireThat(current.run_id === data.run_id && current.status === 'failed', '课程输入版本已更新', 409);

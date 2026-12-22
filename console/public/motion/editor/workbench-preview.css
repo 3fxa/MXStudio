@@ -30,3 +30,10 @@
 @media (max-width: 360px) {
   .workbench-preview .transport:has(.transport-actions) .clock-group { gap: 3px }
 }
+.key-shot-player { min-width: 0; }
+.key-shot-player :is(.topbar, .viewer-heading, .timeline-panel, #panel-divider, .transport-actions) { display: none; }
+.key-shot-player #workspace { grid-template-rows: minmax(0, 1fr); }
+.key-shot-player .transport:has(.transport-actions) { grid-template-columns: 1fr auto; padding-inline: 8px; }
+@media (max-width: 275px) {
+  .key-shot-player .duration { display: none; }
+}

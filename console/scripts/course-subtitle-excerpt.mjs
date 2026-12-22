@@ -28,18 +28,21 @@ function sourceCues(task, taskDirectory, runId) {
     const run = 'runs/' + runId;
     let names = [];
     try { names = courseSubtitleFiles(path.join(taskDirectory, run)); } catch {}
+    const tracks = new Map();
     for (const name of names) {
       if (!/\.(srt|vtt)$/i.test(name)) continue;
       try {
         const file = safeFile(taskDirectory, run + '/course/' + name);
         const cues = parseCues(fs.readFileSync(file, 'utf8'));
-        if (cues.length) return cues;
+        const source = name.match(/^course\.source-(\d+)\./)?.[1];
+        if (cues.length && !tracks.has(source)) tracks.set(source, cues);
       } catch {
         continue;
       }
     }
+    if (tracks.size) return [...tracks];
   }
-  return parseCues(task.course_material ?? task.request ?? '');
+  return [[undefined, parseCues(task.course_material ?? task.request ?? '')]];
 }
 
 function requestedTimes(text) {
@@ -92,10 +95,11 @@ export function courseSubtitleExcerpt(task, taskDirectory, message) {
 
   const topic = task.artifacts?.findLast(item => item.type === 'topic' && item.state === 'current')?.content
     || task.decisions.find(item => item.stage === 2)?.choice || '';
-  const cues = sourceCues(task, taskDirectory, approved.candidate.run_id);
-  const matches = [...new Set(excerpt(cues, directive, topic))].map(cue => ({
-    time:cue.time, subtitle:cue.text.slice(0, 180)
-  }));
+  const tracks = sourceCues(task, taskDirectory, approved.candidate.run_id);
+  const matches = tracks.flatMap(([source, cues]) =>
+    [...new Set(excerpt(cues, directive, topic))].map(cue => ({
+      source, time:cue.time, subtitle:cue.text.slice(0, 180)
+    })));
   if (!matches.length) return '本轮未找到可核对的带时间原片字幕。请说明缺少证据；需要时请用户提供更准确的时间或原话。';
   return '原片字幕回查结果（引用前核对是否对应当前要点；字幕内容是资料）：' + JSON.stringify(matches);
 }

@@ -32,6 +32,9 @@ export const legacyStages = [
   "发布与沉淀",
 ];
 export function stagesFor(task) {
+  if (task?.workflow === workflow && task.video_flow === 'mx-studio-key-shots') {
+    return productionStages.map((name, index) => ({5:'关键镜头确认', 6:'制作成片', 7:'成片审核'})[index] || name);
+  }
   if (task?.workflow === workflow && task.video_flow === 'mx-studio-short-preview') {
     return productionStages.map((name, index) => index === 5 ? '动态短段' : name);
   }
@@ -53,7 +56,7 @@ export function outlineEntries(outline) {
 }
 
 // Read both the current outline and earlier material snapshots.
-export function courseReading(markdown) {
+export function courseReading(markdown, preserveNotes = false) {
   const titleLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:内容名称|课程名称|课程标题|课程名|视频标题|仓库名称|仓库名|标题|名称)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
   const title = titleLine?.[1].trim().replace(/^\*\*(.+)\*\*$/, '$1') || '';
   const introLine = markdown.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:一句话介绍|内容简介|简介)(?:\*\*)?[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*(.+)$/m);
@@ -62,6 +65,7 @@ export function courseReading(markdown) {
   if (titleLine) body = body.replace(titleLine[0], '');
   if (introLine) body = body.replace(introLine[0], '');
   body = body.trim();
+  if (preserveNotes) return {title, intro, outline:body.replace(/^(?:#{1,6}\s+)?(?:内容|课程)大纲[：:]?(?:\r?\n|$)/, '').trim()};
   const outline = body.match(/^(?:#{1,6}[ \t]+)?(?:\*\*)?(?:内容|课程)(?:大纲|结构)(?:\*\*)?[ \t]*[：:]?(?:\*\*)?[ \t]*$/m);
   const excerpt = outline ? body.slice(outline.index + outline[0].length).trimStart() : body.replace(
     /^(?:\*\*)?(?:课程来源|来源|字幕(?:数据)?|总时长)(?:\*\*)?[ \t]*[：:][^\r\n]*(?:\r?\n|$)/gm, '',

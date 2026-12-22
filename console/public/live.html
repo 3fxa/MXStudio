@@ -70,9 +70,10 @@
               <fieldset id="format-options"><legend>画幅</legend><label><input type="checkbox" name="formats" value="portrait_3_4" checked>竖屏 3:4</label><label><input type="checkbox" name="formats" value="portrait">竖屏 9:16</label><label><input type="checkbox" name="formats" value="landscape">横屏 16:9</label><label><input type="checkbox" name="formats" value="square">方形 1:1</label></fieldset>
               <fieldset id="audio-options"><legend>配音</legend><select name="audio_mode" aria-label="配音"><option value="generate">生成配音</option><option value="silent">制作无声视频</option></select></fieldset>
               <fieldset id="review-options">
-                <legend>需要确认的预览</legend>
-                <label><input type="checkbox" name="review_points" value="short_preview">动态短段</label>
-                <label><input type="checkbox" name="review_points" value="final_preview">整片预览</label>
+                <legend>确认节点（取消勾选可跳过）</legend>
+                <label><input type="checkbox" name="review_points" value="short_preview" checked>3 个关键镜头</label>
+                <label><input type="checkbox" name="review_points" value="final_preview" checked>成片审核</label>
+                <p class="muted">制作中可调整口播，保留原稿和修订版。</p>
               </fieldset>
             </div></div>
             <div class="live-actions"><button id="start-course" class="button primary" type="submit">开始创作</button></div>
@@ -88,8 +89,14 @@
             <h2 id="narration-reading-title">口播稿</h2>
             <div id="narration-reading-body" class="candidate-markdown"></div>
           </section>
+          <div id="production-heading" hidden>
+            <h2 id="production-title"></h2>
+            <span id="production-meta"></span>
+            <select id="preview-format" aria-label="预览画幅" hidden></select>
+          </div>
           <section id="run-progress" class="live-card run-progress" aria-label="执行进度" hidden>
             <p id="run-operation" role="status"></p>
+            <progress id="shot-progress" aria-label="已完成镜头" hidden></progress>
             <div id="run-draft" hidden><p class="run-draft-label">模型输出草稿 · 生成中，尚未完成</p><pre id="run-draft-text"></pre></div>
             <aside id="bilibili-login" class="live-card" aria-labelledby="bilibili-title" hidden>
               <h2 id="bilibili-title">登录 B 站获取字幕</h2>
@@ -101,9 +108,12 @@
             </aside>
           </section>
           <div id="stage-error" role="status" hidden></div>
+          <button id="take-with-luna" type="button" class="button" hidden>让 Luna 接手当前步骤</button>
+          <button id="retry-production" type="button" class="button" hidden>重试当前步骤</button>
           <div id="stage-workspace">
             <div id="video-workspace" hidden>
               <section id="motion-panel" class="live-card" aria-label="视频预览">
+                <div id="key-shot-grid" hidden></div>
                 <iframe id="motion-frame" title="视频制作预览" sandbox="allow-scripts allow-same-origin allow-downloads" allow="autoplay"></iframe>
                 <p id="motion-error" role="status" class="muted"></p>
               </section>
@@ -123,7 +133,6 @@
                   </section>
                 </div>
                 <section id="publishing-materials" aria-label="小红书发布材料" hidden></section>
-                <div id="demo-feedback-history" hidden></div>
                 <div id="keyframes" class="keyframe-grid"></div><div id="artifacts"></div>
                 <form id="approve-form">
                   <fieldset id="choices"></fieldset>
@@ -131,6 +140,7 @@
               </section>
             </div>
           </div>
+          <div id="production-notes" hidden></div>
           <form id="continue-form" class="live-card" hidden></form>
           <section id="draft-receipt" class="live-card" hidden aria-live="polite"><h2>小红书草稿已保存</h2><p id="draft-detail"></p><a href="https://creator.xiaohongshu.com/publish/publish?target=video" target="_blank" rel="noopener noreferrer">打开创作中心草稿箱</a></section>
         </div>

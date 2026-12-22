@@ -1,11 +1,3 @@
-export const demoPlan = [
-  '1. 一个问题：为什么接着生成一个 token，还需要前面的上下文？',
-  '2. 建立直觉：用“保留已经算过的结果”解释缓存的价值。',
-  '3. 拆开机制：展示 Query、Key、Value，再演示读取与追加缓存。',
-  '4. 说清边界：显存占用随序列增长；注意力匹配和访存仍然存在。',
-  '5. 一句话收束：用空间换取一部分重复计算的减少。',
-].join('\n');
-
 export const demoTranscript = [
   '## 生成文字时的上下文',
   '今天我们讲大模型生成文字时的一项优化：KV Cache。',
@@ -55,7 +47,6 @@ export const demoCandidates = [
     choices: demoTopics.map(([title]) => title),
     choice_details: demoTopics.map(([, detail]) => detail),
   }),
-  exampleCandidate(3, '研究计划', demoPlan),
   exampleCandidate(4, '口播稿', narration),
   exampleCandidate(5, '视觉风格', '画面以缓存卡片和注意力连线解释历史信息如何被复用。', {
     choices: demoStyles.map(style => style.title),
