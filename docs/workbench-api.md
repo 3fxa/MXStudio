@@ -17,13 +17,14 @@
 | --- | --- |
 | GET /api/agent/session | 当前工作台状态、阶段信息、B 站登录状态 |
 | GET /api/host/models | 读取启动会话报告的模型 `current_model`、可切换的 `models` 和网页选择的 `selected_model` |
-| POST /api/host/models/register | 宿主启动时登记 `{current_model, models}`。`--hermes` 登记 `automatic_hermes:true`，在跟随会话时自动领取资料整理、选题、研究计划、口播稿、动态短段、动画工程和发布文案步骤。`--hermes-acp` 同时登记 `automatic_hermes:true` 和 `hermes_acp:true`，后者省略时使用原有 CLI 模式。每次登记都恢复为跟随该会话 |
+| POST /api/host/models/register | 宿主启动时登记 `{current_model, models}`。默认恢复跟随会话。启动器 --luna 增加 automatic_luna:true 并选中 gpt-6-luna，此时由 Codex CLI 自动领取。`--hermes` 登记 `automatic_hermes:true`，在跟随会话时自动领取资料与选题，两种自动方式互斥 |
 | POST /api/host/models | 网页提交 `{selected_model}`。可选已登记的模型 ID，或传 `null` 恢复跟随会话 |
 | GET /api/tasks | 列出本机任务 |
 | POST /api/tasks | 按输入和交付目标创建任务。`auto_start: true` 在创建后立即启动。旧客户端可继续使用 `course_material` 或 `request`。 |
 | POST /api/tasks/demo-feedback | 从研究计划示例创建并启动真实任务，提交 `topic: 0`、`message` 和 UUID 格式的 `client_request_id`；同一编号和内容重试返回同一任务 |
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
 | POST /api/tasks/{task_id}/start | 启动或重试当前阶段。课程字幕扫码后可传原 `run_id` 防止重复启动，也可传 `skip_bilibili_login: true` 使用现有课程资料 |
+| POST /api/tasks/{task_id}/take-with-luna | 传当前 `run_id`，交由 Luna 接手尚未领取的阶段。须已选中自动执行。原会话已领取、重复接手或版本过期返回 409 |
 | POST /api/tasks/{task_id}/bilibili/qr | 字幕获取返回 `bilibili_login_required` 后传 `run_id` 生成登录二维码 |
 | POST /api/tasks/{task_id}/bilibili/poll | 传 `run_id` 查询扫码进度，返回等待扫码、等待确认、过期或已登录状态 |
 | POST /api/tasks/{task_id}/bilibili/cancel | 传 `run_id` 取消本轮扫码 |
@@ -48,7 +49,7 @@
 
 ## 制作入口与产物
 
-显式任务通过 `start_from` 指定入口，`goal` 指定本次交付。`request` 保存制作要求。资料输入填 `course_material`。已有选题填 `inputs: [{"type":"topic","content":"选题正文"}]`，已有口播稿填 `inputs: [{"type":"narration","content":"口播正文"}]`，也可由 CLI 从文件读取。`review_points` 可指定 `course_outline`、`topics`、`research_plan`、`narration`、`short_preview`、`editable_project`、`final_preview` 和 `publishing_materials`，也可传空数组。默认的课程完整流程保留原有确认节点。视频任务可提供 `audio_mode: "generate"` 或 `"silent"`。
+显式任务通过 `start_from` 指定入口，`goal` 指定本次交付。`request` 保存制作要求。资料输入填 `course_material`。已有选题填 `inputs: [{"type":"topic","content":"选题正文"}]`，已有口播稿填 `inputs: [{"type":"narration","content":"口播正文"}]`，也可由 CLI 从文件读取。`review_points` 可指定 `course_outline`、`topics`、`research_plan`、`narration`、`short_preview`、`editable_project`、`final_preview` 和 `publishing_materials`，也可传空数组。新视频任务默认确认 short_preview（三个关键镜头）和 final_preview（成片），不再额外确认 editable_project。旧任务按已保存计划执行。视频任务可提供 `audio_mode: "generate"` 或 `"silent"`。
 
 | 能力 | 所需输入 | 产物 | 本次可用方式 |
 | --- | --- | --- | --- |
@@ -58,7 +59,7 @@
 | 口播写作 | 已选选题或研究计划 | `narration.md` | `topic` → `narration`，完整流程也支持从计划写稿 |
 | 分镜设计 | 口播稿 | 镜头清单、台词及画面时序 | 与动画制作一起执行 |
 | 配音 | 已绑定版本的口播稿 | 音轨、字幕、时间戳 | 有声视频的制作输入 |
-| 动画制作 | 口播稿和适用的音画素材 | 可编辑动画工程 | `narration` 入口可直接制作，按需制作动态短段 |
+| 动画制作 | 口播稿和适用的音画素材 | 可编辑动画工程 | `narration` 入口可直接制作，默认先做三个关键镜头 |
 | 视频渲染 | 动画工程、画幅和预览版本 | 预览、各画幅 MP4 | `video` 目标交付 MP4 和 `MXStudio-project.zip` |
 | 视频审查 | 整片预览 | 对应版本、镜头、秒数的反馈 | 最终预览和反馈接口 |
 | 视频返修 | 工程候选、反馈 | 新工程及预览版本 | 反馈指定已执行环节，旧候选保留 |
@@ -68,7 +69,7 @@
 
 网页新任务使用 `progression: "manual"`。资料入口默认目标为 `topics`，只传 `course_material` 或 `source_files` 时也采用该计划。显式指定 `goal: "course_outline"` 可只整理资料。例如从左侧口播稿入口创建时传 `start_from: "narration"` 和原稿，原稿保存后当前任务为 `complete`。此时 `task.next` 告知下一项可开始的创作环节。只有调用 `/continue` 才会延伸当前任务。进入视频制作时可在同一次请求指定 `formats`、`audio_mode` 和 `review_points`，进入发布材料时可指定 `platforms`。视频制作包含动画、预览和导出，完成后可下载成片和工程。继续到发布材料时复用该视频版本。
 
-界面将动态短段、制作和预览合并为「视频制作」，在同一 Motion 工作区中切换。第 6 步制作代表短段后直接提交工程供用户确认视觉风格，Agent 不自行截图、看图或播放检查；工作台仍做必要的文件校验和预览渲染，确认绑定工程快照。历史任务保留已确认的风格及关键帧记录。第 7 步 Agent 按 [分镜格式](../console/scripts/motion-format.md) 编写各画幅工程，工作台渲染并向 Motion Showreel 预览框发布逐镜成果。第 8 步从上一步确认的工程生成最终审片版本。第 9 步按确认快照导出 MP4 和封面，并取得各平台的 `copy-<platform>.md`。
+新计划的 video_flow 为 mx-studio-key-shots。第 6 步从完整稿中选三个动态镜头，用户确认后第 7 步自动扩展成片。工作台接受[结构化分镜](../console/scripts/storyboard-format.md)或原有 v2 场景。可附 motion/<run_id>/narration.md 保存新成片稿。task.execution_model 表示本轮领取模型。候选可含 model、narration_revision 和 review_report，区分程序检查、模型抽帧与用户审核。第 8 步使用已校验的工程生成整片审核版本。反馈指向第 7 步并携带镜头或时间，成片确认后按快照导出。历史任务保留已有短段和确认记录。
 
 小红书材料页读取当前或已交付的发布候选。标题和正文可分别复制，点击封面或视频会打开文件所在的文件夹。文件操作使用候选 ID 和附件哈希。其他平台可通过候选附件接口下载材料包。发布由用户在对应平台操作。
 
@@ -102,9 +103,7 @@
 {"kind":"candidate","summary":"本步交付摘要","content":"完整可审阅内容","choices":["可选择的候选"],"artifacts":["相对路径.md"]}
 ```
 
-第 1 步把 `course_material` 原样作为资料交给宿主，制作要求单独放在 `request`。文本框和制作要求合计最多 10 万字。原始附件独立计量，最多 12 个，合计 32 MB。服务校验后保存原始字节与摘要，向 Agent 提供只读路径。
-
-网页带附件时用 `multipart/form-data` 提交。唯一的文本字段 `task` 是不含 `source_files` 的任务 JSON，每个附件单独使用同名文件字段 `source_files`。服务边写入临时文件边计算 SHA-256，通过校验后再归入任务目录。无附件时继续提交 JSON。已有客户端仍可在 JSON 中使用 `source_files: [{"name":"文档.pdf","base64":"…"}]`。
+第 1 步把 `course_material` 原样作为资料交给宿主，制作要求单独放在 `request`。网页上传附件时以 `multipart/form-data` 提交，`task` 字段为不含 `source_files` 的任务 JSON，每个原始文件使用同名 `source_files` 文件字段。服务流式写入临时目录并计算 SHA-256，校验后移入任务目录。旧版 JSON 客户端仍可使用 `source_files: [{"name":"文档.pdf","base64":"…"}]`，最多 12 个，合计 32 MB。服务校验后保存原始字节与摘要，向 Agent 提供只读路径。文本框和制作要求合计最多 10 万字。文件独立计量。
 
 `candidate` 的 `content` 首两行用 `**内容名称**：原名`、`**一句话介绍**：简短介绍` 标出原始信息，随后用 `## 内容大纲` 和单层编号列表。每项以 `1. **章节名**` 起头，下一行缩进写本节核心观点。保留必要条件和不确定性，理由与例证留给正文。逐字稿中每节用 `## 章节名` 对应目录，按原话合并字幕、补标点、分自然段。优先保留原有章节名。`choices` 为空，`artifacts` 仅列一份本轮 UTF-8 Markdown。影音或字幕提交 `course/<run_id>/course-transcript.md`，仓库、文本等提交 `course/<run_id>/content-summary.md`。工作台自动将大纲和正文快照交给选题 Agent。历史逐字稿路径保持兼容。
 
@@ -112,13 +111,13 @@
 
 例如请求 B 站 AI 字幕时，提交 `kind: "bilibili_subtitles"`，`choices` 和 `artifacts` 均为空数组。每种方法每轮最多一次。需要登录时提示扫码，完成后自动恢复请求。宿主重新读取 prompt、schema、run_id 和 required_artifacts。
 
-自动 Hermes 模式下，同一任务使用同一模型时，第 2 步续接第 1 步的会话，两个阶段的候选可以使用相同的 `agent_id`。
+第 1、2 步的 `stage.agent` 分别指定 `material_reader` 和 `topic_planner`，`context: "fresh"` 要求宿主每轮创建新会话。`requires_id` 为真时，宿主在 POST /host-stage 的顶层随 `run_id`、`result` 提交实际 `agent_id`。同一任务不能重复使用已提交候选的 ID。内置 Luna 每轮启动独立的临时进程。
 
-手动领取时，第 1、2 步的 `stage.agent` 分别指定 `material_reader` 和 `topic_planner`，`context: "fresh"` 要求宿主每轮创建新会话。`requires_id` 为真时，宿主在 POST /host-stage 的顶层随 `run_id`、`result` 提交实际 `agent_id`。同一任务不能重复使用已提交候选的 ID。
+第 2 步的候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。新任务默认 20 项。用户可以在任务请求或选题返修时指定数量，已有任务沿用记录的 `topic_count`，直到再次指定。工作台校验题数、标题和对应说明。
 
-第 2 步的候选包含同序的 `choices` 标题和 `choice_details` 知识点段落。默认 10 项，任务请求或选题返修指定题数后，任务的 `topic_count` 记录当轮数量，工作台在接收候选时校验题数、标题和知识点。选题阶段不额外规定时长、标题风格或说明字数；每轮在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照及发送给执行器的提示词（含任务资料，应按任务数据保管）。执行器自身的系统指令不包含在该提示词记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
+每轮选题从 [选题 Skill](../skills/select-course-topics/SKILL.md) 读取创作指引，在 `runs/<run_id>/topic-skill.md` 和 `prompt.txt` 保存实际使用的 Skill 快照和发送给执行器的提示词。提示词含任务资料，应按任务数据保管。执行器自身的系统指令不包含在该记录中。历史候选仍可查看。资料不足时可以返回 `blocked`。
 
-第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文。配音、动画、平台文案可以使用已导入的原稿或已确认的生成稿。第 6 步提交动态短段场景、清单和依赖，经渲染后供用户确认。安排了动态短段时，第 7 步从对应快照接续制作。
+第 4 步主 Agent 可按需委派口播审稿。工作台用最终的 `narration.md` 快照生成审阅正文。配音、动画、平台文案可以使用已导入的原稿或已确认的生成稿。第 6 步提交关键镜头，第 7 步从对应快照接续制作。
 
 `kind: blocked` 将任务停在失败/待处理状态，不能批准。服务分配候选ID、版本及SHA-256，并把附件复制到workspace之外的候选目录，后续改工作稿不改变待审附件。单附件64MB，上限30个；大视频需另做交付。路径不能绝对、上跳或经过符号链接。
 
@@ -126,7 +125,7 @@
 
 ## 实时预览与状态
 
-第 6 步展示动态短段预览，第 7 步开始逐镜生成完整视频预览。进度窗口使用独立本机源。第 8 步的确认绑定各画幅的最终预览版本，第 9 步由本机制作者从这些版本导出视频和封面。
+第 6 步展示关键镜头或旧版短段预览，第 7 步开始逐镜生成完整视频预览。进度窗口使用独立本机源。第 8 步的确认绑定各画幅的最终预览版本，第 9 步由本机制作者从这些版本导出视频和封面。
 
 候选记录生成时最新motion_revision，工作台可传视频版本反馈。当前候选哈希覆盖文本及附件快照，不作为整个Motion工程不可变签名；视频文件正式验收须另外按交付版本核验。
 

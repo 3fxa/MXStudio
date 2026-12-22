@@ -31,7 +31,7 @@ CLI 自动读取工作台的本机连接信息。直接使用 HTTP 的宿主也�
   "goal": "video",
   "formats": ["portrait_3_4"],
   "audio_mode": "generate",
-  "review_points": ["final_preview"]
+  "review_points": ["short_preview", "final_preview"]
 }
 ```
 
@@ -59,18 +59,26 @@ CLI 将 `inputs[].file` 相对于任务 JSON 解析并读取。HTTP 调用和 CL
 
 ## Hermes 自动执行
 
-Hermes 启动或复用时带 `--hermes`。启动器检测到 `HERMES_SESSION_ID` 时也会启用。`--host` 可显式改为手动领取。需要本机 Hermes CLI 支持 `chat --oneshot --query-file - --format stream-json`。使用宿主传来的 `--current-model`，未提供则使用 Hermes 默认模型。
+Hermes 启动或复用时带 `--hermes`。启动器检测到 `HERMES_SESSION_ID` 时也会启用。`--host` 可显式改为手动领取。使用 `hermes acp --check` 检查本机 ACP 支持。使用宿主传来的 `--current-model`，未提供则使用 Hermes 默认模型。
 
-使用 `--hermes-acp` 时，工作台通过本机 `hermes acp` 的标准输入输出发送 ACP 请求。需要支持协议版本 1 和 `session/load`。首次运行用 `session/new`，同一阶段返修复用进程，跨阶段通过 `session/load` 恢复，只接收本轮回复。恢复失败会明确报错，不自动另开会话或改走 CLI。ACP 的工具集由本机 Hermes 的 `platform_toolsets.acp` 控制。支持 `accept_edits` 时工作台选择该模式，仍需交互审批的操作会取消并提示检查权限。工作台不修改全局配置。
+各 Agent 阶段由 Hermes 自动领取，每个任务按需创建内容主会话和独立视频会话。关键镜头、制作、预览与视频导出使用视频会话，发布材料回到主会话。重启后用 session/load 恢复，恢复失败时以当前资料重新建立会话。派生任务不继承会话。工作台保存会话 ID，校验交付物并管理用户确认。Hermes 自主选择工具、Skill、子 Agent 和检查方式，实际可用能力取决于本机 ACP 配置。工作台不传工具白名单，不禁用规则或记忆。默认每阶段 30 分钟，视频 60 分钟，子任务等待最多 15 分钟，JSON 和正文格式各最多返修 3 次。启动前可设置 `MXSTUDIO_HERMES_TIMEOUT_MS`、`MXSTUDIO_HERMES_WAIT_MS`、`MXSTUDIO_HERMES_MAX_REPAIRS`。
+支持 `accept_edits` 时使用该模式，以便写入任务文件。额外授权请求会停止本轮，由用户在 Hermes 中处理后重试。选择外部宿主模型后由对应宿主领取。手动模式下页面若显示「待领取」，将页面给出的任务编号发回启动工作台的会话即可，无需重复创建。
 
-自动执行在同一任务、同一模型内按实际会话 ID 续接。CLI 模式通过 `--resume` 沿用对话。任务目录的 `hermes-session.json` 保存模型、连接方式和会话 ID。同一任务续接时请保持原启动选项。新任务和分叉各自开始。资料整理、选题、研究计划、口播稿、动态短段、动画工程和发布文案共用任务工作目录和同一个 Hermes 会话。Hermes 在创建会话时确定工具权限，恢复时无法更改。CLI 模式的新任务从第一步起使用相同的 `file,web,terminal,vision` 工具集，沿用本机审批设置。资料整理可请求补充方法。选题以本轮已确认的大纲和正文快照为准，避免沿用历史草稿。Hermes 的实际会话 ID 随候选保存。工作台仍负责整片预览和视频导出，原有人工确认步骤保留。选择其他宿主模型时由宿主会话领取。手动模式下页面若显示「待领取」，将页面给出的任务编号发回启动工作台的会话即可，无需重复创建。
-Hermes 通过 UTF-8 管道接收输入。返回文本可在一个 JSON 对象前后附带说明。每轮解析失败最多重试一次。能识别出阶段字段的 JSON 草稿只修复格式。遇到问候语、空回复、JSON 字符串或数组时，工作台会带上原始任务和附件要求重新执行本轮。第 1 步大纲和逐字稿校验失败时，最多返修两次。返修沿用本轮会话，带上上次提交和校验意见，要求先读取原正文附件。
+Hermes ACP 使用 UTF-8 管道。回复可在单个 JSON 对象前后附加说明。资料正文或口播稿附件漏交时，工作台在当前会话中请求一次补交。视频阶段仍走原有校验和返修流程。
 
-Hermes 执行失败或 JSON 修复失败且有标准错误输出时，任务提示会给出任务目录内的 `runs/<runId>/hermes-<序号>.stderr.log`。本机只保留末尾最多 16,384 个字符，过滤常见凭证行和网址。任务事件不包含日志正文。日志仍可能含本机路径或资料片段，分享前请检查。
+如果执行失败并有诊断信息，任务会提示本机日志 `runs/<runId>/hermes.stderr.log`。日志只记录过滤后的有限错误信息。分享前请检查是否还有私人资料或路径。任务事件不包含原始错误输出。
+
+## Luna 自动执行
+
+在“跟随当前会话”模式下启动的任务若还在等 Agent 领取，可先选择自动执行模型，再点“让 Luna 接手当前步骤”。已经领取的阶段由原执行者完成，切换模型只影响后续步骤。
+
+制作[结构化分镜](../console/scripts/storyboard-format.md)时，在本轮工作目录运行 `node <MXStudio>/console/scripts/check-storyboard.mjs` 检查拍号、组件输入、字幕与音频版本。确认后导出的 ZIP 保留原始分镜和展开关键镜头后的 `storyboard.resolved.json`，可据此逐镜返修。混合绘制模块、配音和编译后的每种画幅清单在 `source/` 中。
+
+本机安装并登录 Codex CLI 后，用 `node scripts/start.mjs --background --port 0 --luna` 开启。新启动的模型任务使用 gpt-6-luna，工作台保留确认与导出权限。资料整理与选题分别使用全新的临时会话。选题只读，制作文件时使用 workspace-write，审片另开只读会话，采样每画幅首尾及中间镜头，最多 12 帧。自动返修最多两轮，检查失败保留草稿并指出问题。抽帧不能代替连续观看和试听。切回跟随会话后，新任务由外部 Agent 领取。
 
 ## 视频制作工具与抽帧
 
-第 6 步先提交可播放短段，用户在网页确认风格。第 7 步沿用已确认的工程快照制作完整场景。宿主可在任务工作目录运行下列命令抽帧，输出的 PNG 用于核查画面。
+新任务的第 6 步提交三个动态关键镜头，第 7 步复用已确认工程库和模块生成整片。按[结构化分镜](../console/scripts/storyboard-format.md)提交 storyboard.json，运行 `node <运行时目录>/console/scripts/check-storyboard.mjs` 可在任务 workspace 只读校验。特殊项目仍可直接提供 v2 工程。宿主可在任务工作目录运行下列命令抽帧，输出的 PNG 用于核查画面。
 
 ```sh
 node <运行时目录>/console/scripts/render-draft-frames.mjs <画幅> <清单相对路径> [全片秒数...]

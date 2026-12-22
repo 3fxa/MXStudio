@@ -25,8 +25,7 @@ let preferredPort = autoPort ? savedConnection.port ?? requestedPort ?? 4173 : r
 const uiToken = savedConnection.token ?? randomBytes(32).toString('hex');
 let agent;
 try {
-  agent = createAgentApi({root:paths.data, repositoryRoot, uiToken,
-    hermesAcp:process.env.XIXI_HERMES_ACP === '1',
+  agent = createAgentApi({root:paths.data, repositoryRoot, uiToken, automaticLuna:process.env.XIXI_LUNA_ON_START === '1',
     automaticHermes:process.env.XIXI_HERMES_ON_START === '1', hermesModel:process.env.XIXI_HERMES_MODEL || null});
   agent.store.on('attention', () => { void playTaskAttention().catch(() => {}); });
 } catch (error) {

@@ -27,9 +27,7 @@ node scripts/start.mjs --background --open --port 0
 
 ## 打开工作台时注册模型
 
-Hermes 用户启动或复用时带 `--hermes`，点击「下一步」后，Hermes 会自动领取研究、写稿、视频制作等任务。可用 `--host` 切回手动领取。
-
-也可运行 `hermes acp --check` 检查本机支持情况，再用 `node scripts/start.mjs --background --open --port 0 --hermes-acp` 启动。模型栏显示「Hermes ACP 自动执行」即为生效。复用服务时也要带此选项。请用新任务测试 ACP，已有任务继续使用原连接方式。
+Hermes 用户启动或复用时带 `--hermes`，资料和选题将自动执行。可用 `--host` 切回手动领取。
 
 启动命令接受 `--current-model <id>` 和可重复的 `--available-model <id>`。当前助手从会话元数据取得准确的当前模型，并从可用执行工具取得本次真正能调用的模型 ID。只提供已知信息。没有这两项时，使用上面的普通启动命令，任务默认继承当前会话。使用已有服务时，启动器也会更新为本次会话报告的能力。
 

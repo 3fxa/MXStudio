@@ -15,6 +15,18 @@ node start.mjs --background --open --port 0
 
 以后打开工作台只需第二条命令。Agent 在本机启动或复用工作台时，会用这台电脑的系统默认浏览器打开网页，可工作台自动将这两项交给新的选题 Agent，选好题目后再继续。仅需后台服务时将 `--open` 换成 `--no-open`。[安装到助手的说明](docs/install.md)
 
+### 让 Luna 从口播稿开始制作
+
+本机已登录 Codex CLI 且可使用 `gpt-6-luna` 时，用以下命令开启自动执行。
+
+```sh
+node start.mjs --background --open --port 0 --luna
+```
+
+打开启动器给出的页面，点「口播稿」导入完整稿件，保存后点「下一步」。默认先确认三个可独立播放的关键镜头，再审核成片。可在预览下方指出镜号、时间或台词，返修会保留历史版本。成片确认后导出 MP4 和可编辑工程。配音需准备[声音环境或同稿录音与时间戳](skills/sync-narration-audio/references/workbench.md)。
+
+Luna 可调用[八类教学镜头和绘图组件](console/scripts/storyboard-format.md)，也可以在单镜叠加动画或编写完整场景。已确认的分镜、配色、自编模块与曦曦素材随工程保留。
+
 ## 从哪里开始
 
 | 你要做什么 | 入口 |

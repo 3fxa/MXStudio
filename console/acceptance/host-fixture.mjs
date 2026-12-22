@@ -41,7 +41,8 @@ export function makeCandidate({stage, work, installed, revised}) {
       write(`course/${task.run_id}/course-transcript.md`, '缓存命中时可以直接读取副本。');
       break;
     case 2:
-      result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '访问次数', '重复读取', '预取数据', '网页响应', '冷启动'];
+      result.choices = ['缓存命中', '缓存缺失', '数据读取', '缓存写入', '替换策略', '访问次数', '重复读取', '预取数据', '网页响应', '冷启动',
+        '缓存过期', '主动刷新', '并发访问', '本地缓存', '共享缓存', '热点数据', '缓存键', '更新顺序', '缓存容量', '过期时间'];
       result.choice_details = result.choices.map(topic => '讲清'+topic+'的工作方式。');
       break;
     case 4:

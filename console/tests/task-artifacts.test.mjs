@@ -8,8 +8,6 @@ import { test } from 'node:test';
 import { zipSync } from 'fflate';
 import { TaskStore, digest, readNarration, selectedCandidate } from '../scripts/agent-store.mjs';
 import { createTaskPlan, rewindPlan } from '../scripts/task-plan.mjs';
-import { HostRunner } from '../scripts/host-runner.mjs';
-import { taskSession } from '../scripts/hermes-runner.mjs';
 
 function temporaryStore(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mxstudio-artifacts-'));
@@ -20,28 +18,6 @@ function temporaryStore(t) {
 function candidate(fields = {}) {
   return {kind:'candidate', summary:'本轮交付', content:'生成的 Markdown 正文', choices:[], artifacts:[], ...fields};
 }
-
-test('Hermes gets one correction for missing narration and reports the actual remaining gap', async t => {
-  const store = temporaryStore(t);
-  const {task_id:id} = store.create({goal:'narration', inputs:[{type:'topic', content:'缓存'}]});
-  const runner = new HostRunner({store,repositoryRoot:path.resolve(import.meta.dirname,'../..')});
-  const prompts = [];
-  runner.executeHermes = async (job,{prompt}) => {
-    prompts.push(prompt);
-    if (prompts.length === 2) fs.writeFileSync(path.join(job.stage.workspace,'narration.md'),'本轮口播正文');
-    return {agentId:'writing-session',model:'fixture',
-      result:candidate({artifacts:prompts.length === 1 ? ['narration.md'] : []})};
-  };
-  runner.launch(store.start(id),{hermes:{model:'fixture'}});
-  await runner.jobs.get(id).done;
-  const task = store.get(id);
-  assert.equal(prompts.length,2,task.error);
-  assert.match(prompts[1],/工作目录中缺少文件 narration\.md/);
-  assert.equal(task.status,'failed');
-  assert.match(task.error,/提交清单中缺少附件 narration\.md/);
-  assert.doesNotMatch(task.error,/草稿已保留/);
-  assert.equal(task.candidates.length,0);
-});
 
 test('the requested goal plans only its needed capabilities and selected review points', () => {
   assert.equal(createTaskPlan({request:'既有调用方'}), null);
@@ -54,14 +30,14 @@ test('the requested goal plans only its needed capabilities and selected review 
   assert.ok(!createTaskPlan(course).plan.review_points.includes('course_outline'));
   assert.deepEqual(createTaskPlan({...course, goal:'topics'}).plan.steps, [1,2]);
   assert.deepEqual(createTaskPlan({...course, goal:'narration', review_points:[]}).plan,
-    {start_from:'course', goal:'narration', steps:[1,2,3,4], review_points:['topics']});
-  assert.deepEqual(createTaskPlan({...course, goal:'publishing_materials'}).plan.steps, [1,2,3,4,6,7,8,9]);
+    {start_from:'course', goal:'narration', steps:[1,2,4], review_points:['topics']});
+  assert.deepEqual(createTaskPlan({...course, goal:'publishing_materials'}).plan.steps, [1,2,4,6,7,8,9]);
   const topic = {inputs:[{type:'topic', content:'如何复用已经计算的 KV？'}]};
-  assert.deepEqual(createTaskPlan({...topic, goal:'research_plan'}).plan.steps, [3]);
+  assert.throws(() => createTaskPlan({...topic, goal:'research_plan'}));
   assert.deepEqual(createTaskPlan({...topic, goal:'narration'}).plan.steps, [4]);
   const narration = {inputs:[{type:'narration', content:'原稿'}], goal:'video'};
   assert.deepEqual(createTaskPlan(narration).plan,
-    {start_from:'narration', goal:'video', steps:[7,8,9], review_points:['final_preview'], audio_mode:'generate'});
+    {start_from:'narration', goal:'video', steps:[6,7,8,9], review_points:['short_preview','final_preview'], audio_mode:'generate'});
   assert.deepEqual(createTaskPlan({...narration, review_points:['short_preview']}).plan.steps, [6,7,8,9]);
   assert.throws(() => createTaskPlan({...narration, goal:'topics'}), /无法满足/);
   assert.throws(() => createTaskPlan({start_from:'narration', goal:'video'}), /提供口播稿/);
@@ -73,7 +49,7 @@ test('the requested goal plans only its needed capabilities and selected review 
 test('imported narration is preserved and can be used in a fork without past approvals', t => {
   const store = temporaryStore(t);
   const original = '\n  原稿留有空格和换行。\r\n  请保留这些内容。\n';
-  const task = store.create({start_from:'narration', goal:'video', platforms:[], inputs:[{type:'narration', content:original}]});
+  const task = store.create({start_from:'narration', goal:'video', review_points:['final_preview'], platforms:[], inputs:[{type:'narration', content:original}]});
   assert.equal(task.stage, 7);
   assert.deepEqual(task.decisions, []);
   assert.deepEqual(task.candidates, []);
@@ -216,7 +192,7 @@ test('feedback revises an imported manual narration and Continue binds only the 
 
 test('feedback revising an explicit imported script retains its video goal', t => {
   const store = temporaryStore(t);
-  const task = store.create({goal:'video', inputs:[{type:'narration', content:'原稿'}]});
+  const task = store.create({goal:'video', review_points:['final_preview'], inputs:[{type:'narration', content:'原稿'}]});
   const id = task.task_id;
   const video = store.start(id);
   const revision = store.feedback(id, {run_id:video.run_id, revision:video.revision, target_stage:4, message:'补充一句说明'});
@@ -235,7 +211,7 @@ test('feedback revising an explicit imported script retains its video goal', t =
 
 test('a direct video fork and revision preserve validated preview inputs without adding approvals', t => {
   const store = temporaryStore(t);
-  const id = store.create({goal:'video', audio_mode:'silent', inputs:[{type:'narration', content:'原稿'}]}).task_id;
+  const id = store.create({goal:'video', review_points:['final_preview'], audio_mode:'silent', inputs:[{type:'narration', content:'原稿'}]}).task_id;
   const production = store.start(id);
   const format = production.formats[0];
   const root = path.join(store.directory(id), 'preview', production.run_id, format);
@@ -299,32 +275,34 @@ test('the explicit outline-only route pauses at each result and saves the select
   const second = store.start(id);
   const choices = Array.from({length:second.topic_count}, (_, index) => `待选 ${index + 1}`);
   const topics = store.result(id, second.run_id, candidate({choices, choice_details:choices.map(choice => `${choice}相关知识点`)}));
-  assert.deepEqual(topics.next, {goal:'research_plan', stage:3, choices});
+  assert.deepEqual(topics.next, {goal:'narration', stage:4, choices});
   assert.throws(() => store.continue(id, {run_id:topics.run_id, revision:topics.revision}), /选择一个已有选题/);
   assert.throws(() => store.continue(id, {run_id:next.run_id, revision:next.revision - 1}), /版本已更新/);
 
-  const research = store.continue(id, {run_id:topics.run_id, revision:topics.revision, choice:choices[2]}).task;
-  const picked = research.artifacts.find(item => item.type === 'topic');
+  const script = store.continue(id, {run_id:topics.run_id, revision:topics.revision, choice:choices[2]}).task;
+  const picked = script.artifacts.find(item => item.type === 'topic');
   assert.equal(picked.content, choices[2]);
   assert.equal(picked.detail, `${choices[2]}相关知识点`);
-  assert.deepEqual(research.decisions, []);
-  assert.equal(picked.dependencies[0].artifact_id, research.artifacts.find(item => item.type === 'topics').artifact_id);
-  const researchRun = store.start(id);
-  assert.ok(researchRun.run_inputs.some(ref => ref.artifact_id === picked.artifact_id));
-  const result = store.result(id, researchRun.run_id, candidate());
-  assert.deepEqual(result.next, {goal:'narration', stage:4});
+  assert.deepEqual(script.decisions, []);
+  assert.equal(picked.dependencies[0].artifact_id, script.artifacts.find(item => item.type === 'topics').artifact_id);
+  const scriptRun = store.start(id);
+  assert.ok(scriptRun.run_inputs.some(ref => ref.artifact_id === picked.artifact_id));
+  assert.equal(scriptRun.stage, 4);
+  fs.writeFileSync(path.join(store.workspace(id), 'narration.md'), '口播正文');
+  const result = store.result(id, scriptRun.run_id, candidate({artifacts:['narration.md']}));
+  assert.deepEqual(result.next, {goal:'video', stage:7});
   assert.equal(result.status, 'complete');
 });
 
 test('manual imports immediately complete their chosen public step and retain the starting point', t => {
   const store = temporaryStore(t);
   const topic = store.create({progression:'manual', inputs:[{type:'topic', content:'缓存'}]});
-  assert.deepEqual(topic.next, {goal:'research_plan', stage:3});
+  assert.deepEqual(topic.next, {goal:'narration', stage:4});
   assert.equal(topic.stage, 2);
   assert.equal(topic.status, 'complete');
   assert.deepEqual(topic.plan.steps, []);
   const topicNext = store.continue(topic.task_id, {run_id:null, revision:0}).task;
-  assert.equal(topicNext.stage, 3);
+  assert.equal(topicNext.stage, 4);
 
   const script = store.create({progression:'manual', inputs:[{type:'narration', content:'原稿'}], formats:[], platforms:[]});
   assert.equal(script.stage, 4);
@@ -341,7 +319,7 @@ test('manual imports immediately complete their chosen public step and retain th
   assert.equal(readNarration(next, store.directory(next.task_id)).bytes.toString(), '原稿');
 });
 
-test('Hermes resumes for publishing copy after video, keeps the exact MP4 and respects the manual video stop on rewind', async t => {
+test('continuing after video packages the exact exported MP4 and rewind restores the manual video stop', t => {
   const store = temporaryStore(t);
   const script = store.create({progression:'manual', inputs:[{type:'narration', content:'原稿'}]});
   const id = script.task_id;
@@ -384,22 +362,10 @@ test('Hermes resumes for publishing copy after video, keeps the exact MP4 and re
   const publish = store.start(id);
   const cover = path.join(workspace, 'cover.png');
   fs.copyFileSync(new URL('../public/motion/style-examples/a_t4.00.png', import.meta.url), cover);
-  const runner = new HostRunner({store,repositoryRoot:path.resolve(import.meta.dirname,'../..')});
-  taskSession(store.directory(id),'fixture').remember('writing-session');
-  runner.executeHermes = async (job,{prompt}) => {
-    assert.equal(job.session.id,'writing-session');
-    assert.match(prompt,/copy-xhs\.md/);
-    assert.match(prompt,/不登录、上传或公开发布/);
-    fs.writeFileSync(path.join(workspace, 'copy-xhs.md'), '标题和正文');
-    return {agentId:job.session.id,model:'fixture',result:candidate({artifacts:['copy-xhs.md']})};
-  };
-  let copy;
-  runner.complete = async (task,job,result) => { copy = result; };
-  runner.launch(publish,{hermes:{model:'fixture'}});
-  await runner.jobs.get(id).done;
-  assert.deepEqual(copy?.artifacts,['copy-xhs.md'],store.get(id).error);
+  fs.writeFileSync(path.join(workspace, 'copy-xhs.md'), '标题和正文');
   const fakeVideo = path.join(workspace, 'unrelated.mp4');
   fs.writeFileSync(fakeVideo, 'changed video');
+  const copy = candidate({artifacts:['copy-xhs.md']});
   const media = file => ({outputs:[{path:name, file},{path:'cover.png', file:cover}]});
   assert.throws(() => store.result(id, publish.run_id, copy, media(fakeVideo)), /成片版本已变化/);
   const material = store.result(id, publish.run_id, copy, media(video));
@@ -419,4 +385,23 @@ test('Hermes resumes for publishing copy after video, keeps the exact MP4 and re
   assert.deepEqual(rewound.plan.steps, [7,8,9]);
   assert.equal(rewound.artifacts.find(artifact => artifact.artifact_id === packageArtifact.artifact_id).state, 'stale');
   assert.equal(rewound.candidates.length, 4);
+});
+
+test('interrupted research retries as narration with the original topic', t => {
+  const store = temporaryStore(t);
+  const task = store.create({progression:'manual', inputs:[{type:'topic', content:'缓存'}]});
+  const id = task.task_id;
+  task.plan.steps = [3];
+  task.plan.goal = 'research_plan';
+  task.stage = 3;
+  task.status = 'failed';
+  store.write(task);
+  const saved = store.get(id);
+  assert.equal(saved.stage, 4);
+  assert.deepEqual(saved.plan.steps, [4]);
+  assert.equal(saved.plan.goal, 'narration');
+  store.rewind(id, {run_id:saved.run_id, revision:saved.revision, target_stage:4});
+  const run = store.start(id);
+  assert.equal(run.stage, 4);
+  assert.ok(run.run_inputs.some(ref => ref.artifact_id === task.artifacts.find(a => a.type === 'topic').artifact_id));
 });

@@ -25,7 +25,7 @@ export function motionRuntimeUpgrade(directory) {
     return runtimeFiles;
 }
 
-export function readMotionPlan(workspace, format, relative, submitted) {
+export function readMotionPlan(workspace, format, relative, submitted, {keyShots = false} = {}) {
   const file = safeFile(workspace, relative);
   check(fs.statSync(file).size < 2_000_000, '动画清单过大');
   const plan = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -52,6 +52,11 @@ export function readMotionPlan(workspace, format, relative, submitted) {
     duration += shot.seconds;
   }
   check(duration <= 1200, '视频时长超出限制');
+  if (keyShots) {
+    const names = new Set(plan.shots.map(shot => shot.name.normalize('NFKC').trim()));
+    check(plan.shots.length === 3 && names.size === 3, '请提交三个名称不同的关键镜头，分别用于预览');
+    check(plan.shots.every(shot => Math.round(shot.seconds * plan.fps) >= 2), '每个关键镜头至少需要两帧');
+  }
   check(typeof plan.scene === 'string' && /\.js$/.test(plan.scene), '需要 scene.js 场景入口');
   check(Array.isArray(plan.assets) && plan.assets.length <= 24, 'assets 须列出场景依赖，无依赖时用空数组');
   const dependencies = [plan.scene, ...plan.assets, ...(plan.audio ? [plan.audio] : [])];
@@ -66,7 +71,7 @@ export function readMotionPlan(workspace, format, relative, submitted) {
   return plan;
 }
 
-export function createMotionProject(folder, workspace, plan, { start = 0, shots = plan.shots } = {}) {
+export function createMotionProject(folder, workspace, plan, { start = 0, shots = plan.shots, characterRoot } = {}) {
   fs.mkdirSync(folder, { recursive: true });
   let time = 0;
   const timeline = shots.map((s, i) => { const t0 = time; time += s.seconds; return { id: 's' + (i + 1), t0, t1: time }; });
@@ -81,10 +86,10 @@ export function createMotionProject(folder, workspace, plan, { start = 0, shots 
   fs.writeFileSync(path.join(folder, 'scene.json'), JSON.stringify({...plan, start, preview_duration: time}));
   for (const [name, file] of runtimeFiles)
     fs.copyFileSync(file, path.join(folder, name), fs.constants.COPYFILE_FICLONE);
-  const library = path.join(root, 'skills/animate-character');
+  const library = characterRoot ?? path.join(root, 'skills/animate-character');
   fs.mkdirSync(path.join(folder, 'assets/xixi/assets'), {recursive: true});
   for (const name of ['library.js', 'motions.js', 'manifest.json', ...JSON.parse(fs.readFileSync(path.join(library, 'manifest.json'))).expressions.map(e => e.file)])
-    fs.copyFileSync(path.join(library, name), path.join(folder, 'assets/xixi', name));
+    fs.copyFileSync(safeFile(library, name), path.join(folder, 'assets/xixi', name));
 }
 
 export function adaptWorkbenchEditor(server, routes, playbackSettings) {

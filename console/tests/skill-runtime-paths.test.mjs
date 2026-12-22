@@ -55,7 +55,7 @@ test('local launches open the system browser once, including on reuse, unless su
   const link = lines[0].match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}$/)?.[0];
   assert.ok(link);
   assert.deepEqual(lines, [lines[0], JSON.stringify([command, link])]);
-  assert.deepEqual(run('--background', '--open'), lines);
+  assert.deepEqual(run('--background', '--open', '--luna'), lines);
   assert.deepEqual(run('--background', '--no-open'), [lines[0]]);
   assert.deepEqual(run('--port', '0').slice(-1), [lines[0]]);
 });
@@ -209,7 +209,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.equal(second.agent.role,'topic_planner');
   assert.match(second.prompt,/缓存原理/);
   assert.match(second.prompt,/请给我 3 个选题/);
-  assert.ok(!second.prompt.includes(course_material));
+  assert.ok(second.prompt.includes(course_material));
   assert.doesNotMatch(second.prompt,/bilibili_subtitles/);
   const choices = ['缓存在哪里','什么时候过期','为什么更快'];
   save({kind:'candidate',summary:'选题',content:'缓存的三个角度',choices,
@@ -221,7 +221,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });
 
-test('Hermes resumes the material session for topic planning and repairs', {skip:process.platform === 'win32'}, async t => {
+test('Hermes restores the content session across fresh ACP processes', {skip:process.platform === 'win32'}, async t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
   const cwd = path.resolve(import.meta.dirname,'../..');
   const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
@@ -241,33 +241,50 @@ test('Hermes resumes the material session for topic planning and repairs', {skip
   fs.writeFileSync(path.join(data,'hermes'),`#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const model = args[args.indexOf('--model')+1];
-const session = args.includes('--resume') ? args[args.indexOf('--resume')+1] : 's-'+process.pid;
-if (model !== 'registered' || !args.includes('--oneshot')) process.exit(1);
-const prompt = fs.readFileSync(0,'utf8');
-const repairJson = prompt.startsWith('请仅修复下面这份草稿的 JSON 格式');
-const first = prompt.includes('只执行第 1 步');
+if (args.join(' ') !== 'acp') process.exit(1);
+let sessionId = 's-'+process.pid;
+const send = data => console.log(JSON.stringify({jsonrpc:'2.0',...data}));
+let selected = false;
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+const {id,method,params} = JSON.parse(line);
+if (method==='initialize') return send({id,result:{protocolVersion:1}});
+if (method==='session/new') return send({id,result:{sessionId}});
+if (method==='session/load') {
+  sessionId = params.sessionId;
+  return send({id,result:{}});
+}
+if (params.sessionId!==sessionId) process.exit(2);
+if (method==='session/set_model') {selected=params.modelId==='registered'; return send({id,result:{}});}
+if (!selected || method!=='session/prompt') process.exit(3);
+const prompt = params.prompt[0].text;
+const repairJson = prompt.startsWith('请仅修复上轮回复');
+const first = prompt.includes('课程资料文件（只读）');
+if (!first && !repairJson && !prompt.includes('是否委派子 Agent')) process.exit(4);
 const revision = prompt.includes('请修订工作目录');
-if ((!first || revision) !== args.includes('--resume')) process.exit(1);
 const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
 if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
 const artifacts = [];
 if (first) {
-  const file = prompt.match(/course\\/[a-f0-9-]+\\/content-summary.md/)[0];
+  const source = prompt.split('课程资料文件（只读）：')[1].split('\\n')[0];
+  if (!fs.readFileSync(source,'utf8').includes('原文独有标记')) process.exit(5);
+  const file = 'notes.md';
   fs.writeFileSync(file,'缓存减少重复请求。');
   if (revision) artifacts.push(file);
-} else if (prompt.includes('原文独有标记') || !prompt.includes('缓存原理')) process.exit(2);
-console.log(JSON.stringify({type:'system',subtype:'init',model}));
-console.log(JSON.stringify({type:'tool_use',name:revision?'write_file':'read_file'}));
-console.log(JSON.stringify({type:'result',session_id:session,exit_code:0,
-  text:!first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
+} else if (!repairJson && (prompt.includes('原文独有标记') || !prompt.includes('缓存原理') ||
+  !prompt.includes('"links":["https://example.org/course"]'))) process.exit(2);
+const update = update=>send({method:'session/update',params:{sessionId,update}});
+update({sessionUpdate:'tool_call',kind:revision?'edit':'read'});
+const text = !first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
     JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
-    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})})}));
+    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})});
+update({sessionUpdate:'agent_message_chunk',content:{type:'text',text}});
+send({id,result:{stopReason:'end_turn'}});
+});
 `,{mode:0o700});
   run('start','--background','--no-open','--hermes','--current-model','registered');
   const host = (...args) => JSON.parse(run('host', ...args));
   const file = path.join(data,'input.json');
-  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记',request:'给我 3 个选题'}));
+  fs.writeFileSync(file,JSON.stringify({course_material:'原文独有标记 https://example.org/course',request:'给我 3 个选题'}));
   let {task} = host('create',file,'--start');
   for(let i=0;i<40 && ['idle','running'].includes(task.status);i++) {
     await delay(100);
@@ -276,6 +293,7 @@ console.log(JSON.stringify({type:'result',session_id:session,exit_code:0,
   assert.equal(task.status,'complete',task.error);
   assert.equal(task.next.choices.length,3);
   assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,1);
+  assert.equal(task.hermes_sessions.main,task.candidates[0].agent_id);
   assert.ok(task.candidates.every(c=>c.model==='registered'));
   assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
   const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));

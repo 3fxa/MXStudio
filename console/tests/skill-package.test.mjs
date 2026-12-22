@@ -13,17 +13,25 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 function verifyRouting(repositoryRoot) {
   const skills = path.join(repositoryRoot, 'skills');
   for (let stage = 1; stage <= 9; stage++) {
+    if (stage === 3) continue;
     const task = { workflow, stage, decisions: [], candidates: [], request: '阶段路由夹具' };
     const prompt = makePrompt(task, repositoryRoot, path.join(repositoryRoot, 'temporary-workspace'));
-    if (stage !== 2) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
+    if (![2, 4].includes(stage)) assert.match(prompt, new RegExp(`只执行第 ${stage} 步`));
     if (stage === 2) {
       const skill = path.join(skills, 'select-course-topics/SKILL.md');
-      assert.ok(fs.existsSync(skill));
+      const guidance = fs.readFileSync(skill, 'utf8');
+      assert.equal(guidance, fs.readFileSync(path.join(root, 'skills/select-course-topics/SKILL.md'), 'utf8'));
       assert.ok(prompt.includes(skill));
-      assert.match(prompt, /返回 10 个不同的选题标题.*choice_details/);
-      assert.doesNotMatch(prompt, /3–5 分钟|30～50 字|推荐顺序/);
+      assert.ok(prompt.includes(guidance));
+      assert.match(prompt, /返回 20 个不同的选题标题.*choice_details/);
+      assert.doesNotMatch(prompt.replace(guidance, ''), /3–5 分钟|30～50 字|推荐顺序/);
     }
-    if ([3, 4, 6].includes(stage)) {
+    if (stage === 4) {
+      const guidance = fs.readFileSync(path.join(skills, 'write-narration-storyboard/references/narration.md'), 'utf8');
+      assert.ok(prompt.includes(guidance.trim()));
+      assert.doesNotMatch(prompt, /分镜|曦曦|950|复盘|发布材料|工作台.*阶段/);
+    }
+    if (stage === 6) {
       assert.ok(prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
     }
     if (stage === 6) assert.ok(prompt.includes('storyboard.md 是可选附件'));
@@ -38,8 +46,8 @@ function verifyRouting(repositoryRoot) {
       assert.ok(fs.existsSync(path.join(skills, 'animate-explainer-scenes/SKILL.md')));
     }
     if (stage === 8) {
-      assert.match(prompt,/不探查浏览器、截图、字体或渲染依赖/);
-      assert.match(prompt,/合并为一次工具调用/);
+      assert.doesNotMatch(prompt,/不探查浏览器、截图、字体或渲染依赖/);
+      assert.doesNotMatch(prompt,/合并为一次工具调用/);
       assert.ok(!prompt.includes(path.join(skills, 'produce-course-video/SKILL.md')));
     }
   }
@@ -51,15 +59,8 @@ function verifyRouting(repositoryRoot) {
       const prompt = makePrompt(task, repositoryRoot, '/workspace');
       assert.ok(prompt.includes(skill), 'first runs and revisions receive the installed video Skill');
       assert.match(prompt, /voice-input\/current-run\/narration\.md/);
-      if (stage === 6) {
-        assert.match(prompt, /完成短段工程后立即提交/);
-        assert.match(prompt, /不自行截图、渲染草稿帧、调用视觉工具/);
-        assert.doesNotMatch(prompt, /render-draft-frames\.mjs/);
-      } else {
-        assert.match(prompt, /render-draft-frames\.mjs/);
-        assert.match(prompt, /最多三次看图工具调用/);
-        assert.match(prompt, /不逐帧扫描/);
-      }
+      assert.match(prompt, /render-draft-frames\.mjs/);
+      assert.doesNotMatch(prompt, /最多三次看图|不自行截图|不逐帧扫描/);
       assert.ok(!prompt.includes(path.join(skills, 'write-narration-storyboard/SKILL.md')));
       assert.doesNotMatch(prompt, /motion-showreel\/SKILL\.md|Motion Showreel/);
     }
@@ -101,8 +102,7 @@ test('imported narration feedback receives the complete frozen script and curren
   assert.equal(context.source_sha256, digest(narration));
   assert.ok(prompt.includes(input.split(path.sep).join('/')));
   assert.ok(prompt.includes(message));
-  assert.match(prompt, /完整修订稿写入工作目录根部的 narration\.md/);
-  assert.match(prompt, /停在口播稿阶段/);
+  assert.match(prompt, /完整口播正文保存为 narration\.md/);
   assert.doesNotMatch(prompt, /第 3 步|已确认的选题|不应使用的工作稿/);
 });
 
@@ -117,11 +117,11 @@ test('manual publishing reads bound narration and leaves exported video handling
   assert.match(prompt, /工作台复用已导出的视频/);
 });
 
-test('manual research receives only the topic selected from generated options', () => {
+test('manual narration receives only the topic selected from generated options', () => {
   const topics = {candidate_id:'options', stage:2, sha256:'hash', choices:['选中的缓存主题','其他主题']};
-  const task = {workflow, stage:3, decisions:[], candidates:[topics], accepted:[topics], request:'',
-    plan:{start_from:'course', goal:'research_plan', progression:'manual', steps:[1,2,3], review_points:[]},
-    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', details:'用具体请求解释缓存命中'}]};
+  const task = {workflow, stage:4, decisions:[], candidates:[topics], accepted:[topics], request:'',
+    plan:{start_from:'course', goal:'narration', progression:'manual', steps:[1,2,4], review_points:[]},
+    artifacts:[{type:'topic', state:'current', source:'agent', content:'选中的缓存主题', detail:'用具体请求解释缓存命中'}]};
   const prompt = makePrompt(task, root, '/workspace');
   assert.match(prompt, /选中的缓存主题/);
   assert.match(prompt, /用具体请求解释缓存命中/);
@@ -138,22 +138,8 @@ test('script stages receive the approved topic and feedback for the current stag
   assert.match(prompt,/平均耗时/);
   assert.match(prompt,/核算读取成本/);
   assert.match(prompt,/举出四次读取的例子/);
-  assert.match(prompt,/用同一组请求依次解释排队和执行开销/);
+  assert.doesNotMatch(prompt,/用同一组请求依次解释排队和执行开销/);
   assert.doesNotMatch(prompt,/未选的标题|无关理由|改第五个选题/);
-});
-
-test('research plans return reviewable text and leave subtitle timing to later stages', () => {
-  const task = {workflow, stage:3, request:'制作 30 秒视频，原片出处用 08:53',
-    decisions:[{stage:2, choice:'词向量查表', candidate_id:'topic'}],
-    candidates:[{candidate_id:'topic', stage:2, choices:['词向量查表'], choice_details:['分词、查词表、取向量']}],
-    feedback:[{target_stage:3, message:'用同一个例子贯穿'}]};
-  const prompt = makePrompt(task, root, '/workspace');
-  assert.match(prompt,/逐句口播、字幕时间和分镜交给后续阶段/);
-  assert.match(prompt,/立即返回一个候选 JSON，完整 Markdown 计划放在 content/);
-  assert.match(prompt,/词向量查表.*分词、查词表、取向量/);
-  assert.match(prompt,/30 秒视频，原片出处用 08:53/);
-  assert.match(prompt,/用同一个例子贯穿/);
-  assert.doesNotMatch(prompt,/目标文件尚不存在时|需要覆盖已有文件时/);
 });
 
 test('revision prompts use the latest instruction while retaining the existing candidate and feedback history', () => {
@@ -214,6 +200,7 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     'select-course-topics/scripts/transcribe-course.py',
     'write-narration-storyboard/SKILL.md',
     'write-narration-storyboard/references/technical-review.md',
+    'write-narration-storyboard/references/narration.md',
     'animate-explainer-scenes/SKILL.md',
     'animate-explainer-scenes/references/production.md',
     'animate-explainer-scenes/references/shots.md',
@@ -266,4 +253,40 @@ test('distributed Skill includes stage instructions and can launch its packaged 
   assert.equal(fs.realpathSync(result.runtime), fs.realpathSync(output));
   assert.equal(result.provider, 'host');
   assert.equal(result.execution.transport, 'host');
+});
+
+test('narration keeps course links, current draft and user requirements without stale instructions', () => {
+  const outline = '课程大纲\n\n| 课次 | 主题 |\n|---|---|\n| 1 | 归纳偏好 |';
+  const task = {workflow, stage:4, request:'用粤语讲 45 秒', course_material:'https://example.org/course\nhttps://example.org/docs',
+    decisions:[{stage:1,candidate_id:'outline'}], candidates:[
+      {stage:1,candidate_id:'outline',content:outline,artifacts:[{path:'summary.md',sha256:'a'.repeat(64)}]},
+      {stage:4,content:'旧口播'}, {stage:4,content:'最新稿件'}],
+    feedback:[{target_stage:4,message:'保留结尾'}]};
+  const prompt = makePrompt(task, root, '/workspace');
+  for (const text of [task.request,task.course_material,outline,'summary.md','最新稿件','保留结尾'])
+    assert.ok(prompt.includes(text), text);
+  assert.doesNotMatch(prompt,/旧口播|分镜|旁白|第 4 步/);
+});
+
+test('narration loads the currently selected reading and links on each run', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-reading-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const store = new TaskStore(dir);
+  const task = store.create({progression:'manual', inputs:[{type:'topic',content:'选题'}]});
+  store.continue(task.task_id, {run_id:null, revision:0});
+  const run = store.start(task.task_id);
+  for (const name of ['alpha','beta','large']) {
+    const text = name === 'large' ? '完整长稿'.repeat(10000) : '总结 ' + name;
+    const sha256 = digest(text);
+    const folder = path.join(store.directory(task.task_id),'candidates',name);
+    fs.mkdirSync(folder,{recursive:true});
+    fs.writeFileSync(path.join(folder,sha256),text);
+    run.course_material = 'https://example.org/' + name;
+    run.candidates.push({stage:1,candidate_id:name,content:'大纲 '+name,artifacts:[{path:'summary.md',sha256}]});
+    run.decisions = [{stage:1,candidate_id:name}];
+    const {prompt} = prepareStage(run, store, root, [], true);
+    for (const part of [run.course_material,'大纲 '+name,sha256]) assert.ok(prompt.includes(part),part);
+    assert.equal(prompt.includes(text), name !== 'large');
+    if (name !== 'alpha') assert.doesNotMatch(prompt,/alpha/);
+  }
 });

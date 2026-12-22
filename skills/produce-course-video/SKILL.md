@@ -1,11 +1,11 @@
 ---
 name: produce-course-video
-description: 根据已确认的中文口播制作本项目的1–3分钟AI Infra动效视频，包括三个候选关键帧、分镜、配音字幕、可编辑工程与成片检查。用于正式制作或指定的技术动画样片，不负责重新选择选题或公开发布。
+description: 根据已确认的中文口播制作本项目的AI Infra动效视频，包括三个动态关键镜头、分镜、配音字幕、可编辑工程与成片检查。用于正式制作或指定的技术动画样片，不负责重新选择选题或公开发布。
 ---
 
 # 将口播制作成视频
 
-负责05视觉风格、06视频制作及07返修，交付1–3分钟中文动效视频和可继续修改的工程。
+负责05视觉风格、06视频制作及07返修，交付中文动效视频和可继续修改的工程。
 
 口播与文字分镜按 [write-narration-storyboard](../write-narration-storyboard/SKILL.md) 的统一规范交接，制作时引用对应确认版本。
 
@@ -13,13 +13,13 @@ description: 根据已确认的中文口播制作本项目的1–3分钟AI Infra
 
 从Issue读取目标、确认记录和已有工程，从 `narration/<视频ID>.md` 读取已确认稿件。在 Issue 或工程工作目录中写明制作目标。
 
-本机工作台将确认口播和画幅直接交给项目内的动态讲解画面 Skill 制作动态短段和完整视频，并在控制台预览。单独承接 SGLang 技术文章或 PR 讲解时，可按任务使用已另行安装的 SGLang Explainer Skill。
+本机工作台将确认口播和画幅直接交给项目内的动态讲解画面 Skill 制作关键镜头和完整视频，并在控制台预览。单独承接 SGLang 技术文章或 PR 讲解时，可按任务使用已另行安装的 SGLang Explainer Skill。
 
 画面设计和返修使用 [动态讲解画面](../animate-explainer-scenes/SKILL.md)，按本次口播独立设计图解与运动。需要角色时参考 [曦曦动作](../animate-character/SKILL.md)，有字幕或录音时参考 [配音匹配](../sync-narration-audio/SKILL.md)。Transformer v3 是画面与节奏参考，实际时序以本片稿件和确认音轨为准。
 
 ## 本机工作台任务
 
-按 [制作流程](../../docs/workflow.md#mxstudio-本机-skill) 的本机编号执行。确认口播后第 6 步按动态讲解画面 Skill 交付可播放的动态短段，确认后第 7 步沿用短段工程扩展完整视频。按照 [分镜格式](../../console/scripts/motion-format.md) 为已选画幅提交 `mx-studio` v2 清单、`createScene` 场景模块与依赖；沿连续时间轴绘制对象变化，用注入的新版 `headLibrary` 编排曦曦，字幕用 `captions`，有实际配音时附本任务的 WAV。第 8 步检查整片预览，按反馈定位到具体版本和时间。工作台生成预览，在用户确认后由第 9 步导出 MP4 和材料包。按提示写入任务 workspace。
+按本轮输入版本制作，可调整口播服务成片，保留原稿和修订全文。第 6 步从完整分镜中选三个有代表性的动态镜头，使用[结构化分镜](../../console/scripts/storyboard-format.md)，默认暖白底、紫色图解、琥珀黄强调，曦曦按内容适量出现。可用 custom 模块或[自编场景](../../console/scripts/motion-format.md)。第 7 步复用已确认的视觉、角色及模块，按有效口播覆盖全片。工作台生成第 8 步审片预览。返修定位时间或镜头，保留无关段落，复查邻镜衔接。用户确认后导出 MP4 和工程。旧任务沿用原有流程。
 
 ## 直接制作与团队交付
 

@@ -111,13 +111,7 @@ test('the workbench selects host models for newly claimed stages and can resume 
   await call(register, {current_model:'next-session', models:[]});
   await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === '跟随会话 · next-session');
   assert.equal(await select.inputValue(), '');
-  await call(register, {current_model:'reader', models:[], hermes_acp:true}, 400);
-  const automatic = {current_model:'reader', models:[], automatic_hermes:true};
-  await call(register, {...automatic,hermes_acp:true});
-  assert.equal((await call(models)).hermes_acp,true);
-  await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === 'Hermes ACP 自动执行 · reader');
-  await call(register, automatic);
-  assert.equal((await call(models)).hermes_acp,undefined);
+  await call(register, {current_model:'reader', models:[], automatic_hermes:true});
   await page.waitForFunction(() => document.querySelector('#host-model').selectedOptions[0].text === 'Hermes 自动执行 · reader');
-  assert.match(await page.locator('#host-model-help').textContent(),/点击「下一步」后，Hermes 会接着制作/);
+  assert.match(await page.locator('#host-model-help').textContent(),/自动执行各阶段/);
 });

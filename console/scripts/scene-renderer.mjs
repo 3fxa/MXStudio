@@ -73,8 +73,9 @@ export class SceneRenderer {
     } finally { await context.close(); }
   }
 
-  async validate(folder, config) {
-    const samples = await this.withProject(folder, config, async (frame, duration) => {
+  async validate(folder, config, {checkCaptions = false} = {}) {
+    const samples = await this.withProject(folder, config, async (frame, duration, page) => {
+      if (checkCaptions) await page.evaluate(() => window.verifyCaptions());
       const samples = [];
       for (const fraction of [0.11, 0.37, 0.5, 0.73, 0.93, Math.max(0, 1 - 1 / (config.fps * duration))]) {
         const t = duration * fraction;
@@ -83,7 +84,7 @@ export class SceneRenderer {
       return samples;
     });
     await this.withProject(folder, config, async (frame, duration, page) => {
-      for (const sample of samples.reverse()) {
+      for (const sample of samples.toReversed()) {
         const image = await frame(sample.t);
         if (sample.image.equals(image)) continue;
         // Allow subpixel differences on GPU-antialiased edges across Chromium pages.
@@ -109,18 +110,25 @@ export class SceneRenderer {
         if (different) throw Error('镜头在同一时刻重复渲染时画面不同，请检查时间轴');
       }
     });
+    // Reuse these verified frames for review without starting a second renderer.
+    return samples;
   }
 
   poster(folder, config, time, output) {
     return this.withProject(folder, config, async frame => fs.promises.writeFile(output, await frame(time)));
   }
 
-  video(folder, config, output, audio, playbackRate = 1) {
+  video(folder, config, output, audio, playbackRate = 1, onProgress) {
     if (!playbackRates.includes(playbackRate)) throw Error('视频导出倍速无效');
     return this.withProject(folder, config, async (frame, duration) => {
       const frameCount = Math.ceil(duration * config.fps / playbackRate - 1e-7);
       async function* frames() {
-        for (let i = 0; i < frameCount; i++) yield await frame(i * playbackRate / config.fps);
+        const interval = Math.ceil(frameCount / 20);
+        for (let i = 0; i < frameCount; i++) {
+          yield await frame(i * playbackRate / config.fps);
+          if ((i + 1) % interval === 0 && i + 1 < frameCount)
+            onProgress?.(Math.floor(100 * (i + 1) / frameCount));
+        }
       }
       const temp = path.join(path.dirname(output), randomUUID() + '.mp4');
       const args = ['-v','error','-nostdin','-f','image2pipe','-c:v','png','-framerate',String(config.fps),'-i','pipe:0'];

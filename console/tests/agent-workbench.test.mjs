@@ -114,7 +114,7 @@ test('planned tasks serve unmodified imports and resume automatic progression', 
   const root = temporary(t);
   const uiToken = 'ui-test-token';
   const launches = [];
-  const runnerFactory = () => ({ launch: task => launches.push(task), async close() {} });
+  const runnerFactory = () => ({ launch: (task, options) => launches.push({...task, options}), async close() {} });
   let api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory});
   const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
   server.listen(0,'127.0.0.1');
@@ -151,8 +151,9 @@ test('planned tasks serve unmodified imports and resume automatic progression', 
   const advanced = api.store.result(intake.task_id, intake.run_id, candidate());
   assert.equal(advanced.status, 'idle');
   await api.close();
-  api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory});
+  api = createAgentApi({root, repositoryRoot, uiToken, runnerFactory, automaticLuna:true});
   await nextTurn();
+  assert.equal(launches[1].options.automaticLuna, true);
   assert.deepEqual(launches.map(task => [task.task_id, task.stage]), [[intake.task_id, 1], [intake.task_id, 2]]);
   assert.equal(api.store.get(idle.task_id).status, 'idle');
   assert.deepEqual(api.store.get(intake.task_id).decisions, []);
@@ -307,7 +308,7 @@ test('feedback from the imported narration step revises the script in the same t
 test('confirmed playable sample is frozen and passed to full production', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'讲解缓存', formats:['portrait_3_4']});
-  for (const stage of [1, 2, 3]) {
+  for (const stage of [1, 2]) {
     const item = {candidate_id:randomUUID(), stage, sha256:'a'.repeat(64), artifacts:[]};
     task.candidates.push(item);
     task.decisions.push({stage, candidate_id:item.candidate_id, sha256:item.sha256});
@@ -358,7 +359,7 @@ test('confirmed playable sample is frozen and passed to full production', async 
   assert.ok(resumed.prompt.includes(JSON.stringify({path:draft, shots:1})));
 });
 
-test('a subtitle-backed course requires this run’s transcript and topics use its approved snapshot', async t => {
+test('a subtitle-backed course requires this run’s reading and topics use its approved snapshot', async t => {
   const store = new TaskStore(temporary(t));
   const request = '课程 https://www.bilibili.com/video/BV123abc/?p=2';
   const raw = '1\n00:00:01,000 --> 00:00:03,000\n这里讲缓存命中\n';
@@ -373,11 +374,11 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   const source = path.join(initialRun, 'course', 'course.zh.srt');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, raw);
-  assert.throws(() => store.result(id, initial.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, initial.run_id, candidate()), /本轮资料正文/);
 
   const firstArtifact = courseTranscriptPath(initial.run_id);
   fs.mkdirSync(path.dirname(path.join(workspace, firstArtifact)), { recursive: true });
-  assert.match(makePrompt(initial, repositoryRoot, workspace), /删除字幕序号、时间戳/);
+  assert.match(makePrompt(initial, repositoryRoot, workspace), /自主选择工具/);
   fs.writeFileSync(path.join(workspace, firstArtifact), '## 缓存命中\n\n这里讲缓存命中。\n');
   store.result(id, initial.run_id, { ...candidate(), artifacts: [firstArtifact] });
   store.feedback(id, { run_id: initial.run_id, revision: initial.revision, target_stage: 1, message: '调整分段' });
@@ -390,7 +391,7 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.equal(reused.hasSubtitles, true);
   assert.match(reused.context, /\?p=2/);
   assert.equal(fs.readFileSync(path.join(runDirectory, 'course', 'course.zh.srt'), 'utf8'), raw);
-  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [firstArtifact] }), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, revised.run_id, { ...candidate(), artifacts: [firstArtifact] }), /本轮资料正文/);
 
   const revisedArtifact = courseTranscriptPath(revised.run_id);
   const revisedFile = path.join(workspace, revisedArtifact);
@@ -420,20 +421,20 @@ test('a subtitle-backed course requires this run’s transcript and topics use i
   assert.deepEqual(store.get(id), next);
 
   const imported = store.start(store.create({ request: raw }).task_id);
-  assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(imported.task_id, imported.run_id, candidate()), /本轮资料正文/);
 });
 
 test('confirmed transcripts replace inline subtitles while preserving user directions', t => {
   const store = new TaskStore(temporary(t));
   const directions = '制作一条 60 秒竖屏视频。';
   const audience = '面向初学者。';
-  const subtitle = '课堂演示：生成 20 个选题。';
+  const subtitle = '课堂演示：生成 10 个选题。';
   const srt = '1\r\n00:00:01,000 --> 00:00:03,000\r\n' + subtitle
     + '\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n第二段原字幕';
   const vtt = 'WEBVTT\n\nNOTE 原字幕备注\n\ncue-1\n00:01.000 --> 00:03.000 align:start\n' + subtitle
     + '\n\n00:03.000 --> 00:05.000\n第二段原字幕';
-  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 10], ['lecture.srt\n' + srt, 3]]) {
-    const brief = topicCount === 10 ? directions : '生成 3 个选题。\n' + directions;
+  for (const [subtitles, topicCount] of [[srt, 3], ['lecture.vtt\n' + vtt, 20], ['lecture.srt\n' + srt, 3]]) {
+    const brief = topicCount === 20 ? directions : '生成 3 个选题。\n' + directions;
     const request = [brief, subtitles, audience].join('\n\n');
     const intake = store.start(store.create({request}).task_id);
     const id = intake.task_id;
@@ -483,6 +484,10 @@ test('later stages only receive timed subtitle excerpts when asking for the orig
   assert.equal(courseSubtitleExcerpt(next, directory, '查原片讲交叉注意力那一段。'), byKeyword);
   const withTopic = {...next, decisions:[...next.decisions, {stage:2, choice:'用「交叉注意力」读原句'}]};
   assert.equal(courseSubtitleExcerpt(withTopic, directory, '标一下已选题目的原片时间。'), byKeyword);
+  fs.renameSync(source, source.replace('course.zh', 'course.source-1.zh'));
+  fs.writeFileSync(source.replace('course.zh', 'course.source-2.zh'), 'WEBVTT\n\n00:06.000 --> 00:08.000\n第二段视频的原话\n');
+  const both = courseSubtitleExcerpt(next, directory, '请核对原片 00:07 的原话。');
+  assert.match(both, /"source":"1".*这里讲交叉.*"source":"2".*第二段视频的原话/);
 });
 
 test('course material and production instructions stay separate from intake to later stages', async t => {
@@ -498,7 +503,7 @@ test('course material and production instructions stay separate from intake to l
   assert.equal(intakeData.request, brief);
   const input = await readCourse(intake.course_material, prepared.runDir, new AbortController().signal);
   assert.equal(input.hasSubtitles, true);
-  assert.throws(() => store.result(id, intake.run_id, candidate()), /课程逐字稿尚未提交/);
+  assert.throws(() => store.result(id, intake.run_id, candidate()), /本轮资料正文/);
   const next = approveTranscript(store, intake);
   const {task:fork} = store.fork(id, {run_id:next.run_id, revision:next.revision, target_stage:2, client_request_id:randomUUID()});
   const started = store.start(fork.task_id);
@@ -545,63 +550,6 @@ test('choice required, attachment snapshots are immutable, unsafe paths are reje
   assert.equal(store.answer(task.task_id, { candidate_id:c.candidate_id, sha256:c.sha256, choice:'甲' }).task.decisions[0].choice, '甲');
 });
 
-test('demo research feedback starts one real task with the reviewed example and comment', async t => {
-  const root = temporary(t);
-  const launches = [];
-  const api = createAgentApi({ root, repositoryRoot, uiToken:'ui-test-token', runnerFactory:() => ({
-    jobs:new Map(), availability:() => ({ id:'host', available:true }),
-    launch(task) { launches.push(task); }, async stop() {}, async close() {},
-  }) });
-  const server = http.createServer((req,res) => api.handle(req,res,new URL(req.url,'http://localhost')));
-  server.listen(0,'127.0.0.1');
-  await once(server,'listening');
-  t.after(async () => { await api.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
-  const url = `http://127.0.0.1:${server.address().port}/api/tasks/demo-feedback`;
-  const input = { topic:0, message:'加入缓存占用显存的具体例子', client_request_id:'c29c66bf-5fd7-4500-b4e8-162c33afcf01' };
-  const send = async (data, token='ui-test-token') => {
-    const response = await fetch(url,{ method:'POST', headers:{'X-Workbench-Token':token,'Content-Type':'application/json'}, body:JSON.stringify(data) });
-    return { status:response.status, body:await response.json() };
-  };
-  assert.equal((await send(input,'wrong')).status,401);
-  assert.equal((await send({...input,topic:1})).status,400);
-  const first = await send(input);
-  assert.equal(first.status,200);
-  assert.equal(first.body.task.status,'running');
-  assert.equal(first.body.task.stage,3);
-  assert.equal(first.body.task.provenance.kind,'demo-feedback');
-  assert.equal(first.body.task.decisions.length,2);
-  assert.equal(first.body.task.decisions[1].choice,'KV Cache：大模型如何记住上下文？');
-  assert.equal(first.body.task.feedback[0].message,input.message);
-  const example = first.body.task.candidates.find(c => c.candidate_id === first.body.task.feedback[0].candidate_id);
-  assert.match(example.summary,/示例研究计划/);
-  assert.match(example.content,/为什么接着生成一个 token/);
-  assert.match(example.content,/演示读取与追加缓存/);
-  assert.match(example.content,/注意力匹配和访存仍然存在/);
-  assert.match(example.content,/用空间换取一部分重复计算的减少/);
-  assert.equal(launches.length,1);
-  const repeated = await send(input);
-  assert.equal(repeated.body.task.task_id,first.body.task.task_id);
-  assert.equal(launches.length,1);
-  assert.equal((await send({...input,message:'另一条意见'})).status,409);
-  assert.equal(api.store.list().length,1);
-  const recover = { ...input, client_request_id:'dfec842b-8143-4311-a0dd-781c7952b254' };
-  const originalStart = api.store.start.bind(api.store);
-  api.store.start = (id, options) => {
-    if (id === recover.client_request_id && !options?.example) throw Error('模拟启动中断');
-    return originalStart(id, options);
-  };
-  assert.equal((await send(recover)).status,400);
-  assert.equal(api.store.get(recover.client_request_id).status,'cancelled');
-  api.store.start = originalStart;
-  const resumed = await send(recover);
-  assert.equal(resumed.body.task.stage,3);
-  assert.equal(resumed.body.task.status,'running');
-  assert.equal(resumed.body.task.feedback.length,1);
-  assert.equal(launches.length,2);
-  await send(recover);
-  assert.equal(launches.length,2);
-});
-
 test('from course to a downloadable package, with frame and preview approvals', async t => {
   const store = new TaskStore(temporary(t));
   const task = store.create({request:'离线集成测试',formats:['portrait','landscape'],platforms:['xhs','bili']});
@@ -622,14 +570,14 @@ test('from course to a downloadable package, with frame and preview approvals', 
     fs.writeFileSync(path.join(workspace,'motion',format+'.json'),JSON.stringify({schema_version:2,engine:'mx-studio',scene:'scene.js',assets:[],width,height,fps:4,shots:[{name:'缓存',seconds:1,captions:[]}]}));
   }
   let approved;
-  for (const stage of [1, 2, 3, 4, 6, 7, 8, 9]) {
+  for (const stage of [1, 2, 4, 6, 7, 8, 9]) {
     const run=store.start(id), input=candidate('阶段 '+stage);
     assert.equal(run.stage,stage);
     if (stage===4) input.artifacts=['narration.md'];
     if (stage===2) {
-      input.choices = Array.from({ length:10 }, (_, index) => `选题 ${index + 1}`);
+      input.choices = Array.from({ length:run.topic_count }, (_, index) => `选题 ${index + 1}`);
       input.choice_details = input.choices.map((_, index) => `测试夹具的第 ${index + 1} 个知识点。`);
-      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /10 个不同/);
+      assert.throws(() => store.result(id, run.run_id, { ...input, choices: input.choices.slice(0, 4) }), /20 个不同/);
       assert.throws(() => store.result(id, run.run_id, { ...input, choice_details: [] }), /一段对应/);
     }
     let media;
@@ -1028,19 +976,43 @@ test('stage submissions requires explicit structure and safe artifacts before fr
   assert.equal(fs.readFileSync(path.join(frozen.artifactRoot,'narration.md'),'utf8'),'confirmed');
 });
 
-test('topic run records the exact Skill and dispatched prompt', t => {
+test('topics use original links, not links in production instructions or the generated outline', t => {
+  const source = 'https://github.com/example/course/tree/main/docs#intro';
+  const request = '制作要求参考 https://example.org/style';
+  const store = new TaskStore(temporary(t));
+  const intake = store.start(store.create({
+    request, course_material:`课程 ${source}，${source}`, goal:'topics', review_points:['course_outline'],
+  }).task_id);
+  const task = approveTranscript(store, intake);
+  const topicData = input => JSON.parse(makePrompt(input, repositoryRoot, store.workspace(input.task_id)).split('任务资料：').at(-1));
+  task.candidates[0].content = '大纲引用 https://example.org/extra';
+  assert.deepEqual(topicData(task).links, [source]);
+  assert.deepEqual(topicData({...task, course_material:undefined, request:source}).links, [source]);
+  assert.deepEqual(topicData({...task, course_material:''}).links, []);
+});
+
+test('topic runs reload the Skill and preserve the previous snapshot and dispatched prompt', t => {
   const root = temporary(t);
   const store = new TaskStore(path.join(root, 'tasks'));
   const task = store.start(store.create({request:'课程'}).task_id);
   task.stage = 2;
-  const prepared = prepareStage(task, store, repositoryRoot);
-  const skill = fs.readFileSync(path.join(repositoryRoot, 'skills/select-course-topics/SKILL.md'), 'utf8');
-  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), skill);
-  assert.ok(prepared.prompt.includes(skill));
+  const skillPath = path.join(root, 'skills/select-course-topics/SKILL.md');
+  fs.mkdirSync(path.dirname(skillPath), {recursive:true});
+  const first = '在文档中指定 3–5 分钟的讲解。';
+  const second = '换个角度，演示一次实际操作。';
+  fs.writeFileSync(skillPath, first);
+  const prepared = prepareStage(task, store, root, [], true);
   const dispatched = prepared.prompt + '\n执行器附加格式';
   recordTopicPrompt(task, prepared.runDir, dispatched);
+
+  fs.writeFileSync(skillPath, second);
+  const next = prepareStage({...task, run_id:randomUUID()}, store, root, [], true);
+  assert.ok(prepared.prompt.includes(first));
+  assert.equal(next.prompt, prepared.prompt.replace(first, second));
+  assert.doesNotMatch(next.prompt, /3–5 分钟|30～50 字|推荐顺序/);
+  assert.equal(fs.readFileSync(path.join(next.runDir, 'topic-skill.md'), 'utf8'), second);
+  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), first);
   assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
-  assert.doesNotMatch(dispatched, /3–5 分钟|30～50 字|推荐顺序/);
 });
 
 test('legacy XHS draft receipts remain readable and cannot start browser automation', t => {
@@ -1105,4 +1077,10 @@ test('twenty requested topics require matching paragraphs', t => {
   assert.deepEqual(saved.choices, choices);
   assert.deepEqual(saved.choice_details, result.choice_details);
   assert.equal(saved.sha256, task.candidate.sha256);
+  for (const message of ['第 18 题看不懂', '第二十个标题换成日常说法']) {
+    const revised = {...task, feedback:[{target_stage:2, message}]};
+    const prompt = makePrompt(revised, repositoryRoot, store.workspace(task.task_id));
+    const data = JSON.parse(prompt.split('任务资料：').at(-1));
+    assert.deepEqual(data.previous_candidates, [{choices, choice_details:result.choice_details}]);
+  }
 });

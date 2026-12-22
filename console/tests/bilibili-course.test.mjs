@@ -279,7 +279,7 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   const launches = [];
   let finishCourse;
   const repositoryRoot = path.resolve(import.meta.dirname, '../..');
-  const api = createAgentApi({ root, repositoryRoot, bilibiliSession:session, runnerFactory: store => {
+  const api = createAgentApi({ root, repositoryRoot, bilibiliSession:session, automaticLuna:true, runnerFactory: store => {
     const runner = new HostRunner({store,repositoryRoot,bilibiliSession:session});
     const launch = runner.launch.bind(runner);
     runner.launch = (task,options) => { if (task.stage === 1) launches.push(task); return launch(task,options); };
@@ -287,21 +287,14 @@ test('workbench opens the QR only after a subtitle block and retries the same co
       if (!session.credential()) return {loginRequired:true};
       return {hasSubtitles:true,subtitleLabel:'B 站 AI 字幕',context:'已获得测试字幕。'};
     }}];
-    const prepare = runner.prepareInput.bind(runner);
-    runner.prepareInput = async (task,job,skipLogin) => {
-      await prepare(task,job,skipLogin);
-      if (!job.ready) return;
-      runner.read(task.task_id);
-      const result = await respond(job);
-      runner.submit(task,{run_id:job.runId,result,agent_id:'fixture-'+task.stage});
-    };
-    const respond = async ({stage}) => {
+    runner.executeLuna = async ({stage}) => {
       const {task, workspace, runId, prompt} = stage;
       if (task.stage === 2) {
         assert.equal(stage.agent.role,'topic_planner');
-        assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|vd_source=fixture|课{10}/);
+        assert.doesNotMatch(prompt,/已获得测试字幕|bilibili_subtitles|课{10}/);
+        if (task.course_material.startsWith('https://')) assert.ok(prompt.includes(task.course_material));
         assert.match(prompt,/示例课程内容/);
-        const choices = Array.from({length:10},(_,i) => '选题 ' + i);
+        const choices = Array.from({length:task.topic_count},(_,i) => '选题 ' + i);
         return {kind:'candidate',summary:'选题',content:'可选题目',choices,choice_details:choices.map(t=>t+' 的解释'),artifacts:[]};
       }
       assert.equal(stage.agent.role,'material_reader');
@@ -374,11 +367,13 @@ test('workbench opens the QR only after a subtitle block and retries the same co
 
   await page.getByRole('button', { name: '整理资料' }).click();
   async function reviewMaterial() {
-    await page.locator('#choices input[type="radio"]').first().waitFor({state:'attached'});
+    const topics = page.locator('#choices input[type="radio"]');
+    await topics.first().waitFor({state:'attached'});
+    assert.equal(await topics.count(),20);
     await page.getByRole('button', {name:'✓ 资料输入'}).click();
+    await page.locator('#candidate-summary').filter({hasText:'内容大纲'}).waitFor();
   }
   await reviewMaterial();
-  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.getByText('已提交资料',{exact:true}).isVisible(), true);
   await page.getByText('已提交制作要求',{exact:true}).click();
@@ -410,7 +405,6 @@ test('workbench opens the QR only after a subtitle block and retries the same co
   await reviewMaterial();
   await page.getByRole('heading', { name:'内容逐字稿' }).waitFor();
   await page.locator('#course-transcript-body').getByText('这是整理后的原话。').waitFor();
-  await page.getByRole('heading', { name: '内容大纲' }).waitFor();
   assert.equal(await panel.isVisible(), false);
   assert.equal(await page.locator('#run-progress').isVisible(), false);
   assert.equal(await page.locator('#course-name').textContent(), '测试课程名称');

@@ -1,9 +1,12 @@
 import { workflow } from '../public/production-workflow.mjs';
 
+export const keyShotFlow = 'mx-studio-key-shots';
+export const hasMotionSample = task => task.video_flow === keyShotFlow || task.video_flow === 'mx-studio-short-preview';
+const videoReviews = ['short_preview','final_preview'];
+
 const capabilities = {
   course_outline: {stage:1, needs:['course_source']},
   topics: {stage:2, needs:['course_outline']},
-  research_plan: {stage:3, needs:['topic']},
   narration: {stage:4, needs:['topic']},
   short_preview: {stage:6, needs:['narration']},
   editable_project: {stage:7, needs:['narration']},
@@ -18,23 +21,23 @@ const startInputs = {
   narration:'narration',
 };
 const goalsByStart = {
-  course:['course_outline','topics','research_plan','narration','video','publishing_materials'],
-  topic:['research_plan','narration','video','publishing_materials'],
+  course:['course_outline','topics','narration','video','publishing_materials'],
+  topic:['narration','video','publishing_materials'],
   narration:['narration','video','publishing_materials'],
 };
 const reviewByStage = {
-  1:'course_outline', 2:'topics', 3:'research_plan', 4:'narration',
+  1:'course_outline', 2:'topics', 4:'narration',
   6:'short_preview', 7:'editable_project', 8:'final_preview', 9:'publishing_materials',
 };
 const reviewNames = Object.values(reviewByStage);
 const configuredFields = ['start_from','goal','inputs','review_points','audio_mode','progression'];
-const manualGoals = ['course_outline','topics','research_plan','narration','video','publishing_materials'];
+const manualGoals = ['course_outline','topics','narration','video','publishing_materials'];
 const manualGoalsByStart = {
   course:['topics','course_outline'],
-  topic:['topic','research_plan','narration'],
+  topic:['topic','narration'],
   narration:['narration','video'],
 };
-const manualStage = {topic:2, course_outline:1, topics:2, research_plan:3, narration:4, video:7, publishing_materials:10};
+const manualStage = {topic:2, course_outline:1, topics:2, narration:4, video:7, publishing_materials:10};
 
 function check(condition, message) {
   if (!condition) throw Object.assign(new Error(message), {status:400});
@@ -60,7 +63,7 @@ export function createTaskPlan(input) {
     inputs[0].content.trim(), `请提供${startFrom === 'narration' ? '口播稿' : '已选题目'}`);
 
   const review = input.review_points ?? (!manual && startFrom === 'course' && goal === 'publishing_materials'
-    ? reviewNames.filter(name => name !== 'course_outline') : ['final_preview']);
+    ? reviewNames.filter(name => !['course_outline','editable_project'].includes(name)) : videoReviews);
   check(Array.isArray(review) && review.every(name => reviewNames.includes(name)), '确认节点无效');
   const videoGoal = goal === 'video' || goal === 'publishing_materials';
   check(input.audio_mode === undefined ||
@@ -73,7 +76,6 @@ export function createTaskPlan(input) {
     // A topic selected from a generated list is produced by the workbench choice.
     const capability = capabilities[type === 'topic' ? 'topics' : type];
     let requirements = capability.needs;
-    if (type === 'narration' && startFrom === 'course') requirements = ['research_plan'];
     if (type === 'editable_project' && review.includes('short_preview')) requirements = ['short_preview'];
     requirements.forEach(add);
     if (!steps.includes(capability.stage)) steps.push(capability.stage);
@@ -103,6 +105,7 @@ export function nextStage(task) {
     return index < 0 ? undefined : task.plan.steps[index + 1];
   }
   if (task.stage === 9) return;
+  if (task.workflow === workflow && task.stage === 2) return 4;
   return task.workflow === workflow && task.stage === 4 ? 6 : task.stage + 1;
 }
 
@@ -126,7 +129,7 @@ export function publishingStage(task) {
 export function nextManualGoal(task) {
   if (task.plan?.progression !== 'manual' || task.status !== 'complete') return null;
   const index = manualGoals.indexOf(task.plan.goal);
-  const goal = task.plan.goal === 'topic' ? 'research_plan' : index < 0 ? undefined : manualGoals[index + 1];
+  const goal = task.plan.goal === 'topic' ? 'narration' : index < 0 ? undefined : manualGoals[index + 1];
   return goal ? {goal, stage:manualStage[goal]} : null;
 }
 
@@ -136,7 +139,7 @@ export function extendManualPlan(plan, target, input) {
     next.steps.push(target.stage);
     return next;
   }
-  const review = input.review_points ?? ['final_preview'];
+  const review = input.review_points ?? videoReviews;
   check(Array.isArray(review) && review.every(name => ['short_preview','editable_project','final_preview'].includes(name)), '确认节点无效');
   const audio = input.audio_mode ?? plan.audio_mode ?? (plan.start_from === 'narration' ? 'generate' : undefined);
   check(audio === undefined || ['generate','silent'].includes(audio), '配音设置无效');

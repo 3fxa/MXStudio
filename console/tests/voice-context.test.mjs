@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { digest, TaskStore } from '../scripts/agent-store.mjs';
-import { snapshotVoiceInput } from '../scripts/voice-context.mjs';
+import { digest, readNarration, TaskStore } from '../scripts/agent-store.mjs';
+import { readMotionNarration, snapshotVoiceInput } from '../scripts/voice-context.mjs';
 import { renderMedia } from '../scripts/motion-render.mjs';
 
 function fixture(t) {
@@ -56,7 +56,7 @@ test('imported narration binds its immutable artifact version without a candidat
   t.after(() => fs.rmSync(root, {recursive:true, force:true}));
   const store = new TaskStore(root);
   const text = '# 缓存\n\n缓存能减少重复计算。\n';
-  const task = store.create({start_from:'narration', goal:'video', audio_mode:'generate',
+  const task = store.create({start_from:'narration', goal:'video', audio_mode:'generate', review_points:['final_preview'],
     inputs:[{type:'narration', content:text}]});
   const run = store.start(task.task_id);
   assert.equal(run.stage, 7);
@@ -80,7 +80,7 @@ test('requested narration audio must be bound to the imported script before rend
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'imported-audio-binding-'));
   t.after(() => fs.rmSync(root, {recursive:true, force:true}));
   const store = new TaskStore(root);
-  const task = store.create({goal:'video', audio_mode:'generate', formats:['square'],
+  const task = store.create({goal:'video', audio_mode:'generate', formats:['square'], review_points:['final_preview'],
     inputs:[{type:'narration', content:'缓存能减少重复计算。'}]});
   const run = store.start(task.task_id);
   const directory = store.directory(task.task_id);
@@ -104,4 +104,80 @@ test('requested narration audio must be bound to the imported script before rend
   await assert.rejects(render({...input, audio:'voice.wav', voice_sync:{
     artifact_id:artifact.artifact_id, artifact_version:artifact.version + 1, source_sha256:artifact.sha256,
   }}), /口播版本已过期/);
+
+  const draft = `motion/${run.run_id}/narration.md`;
+  fs.mkdirSync(path.dirname(path.join(workspace, draft)));
+  fs.writeFileSync(path.join(workspace, draft), '改过的成片稿。');
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({artifacts:['motion/square.json', 'scene.js', 'voice.wav', draft]}));
+  await assert.rejects(render({...input, audio:'voice.wav', voice_sync:{
+    artifact_id:artifact.artifact_id, artifact_version:artifact.version, source_sha256:artifact.sha256,
+    audio_sha256:digest('未进入渲染的占位数据'),
+  }}), /口播版本已过期/);
+});
+
+test('key shots and final video each bind a versioned edit, preserving approvals, forks and rewind', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'motion-narration-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const store = new TaskStore(root);
+  const task = store.create({goal:'video', formats:['square'], inputs:[{type:'narration', content:'原始稿。'}]});
+  const id = task.task_id;
+  const directory = store.directory(id);
+  const workspace = store.workspace(id);
+  const submit = (run, attachments) => {
+    const preview = {id:run.stage + '-aaaaaaaa', stage:'scenes',
+      directory:`.showreel-progress/revisions/${run.stage}-aaaaaaaa/project`};
+    const folder = path.join(directory, 'preview', run.run_id, 'square');
+    fs.mkdirSync(path.join(folder, preview.directory), {recursive:true});
+    fs.writeFileSync(path.join(folder, preview.directory, 'index.html'), 'test');
+    fs.writeFileSync(path.join(folder, '.showreel-progress/status.json'), JSON.stringify({preview}));
+    return store.result(id, run.run_id, {kind:'candidate', summary:'预览', content:'口播稿已根据画面修订。',
+      choices:[], artifacts:attachments}, {previewRun:run.run_id, revisions:{square:preview.id}, outputs:[]});
+  };
+  const write = (run, name, text) => {
+    const filename = `motion/${run.run_id}/${name}`;
+    fs.mkdirSync(path.dirname(path.join(workspace, filename)), {recursive:true});
+    fs.writeFileSync(path.join(workspace, filename), text);
+    return filename;
+  };
+  const context = run => JSON.parse(fs.readFileSync(path.join(workspace, snapshotVoiceInput(run, directory, workspace))));
+  const full = '先看输入。再做转换。得到结果。';
+  const keys = store.start(id);
+  const targets = context(keys);
+  assert.equal(targets.revision_target.version, 2);
+  const draft = write(keys, 'narration.md', full);
+  const excerpt = write(keys, 'excerpt.md', '其他内容。\n\n再做转换。\n\n得到结果。');
+  const readExcerpt = () => readMotionNarration(keys, directory, workspace, [draft, excerpt]);
+  assert.throws(readExcerpt, /三段原文/);
+  write(keys, 'excerpt.md', '先看输入。\n\n再做转换。\n\n得到结果。');
+  assert.equal(readExcerpt().artifact.artifact_id, targets.excerpt_target.artifact_id);
+  const audio = write(keys, 'voice.wav', 'fixture');
+  const wait = submit(keys, [draft, excerpt, audio]);
+  const candidate = wait.candidate;
+  assert.equal(candidate.narration_revision.content, full);
+  assert.equal(readNarration(wait, directory).bytes.toString(), '原始稿。');
+  const fragment = wait.artifacts.find(item => item.type === 'narration_excerpt');
+  assert.equal(fragment.dependencies[0].version, 2);
+  assert.equal(wait.artifacts.find(item => item.type === 'audio').dependencies[0].artifact_id, fragment.artifact_id);
+  store.answer(id, {candidate_id:candidate.candidate_id, sha256:candidate.sha256});
+  const film = store.start(id);
+  assert.equal(film.stage, 7);
+  assert.equal(readNarration(film, directory).bytes.toString(), full);
+  const filmVoice = context(film);
+  assert.equal(filmVoice.artifact_version, 2);
+  assert.equal(filmVoice.revision_target.version, 3);
+  const final = write(film, 'narration.md', '成片口播。');
+  assert.equal(readMotionNarration(film, directory, workspace, []).bytes.toString(), full);
+  assert.equal(readMotionNarration(film, directory, workspace, [final]).artifact.version, 3);
+  submit(film, [final]);
+  const review = store.start(id);
+  assert.equal(readNarration(review, directory).bytes.toString(), '成片口播。');
+  assert.deepEqual(review.artifacts.filter(item => item.type === 'narration').map(item => item.version), [1,2,3]);
+  assert.equal(fs.readFileSync(path.join(directory, task.artifacts[0].path), 'utf8'), '原始稿。');
+  const retry = {run_id:review.run_id, revision:review.revision, target_stage:7};
+  const {task:fork} = store.fork(id, {...retry, client_request_id:randomUUID()});
+  assert.equal(readNarration(fork, store.directory(fork.task_id)).bytes.toString(), full);
+  const rewind = store.rewind(id, retry);
+  assert.equal(readNarration(rewind, directory).bytes.toString(), full);
+  const newRun = store.start(id);
+  assert.equal(context(newRun).revision_target.version, 4);
 });

@@ -3,7 +3,6 @@ import { maxSourceBytes, maxSourceFiles, maxTaskRequestLength, taskRequestLimitM
 export const taskEntries = {
   1: {source:'course', goal:'topics', title:'资料输入', submit:'整理资料'},
   2: {source:'topic', goal:'topic', title:'选题', submit:'保存选题'},
-  3: {source:'topic', goal:'research_plan', title:'研究与计划', submit:'生成研究计划'},
   4: {source:'narration', goal:'narration', title:'口播稿', submit:'保存口播稿'},
   7: {source:'narration', goal:'video', title:'视频制作', submit:'开始制作视频'},
 };
@@ -31,7 +30,8 @@ export function bindOutputSettings(panel) {
     const preferences = {
       formats: task?.formats?.length ? task.formats : ['portrait_3_4'],
       platforms: task?.platforms?.length ? task.platforms : ['xhs'],
-      review_points: task?.plan?.review_points ?? [],
+      // Before entering video production the saved review points belong to earlier steps.
+      review_points: ['short_preview', 'final_preview'],
     };
     for (const option of panel.querySelectorAll('input[type="checkbox"]')) option.checked = preferences[option.name].includes(option.value);
     $('[name="audio_mode"]').value = task?.plan?.audio_mode ?? 'generate';

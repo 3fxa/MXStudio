@@ -24,6 +24,9 @@ const cues = plan.shots.flatMap(shot => {
 function showCaption(time) {
   const t = time + plan.start;
   const text = cues.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
+  setCaption(text);
+}
+function setCaption(text) {
   if (caption.textContent === text) return;
   caption.textContent = text;
   caption.hidden = !text;
@@ -35,6 +38,20 @@ function showCaption(time) {
     caption.style.setProperty('--caption-scale', scale);
   }
 }
+// Measure every caption with the same font, CSS and scaling as playback. A
+// short line near a cut can fall between all of the sampled review frames.
+window.verifyCaptions = () => {
+  const height = document.body.clientHeight;
+  try {
+    for (const [start, end, text] of cues) {
+      if (end <= plan.start || start >= plan.start + window.DUR) continue;
+      setCaption(text);
+      const box = caption.getBoundingClientRect();
+      if (box.top < height * .88 - 1 || box.bottom > height || caption.scrollWidth > caption.clientWidth + 1)
+        throw Error('字幕超出安全区，请在 ' + start.toFixed(2) + ' 秒处分句：' + text.slice(0, 32));
+    }
+  } finally { showCaption(0); }
+};
 window.addEventListener('message', event => {
   if (event.source !== frame.contentWindow) return;
   const {type, id, error} = event.data || {};

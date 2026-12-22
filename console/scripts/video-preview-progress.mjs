@@ -1,4 +1,6 @@
 // The editor owns playback and published revisions. The task owns stage order and approval.
+import { keyShotFlow } from './task-plan.mjs';
+
 const videoStages = [
   [4, 'narration', '口播稿'],
   [6, 'sample', '代表短段'],
@@ -21,6 +23,7 @@ export function videoPreviewProgress(task, media, samplePreview) {
       : 'pending';
     const videoDelivery = id === 'delivery' && (manual || task.plan?.goal === 'video');
     const row = {id, name:videoDelivery ? '导出视频与工程' : name, status, message:''};
+    if (number === 6 && task.video_flow === keyShotFlow) row.name = '三个关键镜头';
     if (current) {
       if (status === 'running') row.message = lastProgress?.message || '正在准备制作资料';
       if (status === 'waiting') row.message = '等待你确认当前版本';

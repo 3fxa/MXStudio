@@ -1,6 +1,6 @@
 ---
 name: mxstudio
-description: 安装、打开或排查 MXStudio 科普视频工作台。用户说「打开沐曦Studio工作台」「打开 MXStudio 工作台」或要开始、接续 MXStudio 制作任务时使用。由加载本 Skill 的当前 Agent 从仓库、文档、视频或其他资料完成选题、口播、动态短段、逐镜制作和审片，交付成片、封面和平台文案。
+description: 安装、打开或排查 MXStudio 科普视频工作台。用户说「打开沐曦Studio工作台」「打开 MXStudio 工作台」或要开始、接续 MXStudio 制作任务时使用。由加载本 Skill 的当前 Agent 从仓库、文档、视频或其他资料完成选题、口播、关键镜头、逐镜制作和审片，交付成片、封面和平台文案。
 ---
 
 # Codex 工作台操作入口
@@ -9,7 +9,9 @@ description: 安装、打开或排查 MXStudio 科普视频工作台。用户说
 
 ## 执行方式
 
-由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。用户选择 ACP 时将 `--hermes` 换成 `--hermes-acp`，新建和复用服务都传入相同选项。同一任务使用同一模型时，资料整理、选题、研究计划、口播稿、动态短段、动画工程和发布文案共用 Hermes 会话。网页显示「Hermes 自动执行」或「Hermes ACP 自动执行」时不要重复领取这些步骤。预览和导出仍由工作台执行，保留原有确认步骤。用户要求手动领取时改用 `--host`。
+由 Hermes 打开本机工作台时，使用 `node scripts/start.mjs --background --open --port 0 --hermes`，按下文提供可信的当前模型 ID。新建和复用服务都传入 `--hermes`。工作台通过 Hermes ACP 自动执行各个 Agent 阶段，每个任务的资料、选题、口播和发布材料沿用主会话，视频制作和返修共用单独的视频会话。网页显示「Hermes 自动执行」时不要重复领取。工具和委派由 Hermes 配置决定。可用 hermes acp --check 检查依赖，内容阶段默认限时 30 分钟，视频阶段 60 分钟，等待子任务最多 15 分钟，JSON 和正文格式各最多自动返修 3 次。启动前可分别设置 MXSTUDIO_HERMES_TIMEOUT_MS、MXSTUDIO_HERMES_WAIT_MS、MXSTUDIO_HERMES_MAX_REPAIRS，使用正整数，时间单位为毫秒。用户要求手动领取时改用 `--host`。
+
+用户指定 Luna 自动执行时，确认本机已登录的 Codex CLI 可调用 gpt-6-luna，运行 `node scripts/start.mjs --background --open --port 0 --luna`。工作台会自动领取新启动的阶段，在任务工作目录运行 Codex CLI。不要再用 host.mjs 重复提交。选择跟随会话可恢复手工领取。未指定自动执行的宿主按下文接入。
 
 ## 由当前 Agent 执行
 
@@ -37,9 +39,9 @@ node scripts/start.mjs --background --open --port 0
 
 ## 资料输入与选题
 
-资料整理 Agent（`material_reader`）自主读取资料，交付原名、一句话介绍和分节大纲，每节标题下写核心观点，另附分节逐字稿或总结。逐字稿按原话整理为自然段，优先沿用原有章节标题。若它请求可选工具，通过 submit 提交请求，重新 wait，按更新后的 prompt 与 schema 继续整理。遇到登录提示请用户在工作台扫码，恢复后使用最新 run_id。
+资料整理 Agent（`material_reader`）自主决定获取方式、分工、章节结构和正文份数。左栏交付 Markdown 大纲，右栏交付一份或多份 Markdown 逐字稿或整理稿，注明各来源的缺口。若它请求可选工具，通过 submit 提交请求，重新 wait，按更新后的 prompt 与 schema 继续整理。遇到登录提示请用户在工作台扫码，恢复后使用最新 run_id。
 
-整理完成后自动继续 wait 同一任务，派一个全新的选题 Agent（`topic_planner`）读取大纲和正文快照。两个 Agent 可共用模型。等选题出来再让用户选择。
+整理完成后自动继续 wait 同一任务，派一个全新的选题 Agent（`topic_planner`）读取大纲和正文快照。工作台同时提供课程资料中的原始链接，供选题 Agent 按需回查。两个 Agent 可共用模型。等选题出来再让用户选择。
 
 ## 制作与交付
 
@@ -50,17 +52,17 @@ node scripts/start.mjs --background --open --port 0
 | 需要完成的工作 | 子 Skill 名称与入口 |
 | --- | --- |
 | 根据大纲和总结或逐字稿提炼独立选题 | [select-course-topics](skills/select-course-topics/SKILL.md) |
-| 把已选题目写成研究计划、口播稿和分镜 | [write-narration-storyboard](skills/write-narration-storyboard/SKILL.md) |
+| 把已选题目写成口播稿和分镜 | [write-narration-storyboard](skills/write-narration-storyboard/SKILL.md) |
 | 统筹关键帧、分镜、音画与成片，处理制作反馈 | [produce-course-video](skills/produce-course-video/SKILL.md) |
-| 实现可播放的 HTML 动效短段，沿用该工程扩展整片 | [animate-explainer-scenes](skills/animate-explainer-scenes/SKILL.md) |
+| 实现三个可播放的关键镜头，沿用该工程扩展整片 | [animate-explainer-scenes](skills/animate-explainer-scenes/SKILL.md) |
 | 为讲解角色编排表情、动作和出入场 | [animate-character](skills/animate-character/SKILL.md) |
 | 为确认稿配音或使用已有录音，对齐字幕与动作 | [sync-narration-audio](skills/sync-narration-audio/SKILL.md) |
 | 审查口播、视频、发布材料或工作台改动，复核返修 | [review-deliverables](skills/review-deliverables/SKILL.md) |
 | 准备各平台的标题、文案、封面及成片交接 | [prepare-publishing-kit](skills/prepare-publishing-kit/SKILL.md) |
 
-工作台左侧显示资料输入 → 选题 → 研究与计划 → 口播稿 → 视频制作 → 发布材料。网页用户可以从已有材料对应的环节进入，资料整理后自动生成选题，后续按需点击「下一步」。Agent 已明确获准完成某个制作目标时，可通过 CLI 按指定输入和目标启动。Motion Showreel 的预览框显示实际制作阶段、镜头和可播放版本。
+工作台左侧显示资料输入 → 选题 → 口播稿 → 视频制作 → 发布材料。网页用户可以从已有材料对应的环节进入，资料整理后自动生成选题，后续按需点击「下一步」。Agent 已明确获准完成某个制作目标时，可通过 CLI 按指定输入和目标启动。Motion Showreel 的预览框显示实际制作阶段、镜头和可播放版本。
 
-工作台按当前版本记录每次确认。已有动态短段时可沿用其工程制作完整视频。用户可按镜头或秒数返修。成片目标交付所选画幅的 MP4 和可编辑工程，材料包目标另外准备封面和平台文案。
+工作台按当前版本记录每次确认。新任务默认确认三个关键镜头和成片。优先使用[结构化分镜](console/scripts/storyboard-format.md)。制作中可改稿，保留原始版本并按最新稿同步配音。旧任务继续复用动态短段。用户可按镜头或秒数返修。成片目标交付所选画幅的 MP4 和可编辑工程，材料包目标另外准备封面和平台文案。
 
 小红书文案在同一张卡片内逐行点击复制，点击封面或视频会打开文件所在的文件夹。用户在小红书创作中心手动粘贴文案、上传素材和发布。其他平台可下载对应材料包。
 

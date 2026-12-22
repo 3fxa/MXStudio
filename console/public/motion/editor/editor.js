@@ -258,6 +258,7 @@ async function play() {
   if (audioDirty) await applyAudio();
   if (audioDirty || busy) return;
   if (time >= project.duration) await seek(0);
+  if (keyShot) parent.postMessage({type:'mxstudio-shot-playing'}, '*');
   playing = true; originTime = time; originNow = performance.now();
   try { if (audio) { audio.currentTime = Math.min(time, audio.duration); audioExhausted = time >= audio.duration; if (!audioExhausted) await audio.play(); } if (playing) frameRequest = requestAnimationFrame(tick); updateClock(); }
   catch (error) { pause(); report(error); }
@@ -325,14 +326,36 @@ async function exportVideo() {
 }
 
 const embedded = document.body.classList.contains('workbench-preview') || new URLSearchParams(location.search).get('workbench') === '1';
+const keyShot = embedded && new URLSearchParams(location.search).get('key_shot');
 async function init() {
   if (embedded) {
     document.body.classList.add('workbench-preview');
     document.querySelector('.timeline-toolbar').hidden = true;
   }
   updateButtons();
+  // Resolve an immutable shot on the local progress origin, then keep its player
+  // pinned there instead of following the full-film revision.
+  if (keyShot) {
+    document.body.classList.add('key-shot-player');
+    if (!/^\d+-[a-f0-9]{8}$/.test(keyShot)) throw Error('镜头版本无效');
+    if (location.pathname === '/progress') {
+      const shot = await api('/api/preview/' + keyShot);
+      const target = new URL(shot.url);
+      if (!shot.shot || shot.id !== keyShot || target.protocol !== 'http:' || !target.port ||
+          target.hostname !== location.hostname || target.pathname !== '/editor' || target.username || target.password)
+        throw Error('镜头预览地址无效');
+      target.searchParams.set('key_shot', keyShot);
+      location.replace(target.href);
+      return;
+    }
+  }
   const data = await api('/api/project');
-  if (data.progressURL) progressView = setupProgress({ url: data.progressURL, hasProject: !!data.project, revision: data.progressRevision, pause, replay: () => { pause(); return seek(0).then(play); }, isBusy: () => busy || savingPlaybackRate || (!!project && !window.__showreelEditor.ready), isSaved: () => saved });
+  if (keyShot) {
+    if (data.progressRevision?.id !== keyShot) throw Error('镜头版本已变更，请刷新工作台');
+    window.addEventListener('message', event => {
+      if (event.source === parent && event.data?.type === 'mxstudio-shot-pause') pause();
+    });
+  } else if (data.progressURL) progressView = setupProgress({ url: data.progressURL, hasProject: !!data.project, revision: data.progressRevision, pause, replay: () => { pause(); return seek(0).then(play); }, isBusy: () => busy || savingPlaybackRate || (!!project && !window.__showreelEditor.ready), isSaved: () => saved });
   if (!data.project) {
     document.body.classList.add('waiting-project'); $('loading').hidden = true; $('placeholder').hidden = false;
     message('等待阶段成果'); return;
