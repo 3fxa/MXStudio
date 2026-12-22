@@ -4,7 +4,7 @@ import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { workflow } from '../public/production-workflow.mjs';
 import { StageRunner, usesNarrationSkill, prepareStage, freezeFinalSubmission, recordTopicPrompt } from './stage-runner.mjs';
-import { runHermes, hermesLimits } from './hermes-runner.mjs';
+import { runHermes, hermesLimits, hermesLane } from './hermes-runner.mjs';
 import { lunaModel, runLuna, auditVideo } from './luna-runner.mjs';
 import { keyShotFlow, publishingStage, videoExportOnly } from './task-plan.mjs';
 
@@ -45,7 +45,12 @@ export class HostRunner extends StageRunner {
     };
     job.progress = progress;
     job.hermes = automaticLuna ? null : hermes;
-    if (job.hermes) job.limits = hermesLimits(task);
+    if (job.hermes) {
+      job.limits = hermesLimits(task);
+      const lane = hermesLane(task);
+      job.savedSession = task.hermes_sessions?.[lane];
+      job.saveSession = sessionId => this.store.bindHermesSession(id, runId, lane, sessionId);
+    }
     job.automatic = (automaticLuna || !!job.hermes) && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin, progress)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
@@ -76,8 +81,7 @@ export class HostRunner extends StageRunner {
       if (job.hermes) {
         const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
         if (job.stopped) return;
-        requireThat(reply.agentId && !task.candidates.some(candidate => candidate.agent_id === reply.agentId),
-          'Hermes 未创建独立会话，请重试');
+        requireThat(reply.agentId, 'Hermes 未返回会话 ID');
         job.agentId = reply.agentId;
         job.model = reply.model;
         result = reply.result;

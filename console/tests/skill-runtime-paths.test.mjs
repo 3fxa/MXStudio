@@ -221,7 +221,7 @@ test('host CLI hands a material run to a new worker on the same model without an
   assert.deepEqual(task.candidates.map(c => [c.agent_id,c.model]),[['reader','fixture'],['planner','fixture']]);
 });
 
-test('Hermes takes both material stages without a host poll, each in a fresh CLI process', {skip:process.platform === 'win32'}, async t => {
+test('Hermes restores the content session across fresh ACP processes', {skip:process.platform === 'win32'}, async t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-hermes-'));
   const cwd = path.resolve(import.meta.dirname,'../..');
   const env = {...process.env,XIXI_DATA_DIR:data,XIXI_PORT:'0',PATH:data+path.delimiter+process.env.PATH};
@@ -242,13 +242,17 @@ test('Hermes takes both material stages without a host poll, each in a fresh CLI
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.join(' ') !== 'acp') process.exit(1);
-const sessionId = 's-'+process.pid;
+let sessionId = 's-'+process.pid;
 const send = data => console.log(JSON.stringify({jsonrpc:'2.0',...data}));
 let selected = false;
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
 const {id,method,params} = JSON.parse(line);
 if (method==='initialize') return send({id,result:{protocolVersion:1}});
 if (method==='session/new') return send({id,result:{sessionId}});
+if (method==='session/load') {
+  sessionId = params.sessionId;
+  return send({id,result:{}});
+}
 if (params.sessionId!==sessionId) process.exit(2);
 if (method==='session/set_model') {selected=params.modelId==='registered'; return send({id,result:{}});}
 if (!selected || method!=='session/prompt') process.exit(3);
@@ -288,7 +292,8 @@ send({id,result:{stopReason:'end_turn'}});
   }
   assert.equal(task.status,'complete',task.error);
   assert.equal(task.next.choices.length,3);
-  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,2);
+  assert.equal(new Set(task.candidates.map(c=>c.agent_id)).size,1);
+  assert.equal(task.hermes_sessions.main,task.candidates[0].agent_id);
   assert.ok(task.candidates.every(c=>c.model==='registered'));
   assert.ok(!task.events.some(e=>e.client_event_id==='host-ready'));
   const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));

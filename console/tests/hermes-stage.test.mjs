@@ -67,3 +67,23 @@ test('Hermes bounds distinct malformed replies and repeated waiting', async () =
   assert.equal(hermesLimits({stage:4}).timeout,1800000);
   assert.equal(hermesLimits({stage:7}).timeout,3600000);
 });
+
+test('task sessions survive restart, stay separate and do not transfer to forks', async t => {
+  const {hermesLane} = await import('../scripts/hermes-runner.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-session-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const store = new TaskStore(root);
+  const id = store.create({request:'测试'}).task_id;
+  const task = store.start(id);
+  for (const stage of [1,2,4,9,10]) assert.equal(hermesLane({stage}),'main');
+  for (const stage of [5,6,7,8,9]) assert.equal(hermesLane({stage,plan:{progression:'manual'}}),'video');
+  store.bindHermesSession(id,task.run_id,'main','content-1');
+  assert.throws(()=>store.bindHermesSession(id,task.run_id,'video','content-1'),/独立/);
+  store.bindHermesSession(id,task.run_id,'video','video-1');
+  const reopened = new TaskStore(root);
+  const saved = reopened.get(id);
+  assert.deepEqual(saved.hermes_sessions,{main:'content-1',video:'video-1'});
+  assert.throws(()=>reopened.bindHermesSession(id,task.run_id,'main','stale'),/过期/);
+  const fork = reopened.fork(id,{target_stage:1,run_id:saved.run_id,revision:saved.revision,client_request_id:crypto.randomUUID()});
+  assert.equal(fork.task.hermes_sessions,undefined);
+});

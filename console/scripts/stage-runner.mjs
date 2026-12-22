@@ -445,11 +445,12 @@ export function prepareStage(task, store, repositoryRoot, methods = [], hermes =
   }
   fs.writeFileSync(schemaFile, JSON.stringify(schema));
   const agent = task.workflow === workflow && [1,2].includes(task.stage) ? {
-    role:task.stage === 1 ? 'material_reader' : 'topic_planner', context:'fresh',
-    requires_id:!!task.plan?.steps.includes(1) && task.plan.steps.includes(2),
+    role:task.stage === 1 ? 'material_reader' : 'topic_planner', context:hermes ? 'task' : 'fresh',
+    requires_id:!hermes && !!task.plan?.steps.includes(1) && task.plan.steps.includes(2),
   } : undefined;
-  // The topic worker starts in an empty directory. Its input points to the frozen snapshot.
-  const cwd = usesTopicSkill(task) ? path.join(runDir, 'topic-workspace') : workspace;
+  // Keep the Hermes working directory stable across session/load calls.
+  if (hermes && usesTopicSkill(task)) prompt = prompt.replace('你是独立的选题 Agent', '本轮负责选题');
+  const cwd = !hermes && usesTopicSkill(task) ? path.join(runDir, 'topic-workspace') : workspace;
   if (cwd !== workspace) fs.mkdirSync(cwd, {recursive:true,mode:0o700});
   return {id, runId, workspace:cwd, runDir, schema, prompt, task, agent};
 }

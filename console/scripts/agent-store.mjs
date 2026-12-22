@@ -520,6 +520,15 @@ export class TaskStore extends EventEmitter {
     }, data);
   }
   current(task, runId) { requireThat(task.status === 'running' && task.run_id === runId, '执行已结束或版本已过期', 409); }
+  bindHermesSession(id, runId, lane, sessionId) {
+    const task = this.get(id);
+    this.current(task, runId);
+    const sessions = task.hermes_sessions ??= {};
+    requireThat(['main','video'].includes(lane) && typeof sessionId === 'string' && sessionId.trim() &&
+      sessionId !== sessions[lane === 'video' ? 'main' : 'video'], 'Hermes 内容和视频会话必须独立');
+    sessions[lane] = sessionId;
+    this.write(task);
+  }
   claim(id, runId, model) {
     return this.change(id, 'progress', task => {
       this.current(task, runId);
