@@ -232,6 +232,7 @@ for (const recover of [false,true]) test('ACP resumes without repeating the brie
   });
   runner.launch(updated,{hermes:{}});
   await runner.jobs.get(id).done;
+  await runner.close();
   await Promise.all(closed);
   assert.equal(store.get(id).status,'complete',store.get(id).error);
   assert.equal(store.get(id).hermes_sessions.main,recover ? 'replacement' : 'saved-main');
@@ -398,4 +399,111 @@ for (const allow of [true,false]) test('main Hermes permission resumes same prom
     await closed;
     runner.jobs.delete(id);
   }
+});
+
+function observeAcp(t) {
+  const spawn = childProcess.spawn;
+  const children = [];
+  function agent() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const send = msg => console.log(JSON.stringify({jsonrpc:'2.0',...msg}));
+    require('node:readline').createInterface({input:process.stdin}).on('line',line => {
+      const {id,method,params} = JSON.parse(line);
+      fs.appendFileSync('acp.log',method + '\n');
+      if (method === 'initialize') return send({id,result:{agentCapabilities:{loadSession:true}}});
+      if (method === 'session/new') return send({id,result:{sessionId:'main-'+process.pid}});
+      if (method !== 'session/prompt') return send({id,result:{}});
+      const text = params.prompt[0].text;
+      const dir = text.match(/交付目录：(delivery-[a-f0-9-]+)/)[1];
+      const write = (name,body) => fs.writeFileSync(path.join(dir,name),body);
+      send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'tool_call',kind:'edit'}}});
+      if (text.includes('整理资料')) {
+        write('outline.md','缓存大纲');
+        write('body.md','缓存原文');
+      } else if (text.includes('个选题')) {
+        write('topics.json',JSON.stringify(['命中','淘汰','回源'].map(title=>({title,detail:title+'说明'}))));
+      } else write('narration.md','缓存口播稿');
+      send({id,result:{stopReason:'end_turn'}});
+    });
+  }
+  t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
+    assert.equal(cmd,'hermes');
+    const child = spawn(process.execPath,['-e','('+agent+')()'],opts);
+    children.push(child);
+    return child;
+  });
+  return children;
+}
+
+test('one main ACP serves automatic topics, user selection and revision, then closes before video',async t => {
+  const children = observeAcp(t);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'mx-main-'));
+  const api = createAgentApi({root,repositoryRoot,automaticHermes:true});
+  t.after(async()=>{await api.close();fs.rmSync(root,{recursive:true,force:true});});
+  const {store,runner} = api;
+  const id = store.create({progression:'manual',goal:'topics',course_material:'缓存课程',request:'给我 3 个选题'}).task_id;
+  const ready = once(store,'attention',{signal:AbortSignal.timeout(10000)});
+  runner.launch(store.start(id),{hermes:{}});
+  await ready;
+  await new Promise(resolve=>setImmediate(resolve));
+  const cards = store.get(id);
+  assert.equal(cards.stage,2,cards.error);
+  assert.equal(runner.mainSessions.size,1);
+  assert.equal(children.length,1);
+  assert.equal(children[0].exitCode,null);
+  store.continue(id,{run_id:cards.run_id,revision:cards.revision,choice:'淘汰'});
+  const run = async () => {
+    runner.launch(store.start(id),{hermes:{}});
+    await runner.jobs.get(id).done;
+    const saved = store.get(id);
+    assert.equal(saved.status,'complete',saved.error);
+    assert.equal(saved.hermes_sessions.main,cards.hermes_sessions.main);
+    return saved;
+  };
+  const narration = await run();
+  store.feedback(id,{run_id:narration.run_id,revision:narration.revision,target_stage:4,message:'简短一些'});
+  await runner.stop(id,{keepMain:true});
+  const revised = await run();
+  assert.equal(children.length,1);
+  assert.equal(revised.events.filter(e=>e.client_event_id==='hermes-tool-1').length,4);
+  assert.deepEqual(fs.readFileSync(path.join(store.workspace(id),'acp.log'),'utf8').trim().split('\n'),
+    ['initialize','session/new',...Array(4).fill('session/prompt')]);
+  const exited = once(children[0],'close');
+  store.continue(id,{run_id:revised.run_id,revision:revised.revision});
+  runner.executeHermes = async job=>{
+    assert.equal(job.mainSessions,undefined);
+    assert.equal(job.savedSession,undefined);
+    throw Error('video boundary');
+  };
+  runner.launch(store.start(id),{hermes:{}});
+  await runner.jobs.get(id).done;
+  await exited;
+  assert.equal(runner.mainSessions.size,0);
+  assert.equal(store.get(id).error,'video boundary');
+});
+
+for (const mode of ['idle','disconnect','model']) test('main ACP restores saved session after '+mode,async t=>{
+  const children = observeAcp(t);
+  const {store,runner,id,task} = setup(t);
+  runner.launch(task,{hermes:{}});
+  const job = runner.jobs.get(id);
+  if (mode === 'idle') job.limits.idle = 30;
+  const exited = once(children[0],'close',{signal:AbortSignal.timeout(10000)});
+  await job.done;
+  const first = store.get(id);
+  assert.equal(first.status,'complete',first.error);
+  if (mode === 'disconnect') children[0].kill();
+  if (mode !== 'model') await exited;
+  store.feedback(id,{run_id:first.run_id,revision:first.revision,target_stage:4,message:'更短'});
+  runner.launch(store.start(id),{hermes:mode === 'model' ? {model:'another'} : {}});
+  await runner.jobs.get(id).done;
+  await exited;
+  assert.equal(children.length,2);
+  assert.equal(store.get(id).hermes_sessions.main,first.hermes_sessions.main);
+  assert.equal(store.get(id).status,'complete',store.get(id).error);
+  assert.match(fs.readFileSync(path.join(store.workspace(id),'acp.log'),'utf8'),/initialize\nsession\/load\n/);
+  await runner.stop(id);
+  assert.equal(runner.mainSessions.size,0);
+  assert.notEqual(children[1].exitCode,null);
 });

@@ -14,21 +14,24 @@ store.continue(id,{run_id:null,revision:0});
 const phases = [];
 async function execute() {
   const task = store.start(id);
+  const started = Date.now();
   runner.launch(task,{hermes:{}});
   const job = runner.jobs.get(id);
-  job.limits.timeout = Math.min(job.limits.timeout,600000);
+  const pid = job.child?.pid;
+  assert.ok(pid);
   await job.done;
   const saved = store.get(id);
   assert.equal(saved.status,'complete',saved.error);
   assert.ok(saved.candidates.at(-1).artifacts.some(item => item.path === 'narration.md'));
   assert.ok(saved.hermes_sessions.main);
-  phases.push({run_id:saved.run_id,session:saved.hermes_sessions.main,candidate:saved.candidates.at(-1).candidate_id});
+  phases.push({pid,elapsed_ms:Date.now()-started,run_id:saved.run_id,session:saved.hermes_sessions.main,candidate:saved.candidates.at(-1).candidate_id});
   return saved;
 }
 try {
   const first = await execute();
   store.feedback(id,{run_id:first.run_id,revision:first.revision,target_stage:4,message:'保留书桌和书架的例子，最后加上“这就是缓存命中”。仍只写两句。'});
   const revised = await execute();
+  assert.equal(phases[0].pid,phases[1].pid);
   assert.equal(phases[0].session,phases[1].session);
   assert.notEqual(phases[0].candidate,phases[1].candidate);
   assert.match(revised.candidates.at(-1).content,/这就是缓存命中/);

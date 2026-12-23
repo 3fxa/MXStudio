@@ -60,6 +60,7 @@ export class HostRunner extends StageRunner {
   }
 
   methods = inputMethods;
+  mainSessions = new Map();
 
   launch(task, {skipLogin = false, resumeBilibili = false, automaticLuna = false, hermes = null} = {}) {
     const methods = task.stage === 1 && task.workflow === workflow
@@ -82,6 +83,8 @@ export class HostRunner extends StageRunner {
       job.savedSession = task.hermes_sessions?.[lane];
       job.saveSession = sessionId => this.store.bindHermesSession(id, runId, lane, sessionId);
     }
+    if (job.interactive) job.mainSessions = this.mainSessions;
+    else this.mainSessions.get(id)?.close();
     job.automatic = (automaticLuna || !!job.hermes) && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin, progress)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
@@ -204,8 +207,10 @@ export class HostRunner extends StageRunner {
           prompt = '请修正本轮交付目录 ' + context.output_dir + '。' + error.message;
           continue;
         }
-        job.closeHermes?.();
-        return await this.complete(task,job,frozen.result,progress,frozen.artifactRoot);
+        if (!job.mainSessions) job.closeHermes?.();
+        await this.complete(task,job,frozen.result,progress,frozen.artifactRoot);
+        job.closeHermes?.(true);
+        return;
       }
     } catch (error) {
       if (job.stopped) return;
@@ -239,6 +244,7 @@ export class HostRunner extends StageRunner {
       });
       if (job.stopped) return false;
       if (data.loginRequired) {
+        job.closeHermes?.(true);
         this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
         this.jobs.delete(id);
         return false;
@@ -353,9 +359,15 @@ export class HostRunner extends StageRunner {
       .finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id); });
   }
 
-  async stop(id) {
+  async close() {
+    await Promise.all([super.close(), ...Array.from(this.mainSessions.values(), session => session.close())]);
+  }
+
+  async stop(id, {keepMain = false} = {}) {
+    const closing = !keepMain && this.mainSessions.get(id)?.close();
     const job = this.jobs.get(id);
     await super.stop(id);
+    await closing;
     if (job && this.jobs.get(id) === job) this.jobs.delete(id);
   }
 }

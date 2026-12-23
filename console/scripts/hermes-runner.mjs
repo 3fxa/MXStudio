@@ -75,17 +75,19 @@ export function hermesLimits(task) {
   return {
     timeout:limit('TIMEOUT_MS', hermesLane(task) === 'video' ? 3600000 : 1800000),
     wait:limit('WAIT_MS', 900000),
+    idle:limit('MAIN_IDLE_MS', 1800000),
     repairs:limit('MAX_REPAIRS', 3),
   };
 }
 
-// The ACP transport ends with a run. The task owns the two durable session IDs.
 function openSession(job, progress) {
   const cwd = job.stage.workspace;
   const child = childProcess.spawn('hermes', ['acp'], {cwd, windowsHide:true,
     env:{...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'},
     detached:process.platform !== 'win32', stdio:['pipe','pipe','pipe']});
   job.child = child;
+  const exited = new Promise(resolve => child.once('close', resolve));
+  let idleTimer, idleSessions;
   let pending, id = 0, sessionId, chunks = [], closed = false, failure;
   let cancelPromptId = null, stdinEnded = false, cancelTimer = null;
   const lines = createInterface({input:child.stdout});
@@ -111,11 +113,17 @@ function openSession(job, progress) {
     send({method:'session/cancel',params:{sessionId}});
     return true;
   }
+  function removeIdle() {
+    clearTimeout(idleTimer);
+    if (idleSessions?.get(taskId) === connection) idleSessions.delete(taskId);
+    idleSessions = undefined;
+  }
   function close(graceMs = 0) {
-    if (closed) return;
+    if (closed) return exited;
+    removeIdle();
     const cancelled = cancelActivePrompt();
     closed = true;
-    delete job.permission;
+    if (job) delete job.permission;
     lifetime.abort();
     const waitMs = Math.max(graceMs, cancelled ? 400 : 0);
     if (waitMs > 0 && child.exitCode === null && child.signalCode === null) {
@@ -123,6 +131,7 @@ function openSession(job, progress) {
       cancelTimer.unref();
       child.once('close', () => clearTimeout(cancelTimer));
     } else endStdin();
+    return exited;
   }
   function fail(error) {
     const cancelled = cancelActivePrompt();
@@ -133,6 +142,7 @@ function openSession(job, progress) {
   }
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => {
+    if (!job) return;
     const text = (job.stderr || '') + chunk;
     if (text.length > 16384) job.stderrTruncated = true;
     job.stderr = text.slice(-16384);
@@ -148,6 +158,10 @@ function openSession(job, progress) {
       return;
     }
     if (msg?.jsonrpc !== '2.0') return;
+    if (!job) {
+      if (msg.method && msg.id != null) send({id:msg.id,result:{outcome:{outcome:'cancelled'}}});
+      return;
+    }
     if (msg.method === 'session/update') {
       if (!sessionId || msg.params?.sessionId !== sessionId || pending?.method !== 'session/prompt') return;
       const u = msg.params.update;
@@ -203,7 +217,27 @@ function openSession(job, progress) {
       send({id,method,params});
     });
   }
-  return {close, async wait(ms) {
+  const taskId = job.stage.id;
+  const modelId = job.hermes?.model ?? null;
+  const connection = {close, park(sessions) {
+    if (closed || pending || !sessionId || job.permission || job.stopped || !job.hermesSession) return false;
+    idleSessions = sessions;
+    sessions.set(taskId,connection);
+    idleTimer = setTimeout(close,job.limits.idle);
+    idleTimer.unref();
+    job = progress = null;
+    chunks = [];
+    return true;
+  }, resume(next, notify) {
+    if (closed || job || child.exitCode !== null || child.signalCode !== null || !child.stdin.writable ||
+        next.savedSession !== sessionId || next.stage.workspace !== cwd || (next.hermes.model ?? null) !== modelId) return false;
+    removeIdle();
+    job = next;
+    progress = notify;
+    job.child = child;
+    job.hermesSession = connection.session;
+    return true;
+  }, async wait(ms) {
     await delay(ms, undefined, {signal:AbortSignal.any([lifetime.signal, job.courseAbort.signal])})
       .catch(error => { throw failure ?? error; });
   }, timeout(message) {
@@ -236,13 +270,15 @@ function openSession(job, progress) {
       await rpc('session/set_model',{sessionId,modelId:model});
     if (info?.modes?.availableModes?.some(m => m.id === 'accept_edits'))
       await rpc('session/set_mode',{sessionId,modeId:'accept_edits'});
-    return {agentId:sessionId, model:model || current || 'Hermes'};
+    connection.session = {agentId:sessionId, model:model || current || 'Hermes'};
+    return connection.session;
   }, async turn(text) {
     chunks = [];
     const result = await rpc('session/prompt',{sessionId,prompt:[{type:'text',text}]});
     if (result?.stopReason !== 'end_turn') throw Error('Hermes 未完成本轮任务');
     return chunks.join('').trim();
   }};
+  return connection;
 }
 
 export async function runHermes(job, {prompt,model,progress}) {
@@ -250,12 +286,21 @@ export async function runHermes(job, {prompt,model,progress}) {
   const limits = job.limits ??= hermesLimits(job.stage.task);
   try {
     if (!job.acp) {
-      job.acp = openSession(job,progress);
+      const idle = job.mainSessions?.get(job.stage.id);
+      if (idle?.resume(job,progress)) job.acp = idle;
+      else {
+        idle?.close();
+        job.acp = openSession(job,progress);
+      }
       job.hermesTimer = setTimeout(() => job.acp.timeout('Hermes 本阶段执行超时，已停止，请检查后重试'),limits.timeout);
-      job.closeHermes = () => {
+      job.closeHermes = (keep = false) => {
         clearTimeout(job.hermesTimer);
         clearTimeout(job.waitTimer);
-        job.acp.close();
+        job.closeHermes = undefined;
+        if (keep && job.mainSessions && job.acp.park(job.mainSessions)) {
+          job.child = undefined;
+          job.acp = undefined;
+        } else job.acp.close();
       };
     }
     if (!job.hermesSession) {
