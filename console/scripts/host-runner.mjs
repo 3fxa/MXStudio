@@ -78,6 +78,7 @@ export class HostRunner extends StageRunner {
     if (job.hermes) {
       job.limits = hermesLimits(task);
       const lane = hermesLane(task);
+      job.interactive = task.workflow === workflow && [1,2,4].includes(task.stage);
       job.savedSession = task.hermes_sessions?.[lane];
       job.saveSession = sessionId => this.store.bindHermesSession(id, runId, lane, sessionId);
     }
@@ -89,6 +90,15 @@ export class HostRunner extends StageRunner {
       job.closeHermes?.();
       if ((builtIn || job.automatic) && this.jobs.get(id) === job) this.jobs.delete(id);
     });
+  }
+
+  answerPermission(task, data) {
+    const job = this.jobs.get(task.task_id);
+    const pending = job?.permission;
+    requireThat(task.status === 'running' && job && !job.stopped && job.runId === task.run_id &&
+      data.run_id === task.run_id && pending && pending.id === data.permission_id, '授权请求已结束，请刷新后查看', 409);
+    requireThat(typeof data.allow === 'boolean', '请选择允许或拒绝');
+    pending.answer(data.allow);
   }
 
   executeLuna = runLuna;
@@ -165,7 +175,7 @@ export class HostRunner extends StageRunner {
         const names = fs.readdirSync(output);
         if (names.includes('blocked.txt')) {
           const reason = readText(output,'blocked.txt');
-          return this.store.fail(id,runId,reason,job.loginPending ? 'bilibili_login_required' : undefined);
+          return this.store.fail(id,runId,reason);
         }
         if (names.includes('subtitles.txt') && job.methods.length) {
           const selection = readText(output,'subtitles.txt');
@@ -228,10 +238,7 @@ export class HostRunner extends StageRunner {
         previousRunDirectory:previous && path.join(this.store.directory(id), 'runs', previous),
       });
       if (job.stopped) return false;
-      if (data.loginRequired && job.hermes) {
-        job.loginPending = true;
-        data.context = '该视频的字幕需要登录。可尝试其他方式并继续处理其他资料，若确需扫码才能完成，请在交付目录写 blocked.txt 说明原因。';
-      } else if (data.loginRequired) {
+      if (data.loginRequired) {
         this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
         this.jobs.delete(id);
         return false;
@@ -262,9 +269,13 @@ export class HostRunner extends StageRunner {
     if (task.video_flow === keyShotFlow && task.stage === 6) job.required.push(`motion/${runId}/storyboard.md`);
     if (task.stage === 1) {
       if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。不再请求扫码，可自主选择其他方式。';
-      // Only resume an explicit tool request interrupted by QR login.
+      const source = (task.course_material || task.request).trim();
+      const singleVideo = job.hermes && /^https?:\/\/\S+$/i.test(source) &&
+        !task.artifacts?.some(a => a.type === 'course_source' && a.path);
+      job.resumeBilibili ||= singleVideo;
       const pending = job.resumeBilibili && job.methods.find(method => method.kind === 'bilibili_subtitles');
       if (pending && !await this.useMethod(task, job, pending)) return;
+      if (job.hermes && job.methods.length) job.stage.prompt += '\n可请求工作台获取 B 站字幕。';
     }
     recordTopicPrompt(task, runDir, job.stage.prompt);
     if (job.automatic) return this.produce(task, job, progress);

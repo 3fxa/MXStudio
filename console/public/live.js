@@ -366,7 +366,7 @@ function taskOptionLabel(task) {
   const start = task.plan?.start_from;
   const waiting = task.status === 'running' && (task.awaiting_host ||
     task.events?.findLast(e => e.run_id === task.run_id && e.type === 'progress')?.client_event_id === 'host-ready');
-  const status = waiting ? '待领取' : task.plan?.progression === 'manual' && task.status === 'complete' && task.next ? '当前步骤已完成' : statuses[task.status];
+  const status = task.error_code === 'bilibili_login_required' ? '等待扫码' : task.permission ? '等待授权' : waiting ? '待领取' : task.plan?.progression === 'manual' && task.status === 'complete' && task.next ? '当前步骤已完成' : statuses[task.status];
   if (start === 'topic' || start === 'narration') {
     const source = task.artifacts?.find(artifact => artifact.type === start && artifact.source === 'user');
     const label = source?.content?.trim().split('\n')[0].slice(0, 26) || task.request?.slice(0, 26) || (start === 'topic' ? '已有选题' : '导入口播稿');
@@ -905,7 +905,19 @@ function renderRunProgress(stage, reviewing) {
   panel.hidden = !running && !needsLogin && !interrupted;
   if (panel.hidden) return;
   const status = $('#run-operation');
-  status.hidden = needsLogin;
+  const permission = running && task.permission;
+  $('#hermes-permission').hidden = !permission;
+  if (permission) {
+    const {task_id,run_id} = task;
+    $('#permission-description').textContent = permission.description;
+    const respond = allow => action(async () => {
+      await request('/api/tasks/' + task_id + '/hermes-permission', {run_id,permission_id:permission.permission_id,allow});
+      await refresh(task_id);
+    });
+    $('#permission-allow').onclick = () => respond(true);
+    $('#permission-deny').onclick = () => respond(false);
+  }
+  status.hidden = needsLogin || !!permission;
   let message = running ? runOperation(task) : interrupted ? statuses[task.status] + '。提交修改意见后继续。' : '';
   const progress = $('#shot-progress');
   const shots = keyShotFlow() && running && message.match(/^(\w+) · (正在渲染)?镜头 (\d+)\/(\d+)/);

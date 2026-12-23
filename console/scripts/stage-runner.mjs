@@ -348,7 +348,6 @@ function prepareMain(stage,store,root,methods) {
   if (!fs.lstatSync(output).isDirectory() || fs.readdirSync(output).length) throw Error('本轮交付目录无效或已有旧稿');
   const action = task.stage === 1 ? '整理资料' : task.stage === 2 ? '生成 ' + requestedTopicCount(task) + ' 个选题' : '写口播';
   const prompt = [action,'交付目录：' + output_dir,
-    methods.length && '可请求工作台获取 B 站字幕。',
     task.stage === 4 && !imported && title && ['选定题目：' + title,detail,decision?.note].filter(Boolean).join('\n'),
     imported && '以 project/narration.md 为底稿。',
     boundary >= 0 && '上游已更新，以当前项目文件为准。',

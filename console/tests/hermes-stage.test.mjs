@@ -354,3 +354,48 @@ test('ACP denies permission request, cancels active prompt, and records sanitize
     }
   }
 });
+
+for (const allow of [true,false]) test('main Hermes permission resumes same prompt, allow=' + allow,async t => {
+  const {runner,store,id,task} = setup(t);
+  const spawn = childProcess.spawn;
+  function agent() {
+    const send = packet => console.log(JSON.stringify({jsonrpc:'2.0',...packet}));
+    let promptId;
+    require('node:readline').createInterface({input:process.stdin}).on('line',line => {
+      const msg = JSON.parse(line);
+      if (msg.method === 'initialize') send({id:msg.id,result:{protocolVersion:1}});
+      if (msg.method === 'session/new') send({id:msg.id,result:{sessionId:'main'}});
+      if (msg.method === 'session/prompt') {
+        promptId = msg.id;
+        send({id:101,method:'session/request_permission',params:{sessionId:'main',
+          toolCall:{kind:'edit',title:'Approve edit',rawInput:{arguments:{path:'C:/outside/asr.py',content:'private'}}},
+          options:[{kind:'allow_once',optionId:'allow_once'},{kind:'reject_once',optionId:'deny'}]}});
+      }
+      if (msg.id === 101) {
+        send({method:'session/update',params:{sessionId:'main',update:{sessionUpdate:'agent_message_chunk',
+          content:{type:'text',text:msg.result.outcome.optionId}}}});
+        send({id:promptId,result:{stopReason:'end_turn'}});
+      }
+    });
+  }
+  t.mock.method(childProcess,'spawn',(_cmd,_args,opts)=>spawn(process.execPath,['-e','('+agent+')()'],opts));
+  const job = {runId:task.run_id,stage:{workspace:store.workspace(id),task},interactive:true,courseAbort:new AbortController()};
+  runner.jobs.set(id,job);
+  try {
+    const result = await runHermes(job,{prompt:'测试',progress:() => {
+      if (!job.permission) return;
+      assert.match(job.permission.description,/asr\.py/);
+      assert.doesNotMatch(job.permission.description,/private/);
+      const input = {run_id:task.run_id,permission_id:job.permission.id,allow};
+      assert.throws(()=>runner.answerPermission(task,{...input,run_id:'stale'}),/已结束/);
+      runner.answerPermission(task,input);
+      assert.throws(()=>runner.answerPermission(task,input),/已结束/);
+    }});
+    assert.equal(result.text,allow ? 'allow_once' : 'deny');
+  } finally {
+    const closed = once(job.child,'close');
+    job.closeHermes?.();
+    await closed;
+    runner.jobs.delete(id);
+  }
+});

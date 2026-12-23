@@ -626,6 +626,10 @@
   line-height: 1;
 }
 
+#hermes-permission { min-width: 0; max-width: 100%; padding: 16px; }
+#permission-title { font-size: var(--font-item-title); }
+#permission-description { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15em; overflow: auto; margin: 12px 0; }
+#permission-deny { margin-left: 12px; }
 #bilibili-login {
   align-self: start;
   min-width: 0;

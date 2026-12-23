@@ -98,6 +98,12 @@
             <p id="run-operation" role="status"></p>
             <progress id="shot-progress" aria-label="已完成镜头" hidden></progress>
             <div id="run-draft" hidden><p class="run-draft-label">模型输出草稿 · 生成中，尚未完成</p><pre id="run-draft-text"></pre></div>
+            <aside id="hermes-permission" class="live-card" aria-labelledby="permission-title" hidden>
+              <h2 id="permission-title">允许 Hermes 执行这次操作吗？</h2>
+              <pre id="permission-description"></pre>
+              <button id="permission-allow" class="button" type="button">仅允许这一次</button>
+              <button id="permission-deny" class="textbtn" type="button">拒绝</button>
+            </aside>
             <aside id="bilibili-login" class="live-card" aria-labelledby="bilibili-title" hidden>
               <h2 id="bilibili-title">登录 B 站获取字幕</h2>
               <p class="muted">用哔哩哔哩 App 扫码并确认。登录后，工作台会自动重试这条链接。</p>

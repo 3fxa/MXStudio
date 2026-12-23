@@ -291,7 +291,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         }
         return true;
       }
-      if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
+      if (!action && req.method === 'GET') {
+        const job = runner.jobs?.get(id);
+        if (task.status === 'running' && job?.runId === task.run_id && job?.permission) {
+          const {id:permission_id,description} = job.permission;
+          json(res, 200, {task:{...task, permission:{permission_id,description}}});
+        } else json(res, 200, {task});
+        return true;
+      }
       if (['bilibili/qr', 'bilibili/poll', 'bilibili/cancel'].includes(action)) {
         requireThat(req.method === 'POST', '方法不支持', 405);
         const { run_id: runId } = await body(req);
@@ -352,7 +359,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(!locks.has(id), '任务正在更新，请稍后重试', 409);
       locks.add(id);
       try {
-        if (action === 'take-with-luna') {
+        if (action === 'hermes-permission') {
+          runner.answerPermission(store.get(id), data);
+          json(res, 200, {});
+        } else if (action === 'take-with-luna') {
           requireThat(hostModels.automatic_luna && hostModels.selected_model === lunaModel, '请先选择 Luna 自动执行', 409);
           runner.takeWithLuna(store.get(id), data.run_id);
           json(res, 200, {task:store.get(id)});

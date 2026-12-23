@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
@@ -114,6 +115,7 @@ function openSession(job, progress) {
     if (closed) return;
     const cancelled = cancelActivePrompt();
     closed = true;
+    delete job.permission;
     lifetime.abort();
     const waitMs = Math.max(graceMs, cancelled ? 400 : 0);
     if (waitMs > 0 && child.exitCode === null && child.signalCode === null) {
@@ -160,6 +162,25 @@ function openSession(job, progress) {
     }
     if (msg.method && msg.id != null) {
       if (msg.method === 'session/request_permission') {
+        const params = msg.params;
+        const call = params?.toolCall;
+        const once = Array.isArray(params?.options) && params.options.find(o => o?.kind === 'allow_once' && o.optionId === 'allow_once');
+        if (job.interactive && sessionId && params?.sessionId === sessionId && pending?.method === 'session/prompt') {
+          if (!once || job.permission || !call?.title) return send({id:msg.id,result:{outcome:denyOutcome(params)}});
+          const id = randomUUID();
+          const input = call.rawInput;
+          const detail = input?.arguments?.path || input?.command || input?.arguments?.command;
+          const description = sanitizeDiagnostic([call.title,typeof detail === 'string' && detail].filter(Boolean).join('\n')).slice(0,4000);
+          job.permission = {id,description,answer(allow) {
+            if (closed || job.permission?.id !== id) return;
+            delete job.permission;
+            send({id:msg.id,result:{outcome:allow ? {outcome:'selected',optionId:once.optionId} : denyOutcome(params)}});
+            progress(allow ? '已允许本次操作' : '已拒绝本次操作','permission-result-' + id);
+          }};
+          try { progress('等待你确认 Hermes 的操作','permission-' + id); }
+          catch (error) { fail(error); }
+          return;
+        }
         send({id:msg.id,result:{outcome:denyOutcome(msg.params)}});
         fail(Object.assign(Error('Hermes 请求额外授权，请在 Hermes 中确认权限后重试'), {
           diagnostic:permissionDiagnostic(msg.params),

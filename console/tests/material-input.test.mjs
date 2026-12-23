@@ -212,35 +212,40 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   assert.equal(saved.request,'制作一分钟视频');
 });
 
-for (const blocked of [true,false]) test('Hermes decides whether login is necessary: ' + blocked, async t => {
+for (const mixed of [true,false]) test('Hermes pauses for QR and resumes after login, mixed=' + mixed, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-structure-'));
   const store = new TaskStore(root);
   const runner = new HostRunner({store,repositoryRoot});
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
-  runner.methods = [{...bilibiliMethod,read:async () => ({loginRequired:true})}];
-  const task = store.start(store.create({course_material:video + '\n另有教材'}).task_id);
-  let calls = 0;
+  let reads = 0, calls = 0;
+  runner.methods = [{...bilibiliMethod,read:async () => ++reads === 1 ? {loginRequired:true} : {context:'已取得字幕',hasSubtitles:true}}];
+  const task = store.start(store.create({course_material:video + (mixed ? '\n另有教材' : '')}).task_id);
+  const id = task.task_id;
   runner.executeHermes = async job => {
+    calls++;
     const dir = path.join(job.stage.workspace,job.stage.context.output_dir);
-    if (++calls === 1) fs.writeFileSync(path.join(dir,'subtitles.txt'),'全部');
-    else {
-      assert.match(fs.readFileSync(job.sourceResultFile,'utf8'),/字幕需要登录/);
-      if (blocked) fs.writeFileSync(path.join(dir,'blocked.txt'),'需要登录');
-      else {
-        fs.writeFileSync(path.join(dir,'outline.md'),'教材大纲。视频未取得。');
-        fs.writeFileSync(path.join(dir,'book.md'),'教材原文');
-      }
+    if (!reads) {
+      job.saveSession('reader');
+      fs.writeFileSync(path.join(dir,'subtitles.txt'),'全部');
+    } else {
+      if (mixed) assert.equal(job.savedSession,'reader');
+      assert.equal(reads,2);
+      assert.match(fs.readFileSync(job.sourceResultFile,'utf8'),/已取得字幕/);
+      assert.doesNotMatch(job.stage.prompt,/可请求工作台/);
+      fs.writeFileSync(path.join(dir,'outline.md'),'教材大纲');
+      fs.writeFileSync(path.join(dir,'book.md'),'教材原文');
     }
     return {model:'fixture',agentId:'reader'};
   };
-  runner.launch(task,{hermes:{model:'fixture'}});
-  await runner.jobs.get(task.task_id).done;
-  const saved = store.get(task.task_id);
-  if (blocked) assert.equal(saved.error_code,'bilibili_login_required');
-  else {
-    assert.equal(calls,2);
-    assert.equal(saved.stage,2,saved.error);
-  }
+  const hermes = {model:'fixture'};
+  runner.launch(task,{hermes});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).error_code,'bilibili_login_required');
+  assert.equal(calls,Number(mixed));
+  runner.launch(store.start(id),{hermes,resumeBilibili:true});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).stage,2,store.get(id).error);
+  assert.equal(calls,Number(mixed)+1);
 });
 
 test('reader can select one part then fetch all remaining videos before a single topic handoff', async t => {
