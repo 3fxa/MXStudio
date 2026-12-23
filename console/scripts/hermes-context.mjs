@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {digest, safeFile, selectedCandidate} from './agent-store.mjs';
-import {courseRequestForStage, courseSubtitleFiles} from './course-input.mjs';
+import {courseSubtitleFiles} from './course-input.mjs';
 import {requestedTopicCount} from './topic-selection.mjs';
 import {hasMotionSample, keyShotFlow, publishingStage} from './task-plan.mjs';
 import {stagesFor} from '../public/production-workflow.mjs';
 import {validPathComponent} from './runtime-paths.mjs';
 
-export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
+export function prepareHermesContext(stage, store, repositoryRoot,methods) {
   const {task, runDir, workspace} = stage;
   const directory = path.join(runDir, 'context');
   fs.mkdirSync(directory, {recursive:true});
@@ -21,7 +21,7 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
   fs.mkdirSync(referenceRoot,{recursive:true});
   if (fs.lstatSync(referenceRoot).isSymbolicLink()) throw Error('不接受符号链接');
   const snapshot = candidate => {
-    const files = candidate.artifacts.map(artifact => {
+    const files = (candidate.artifacts || []).map(artifact => {
       const source = safeFile(taskDirectory, `candidates/${candidate.candidate_id}/${artifact.sha256}`);
       const bytes = fs.readFileSync(source);
       if (digest(bytes) !== artifact.sha256) throw Error('已确认附件发生变化：' + artifact.path);
@@ -45,11 +45,15 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
   const approved = [];
   for (let step = 1; step < task.stage; step++) {
     const candidate = selectedCandidate(task, step);
-    if (candidate) approved.push({...snapshot(candidate),
-      choice:task.decisions.find(item => item.candidate_id === candidate.candidate_id)?.choice});
+    if (!candidate) continue;
+    const decision = task.decisions.find(item => item.candidate_id === candidate.candidate_id);
+    approved.push({...snapshot(candidate),choice:decision?.choice,note:decision?.note});
   }
   const rewind = task.events?.findLast(event => event.stage < task.stage &&
     ['feedback','retry'].includes(event.type))?.revision;
+  const feedback = task.feedback.filter(item => (item.target_stage == null || item.target_stage === task.stage) &&
+    (rewind == null || item.revision > rewind)).map(({message,shot,time_seconds,candidate_id}) =>
+      ({message,shot,time_seconds,candidate_id}));
   const previous = task.candidates.findLast(candidate => candidate.stage === task.stage &&
     (rewind == null || candidate.revision > rewind));
   const drafts = [];
@@ -65,7 +69,7 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
     if (drafts.length === 3) break;
   }
   const inputs = (task.artifacts || []).filter(item => item.state === 'current')
-    .filter(item => item.confirmation_status !== 'pending').map(item => {
+    .filter(item => item.confirmation_status !== 'pending' && (item.source === 'user' || item.type === 'topic')).map(item => {
       const result = {type:item.type, name:item.filename, detail:item.detail || item.details};
       if (item.content) result.content_file = write(item.artifact_id + '-v' + item.version + '.txt', item.content);
       if (item.path) {
@@ -87,10 +91,10 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
   const skillSnapshots = skills.map((source,index) => ({source,
     snapshot:write('skill-' + index + '.md',fs.readFileSync(source))}));
   const delivery = {
-    1:'整理资料。content 提供 Markdown 大纲，artifacts 提交完整逐字稿或整理稿（非空 UTF-8 .md/.txt）。可用原生工具自行读取资料。',
-    2:`提供 ${requestedTopicCount(task)} 个选题，choices 为标题，choice_details 为一一对应的知识点说明。`,
+    1:'交付目录中保存 outline.md 大纲和一份或多份正文（逐字稿或整理稿，UTF-8 .md/.txt）。',
+    2:`提供 ${requestedTopicCount(task)} 个选题，在交付目录写 topics.json，内容为 [{"title":"标题","detail":"知识点说明"}]。`,
     3:'提交研究计划，说明问题、证据、讲解路径和资料缺口。',
-    4:'将完整口播写入 narration.md 并提交附件，content 只写交付说明。',
+    4:'只需把完整口播写入交付目录的 narration.md。',
     5:'提供三个视觉方向，choices 与不同的 PNG/JPG 参考图片一一对应。',
     6:hasMotionSample(task) ? '规划全片并制作三个动态关键镜头，等待用户确认后再制作全片。' : '提交至少两张新制作的不同关键帧。',
     7:'复用已确认设计，制作覆盖完整口播的可编辑动画工程。',
@@ -100,10 +104,15 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
   const context = {
     schema_version:1, task_id:task.task_id, run_id:task.run_id, revision:task.revision,
     stage:task.stage, title:stagesFor(task)[task.stage - 1], workspace, workflow:task.workflow, video_flow:task.video_flow,
-    request_file:write('request.md', courseRequestForStage(task)),
-    source_file:write('source.txt', task.course_material ?? (task.stage === 1 ? task.request || '' : '')),
+    request_file:write('request.md', task.request ?? ''),
+    source_file:write('source.txt', task.course_material ?? task.request ?? ''),
     inputs, approved, previous:previous ? snapshot(previous) : undefined, drafts, subtitles, feedback,
     formats:task.formats, platforms:task.platforms, audio_mode:task.plan?.audio_mode,
+    optional_subtitles:methods.length ? '如需工作台获取 B 站字幕，在交付目录写 subtitles.txt（链接或全部）后结束本轮。' : undefined,
+    output_dir:'delivery-' + task.run_id,
+    handoff:'只写当前工作目录。交付后自然回复。无法完成时在交付目录写 blocked.txt 说明原因。等待后台子任务时写 waiting.txt 并结束本轮。',
+    manifest:[1,2,4].includes(task.stage) ? undefined :
+      '工程和附件按原路径保存。在交付目录写 result.json，仅列工作目录相对路径 {"artifacts":[],"choices":[]}，可附 content 说明。',
     skills, skill_snapshots:skillSnapshots,
     delivery:publishingStage(task) ? '按平台提交 copy-<platform>.md，工作台负责导出材料，不公开发布。' : delivery[task.stage],
     narration_context:fs.existsSync(path.join(workspace,'voice-input',task.run_id,'context.json'))
@@ -119,6 +128,9 @@ export function prepareHermesContext(stage, store, repositoryRoot, feedback) {
       repair:task.auto_repair,
     } : undefined,
   };
+  const output = path.join(workspace,context.output_dir);
+  if (!fs.existsSync(output)) fs.mkdirSync(output);
+  if (fs.lstatSync(output).isSymbolicLink()) throw Error('交付目录不接受符号链接');
   const contextFile = write('status.json', JSON.stringify(context,null,2) + '\n');
   return {context, contextFile};
 }

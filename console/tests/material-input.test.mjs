@@ -194,13 +194,14 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   const runner = new HostRunner({store,repositoryRoot});
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
   const task = store.start(store.create({course_material:'原始教材',request:'制作一分钟视频'}).task_id);
-  runner.executeHermes = async ({stage,nativeTools},{prompt}) => {
-    assert.match(prompt,/current_task/);
+  runner.executeHermes = async ({stage},{prompt}) => {
+    assert.match(prompt,/status\.json/);
     assert.doesNotMatch(prompt,/原始教材|视频|previous_candidates|JSON/);
     const source = stage.context.source_file;
     assert.equal(fs.readFileSync(source,'utf8'),'原始教材');
-    fs.writeFileSync(path.join(stage.workspace,'notes.md'),'正文');
-    await nativeTools.call('submit_result',{kind:'candidate',summary:'资料',content:'# 大纲',choices:[],artifacts:['notes.md']});
+    const dir = path.join(stage.workspace,stage.context.output_dir);
+    fs.writeFileSync(path.join(dir,'notes.md'),'正文');
+    fs.writeFileSync(path.join(dir,'outline.md'),'# 大纲');
     return {model:'fixture',agentId:'reader'};
   };
   runner.launch(task,{hermes:{model:'fixture'}});
@@ -219,22 +220,16 @@ for (const blocked of [true,false]) test('Hermes decides whether login is necess
   const task = store.start(store.create({course_material:video + '\n另有教材'}).task_id);
   let calls = 0;
   runner.executeHermes = async job => {
-    const {nativeTools} = job;
-    calls++;
-    const source = await nativeTools.call('read_source',{method:'bilibili_subtitles'});
-    assert.match(fs.readFileSync(source.source_result_file,'utf8'),/字幕需要登录/);
-    if (blocked) {
-      await nativeTools.call('submit_result',{...requestSubtitles,kind:'blocked',content:'需要登录'});
-      return {model:'fixture',agentId:'reader'};
+    const dir = path.join(job.stage.workspace,job.stage.context.output_dir);
+    if (++calls === 1) fs.writeFileSync(path.join(dir,'subtitles.txt'),'全部');
+    else {
+      assert.match(fs.readFileSync(job.sourceResultFile,'utf8'),/字幕需要登录/);
+      if (blocked) fs.writeFileSync(path.join(dir,'blocked.txt'),'需要登录');
+      else {
+        fs.writeFileSync(path.join(dir,'outline.md'),'教材大纲。视频未取得。');
+        fs.writeFileSync(path.join(dir,'book.md'),'教材原文');
+      }
     }
-    const name = 'book.md';
-    const result = {kind:'candidate',summary:'资料',content:'教材大纲。视频未取得。',choices:[],artifacts:[]};
-    await assert.rejects(nativeTools.call('submit_result',result),/缺少资料正文/);
-    result.artifacts = [name];
-    fs.writeFileSync(path.join(job.stage.workspace,name),' ');
-    await assert.rejects(nativeTools.call('submit_result',result),/非空/);
-    fs.writeFileSync(path.join(job.stage.workspace,name),'教材原文');
-    await nativeTools.call('submit_result',result);
     return {model:'fixture',agentId:'reader'};
   };
   runner.launch(task,{hermes:{model:'fixture'}});
@@ -242,7 +237,7 @@ for (const blocked of [true,false]) test('Hermes decides whether login is necess
   const saved = store.get(task.task_id);
   if (blocked) assert.equal(saved.error_code,'bilibili_login_required');
   else {
-    assert.equal(calls,1);
+    assert.equal(calls,2);
     assert.equal(saved.stage,2,saved.error);
   }
 });

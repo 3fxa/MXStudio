@@ -1,6 +1,6 @@
 # 工作台 API
 
-Hermes 自动执行通过 ACP 注入任务范围内的 MCP 工具，使用 `current_task` 按需读取资料、`submit_result` 交付候选；不解析聊天回复。其工具与会话生命周期见 [Hermes 原生工具交接](hermes-handoff.md)。下文 HTTP 的宿主领取和提交接口保持兼容。
+Hermes 自动执行使用 ACP 续接会话，按需读取原始资料并直接交付文件。见 [Hermes 文件交接](hermes-handoff.md)。普通宿主的领取和提交接口保持兼容。
 
 供开发者和需要直接调用本机 HTTP 的 Codex 查阅。安装和命令行用法分别见[安装说明](install.md)与[Codex 接入](agent-integration.md)。
 

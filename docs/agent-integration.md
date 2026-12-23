@@ -1,6 +1,6 @@
 # Codex 接入 MXStudio
 
-Hermes 自动执行使用 ACP 持久会话和任务范围内的 MCP 工具，资料按需读取，候选由工具提交，聊天回复不承担 JSON 协议。见 [Hermes 原生工具交接](hermes-handoff.md)。以下领取与提交协议仍适用于普通宿主 Agent。
+Hermes 自动执行使用 ACP 续接会话，按需读取原始资料并直接交付文件。见 [Hermes 文件交接](hermes-handoff.md)。普通宿主的领取和提交接口保持兼容。
 
 工作台在本机端口接收网页操作并保存任务。加载 Skill 的 Agent 使用自己的模型和工具执行当前阶段。宿主需要能运行本机命令、访问该端口并读写任务目录。
 
@@ -63,10 +63,10 @@ CLI 将 `inputs[].file` 相对于任务 JSON 解析并读取。HTTP 调用和 CL
 
 Hermes 启动或复用时带 `--hermes`。启动器检测到 `HERMES_SESSION_ID` 时也会启用。`--host` 可显式改为手动领取。使用 `hermes acp --check` 检查本机 ACP 支持。使用宿主传来的 `--current-model`，未提供则使用 Hermes 默认模型。
 
-各 Agent 阶段由 Hermes 自动领取，每个任务按需创建内容主会话和独立视频会话。关键镜头、制作、预览与视频导出使用视频会话，发布材料回到主会话。重启后用 session/load 恢复，恢复失败时以当前资料重新建立会话。派生任务不继承会话。工作台保存会话 ID，校验交付物并管理用户确认。Hermes 自主选择工具、Skill、子 Agent 和检查方式，实际可用能力取决于本机 ACP 配置。工作台不传工具白名单，不禁用规则或记忆。默认每阶段 30 分钟，视频 60 分钟，子任务等待最多 15 分钟，JSON 和正文格式各最多返修 3 次。启动前可设置 `MXSTUDIO_HERMES_TIMEOUT_MS`、`MXSTUDIO_HERMES_WAIT_MS`、`MXSTUDIO_HERMES_MAX_REPAIRS`。
+各 Agent 阶段由 Hermes 自动领取，每个任务按需创建内容主会话和独立视频会话。关键镜头、制作、预览与视频导出使用视频会话，发布材料回到主会话。重启后用 session/load 恢复，恢复失败时以当前资料重新建立会话。派生任务不继承会话。工作台保存会话 ID，校验交付物并管理用户确认。Hermes 自主选择工具、Skill、子 Agent 和检查方式，实际可用能力取决于本机 ACP 配置。工作台不传工具白名单，不禁用规则或记忆。默认每阶段 30 分钟，视频 60 分钟，子任务等待最多 15 分钟，交付文件最多返修 3 次。启动前可设置 `MXSTUDIO_HERMES_TIMEOUT_MS`、`MXSTUDIO_HERMES_WAIT_MS`、`MXSTUDIO_HERMES_MAX_REPAIRS`。
 支持 `accept_edits` 时使用该模式，以便写入任务文件。额外授权请求会停止本轮，由用户在 Hermes 中处理后重试。选择外部宿主模型后由对应宿主领取。手动模式下页面若显示「待领取」，将页面给出的任务编号发回启动工作台的会话即可，无需重复创建。
 
-Hermes ACP 使用 UTF-8 管道。回复可在单个 JSON 对象前后附加说明。资料正文或口播稿附件漏交时，工作台在当前会话中请求一次补交。视频阶段仍走原有校验和返修流程。
+Hermes ACP 使用 UTF-8 管道。聊天回复可以使用自然语言，漏交文件时在当前会话中补交。视频阶段仍走原有校验和返修流程。
 
 如果执行失败并有诊断信息，任务会提示本机日志 `runs/<runId>/hermes.stderr.log`。日志只记录过滤后的有限错误信息。分享前请检查是否还有私人资料或路径。任务事件不包含原始错误输出。
 

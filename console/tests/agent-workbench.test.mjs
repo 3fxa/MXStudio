@@ -1008,7 +1008,8 @@ test('native topic runs reference the Skill and preserve each snapshot without i
   fs.writeFileSync(skillPath, second);
   const next = prepareStage({...task, run_id:randomUUID()}, store, root, [], true);
   assert.ok(!prepared.prompt.includes(first));
-  assert.equal(next.prompt, prepared.prompt);
+  assert.equal(next.prompt, prepared.prompt.replace(prepared.runId,next.runId));
+  assert.ok(next.prompt.includes(next.runId));
   assert.doesNotMatch(next.prompt, /3–5 分钟|30～50 字|推荐顺序/);
   assert.equal(next.context.skills[0],skillPath);
   assert.equal(fs.readFileSync(next.context.skill_snapshots[0].snapshot, 'utf8'), second);
