@@ -40,6 +40,50 @@ test('only a fresh narration file counts, even when chat claims success',async t
   await runner.jobs.get(id).done;
   assert.equal(calls,2);
   assert.equal(store.get(id).candidates.at(-1)?.content,'真正的新稿',store.get(id).error);
+  assert.equal(fs.readFileSync(path.join(store.workspace(id),'project','narration.md'),'utf8'),'真正的新稿');
+});
+
+test('cancelled writers cannot publish and a retry cannot inherit their delivery', async t=>{
+  const {store,runner,id,task} = setup(t);
+  let release;
+  runner.executeHermes = job=>new Promise(resolve=>{release=()=>resolve(deliver(job,'narration.md','迟到的稿件'));});
+  runner.launch(task,{hermes:{}});
+  const stopped = runner.stop(id);
+  store.cancel(id,{run_id:task.run_id,revision:task.revision});
+  release();
+  await stopped;
+  assert.equal(store.get(id).candidates.length,0);
+  runner.executeHermes = async job=>{
+    assert.equal(fs.readFileSync(path.join(job.stage.workspace,'project','narration.md'),'utf8'),'');
+    assert.deepEqual(fs.readdirSync(path.join(job.stage.workspace,job.stage.context.output_dir)),[]);
+    return deliver(job,'narration.md','新一轮');
+  };
+  runner.launch(store.start(id),{hermes:{}});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).candidates.at(-1)?.content,'新一轮',store.get(id).error);
+});
+
+test('imported narration revisions read the bound script and restore edits to the working copy',t=>{
+  const {store,id,task} = setup(t,{progression:'manual',inputs:[{type:'narration',content:'原文。'}]});
+  store.feedback(id,{run_id:task.run_id,revision:task.revision,target_stage:4,message:'改结尾'});
+  const first = prepareStage(store.start(id),store,repositoryRoot,[],true);
+  const file = path.join(first.workspace,'project','narration.md');
+  assert.equal(fs.readFileSync(file,'utf8'),'原文。');
+  fs.writeFileSync(file,'不应继承的改动');
+  store.feedback(id,{run_id:first.runId,revision:first.task.revision,target_stage:4,message:'保留例子'});
+  const second = prepareStage(store.start(id),store,repositoryRoot,[],true);
+  assert.equal(fs.readFileSync(file,'utf8'),'原文。');
+  assert.ok(second.prompt.endsWith('保留例子'));
+  assert.doesNotMatch(second.prompt,/改结尾/);
+});
+
+test('existing user project files are never adopted as managed drafts',t=>{
+  const {store,id,task} = setup(t);
+  const project = path.join(store.workspace(id),'project');
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project,'narration.md'),'已有文件');
+  assert.throws(()=>prepareStage(task,store,repositoryRoot,[],true),/已有其他文件/);
+  assert.equal(fs.readFileSync(path.join(project,'narration.md'),'utf8'),'已有文件');
 });
 
 test('full request and consecutive feedback survive session recovery',t=>{
@@ -65,7 +109,7 @@ test('stage transitions expose full approved source files without putting them i
       deliver(job,'full-source.md',original);
       deliver(job,'outline.md','课程大纲');
     } else {
-      const source = prompt.split('本次采用的资料：')[1].split('\n')[0];
+      const source = path.join(job.stage.workspace,'project','transcript.md');
       assert.equal(fs.readFileSync(source,'utf8'),original);
       const choices = Array.from({length:job.stage.task.topic_count},(_,index)=>'选题 ' + index);
       deliver(job,'topics.json',JSON.stringify(choices.map(title=>({title,detail:title+'的例子'}))));
@@ -153,6 +197,7 @@ test('waiting for workers uses the original session and respects its budget',asy
 
 for (const recover of [false,true]) test('ACP resumes without repeating the brief or recovers on load failure: '+recover, async t => {
   const {store,runner,id,task} = setup(t,{progression:'manual',inputs:[{type:'topic',content:'缓存'}],request:'用两句讲清'});
+  fs.mkdirSync(path.join(store.workspace(id),'project'));
   store.bindHermesSession(id,task.run_id,'main','saved-main');
   const updated = store.get(id);
   const spawn = childProcess.spawn;

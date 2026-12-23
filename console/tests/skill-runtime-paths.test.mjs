@@ -260,8 +260,8 @@ const prompt = params.prompt[0].text;
 const status = prompt.includes('交付目录：');
 if (status) global.context = {
   output_dir:prompt.split('交付目录：')[1].split('\\n')[0],
-  source_file:prompt.split('课程原件：')[1]?.split('\\n')[0],
-  outline:prompt.split('本次采用的资料：')[1]?.split('\\n')[0],
+  source_file:prompt.includes('整理资料') && 'project/source.txt',
+  outline:'project/transcript.md',
 };
 const {source_file,outline,output_dir} = global.context;
 const update = update=>send({method:'session/update',params:{sessionId,update}});

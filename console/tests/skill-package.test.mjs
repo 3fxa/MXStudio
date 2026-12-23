@@ -195,6 +195,7 @@ test('distributed Skill includes stage instructions and can launch its packaged 
     assert.equal(fs.existsSync(path.join(output, relative)), false, relative);
   }
   for (const relative of [
+    'main-chat/SKILL.md',
     'select-course-topics/references/local-transcription.md',
     'select-course-topics/references/workbench-transcript.md',
     'select-course-topics/scripts/transcribe-course.py',
@@ -284,14 +285,12 @@ test('narration loads the currently selected reading and links on each run', t =
     run.course_material = 'https://example.org/' + name;
     run.candidates.push({stage:1,candidate_id:name,content:'大纲 '+name,artifacts:[{path:'summary.md',sha256}]});
     run.decisions = [{stage:1,candidate_id:name}];
-    const {prompt,opening} = prepareStage(run,store,root,[],true);
-    const recovery = opening();
-    const original = recovery.split('原始课程文件：')[1].split('\n')[0];
-    assert.equal(fs.readFileSync(original,'utf8'),run.course_material);
-    const outline = recovery.split('大纲：')[1].split('\n')[0];
-    const body = prompt.split('本次采用的资料：')[1].split('\n')[0];
-    assert.equal(fs.readFileSync(outline,'utf8'),'大纲 '+name);
-    assert.equal(fs.readFileSync(body,'utf8'),text);
+    const {prompt,workspace} = prepareStage(run,store,root,[],true);
+    const read = file=>fs.readFileSync(path.join(workspace,'project',file),'utf8');
+    assert.equal(read('source.txt'),run.course_material);
+    assert.equal(read('outline.md'),'大纲 '+name);
+    assert.equal(read('transcript.md'),text);
+    fs.writeFileSync(path.join(workspace,'project','transcript.md'),'未经确认的改动');
     for (const part of [run.course_material,text,sha256]) assert.ok(!prompt.includes(part));
   }
 });

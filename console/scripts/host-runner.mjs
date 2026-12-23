@@ -247,9 +247,9 @@ export class HostRunner extends StageRunner {
       job.methods = job.methods.filter(item => item !== method);
     if (!job.hermes) job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
     if (job.hermes) {
-      job.sourceResultFile = path.join(runDir,'context','source-results.md');
+      job.sourceResultFile = path.join(runDir,'source-results.md');
       fs.writeFileSync(job.sourceResultFile,job.context,{mode:0o600});
-      job.stage.prompt += '\n字幕读取结果见 ' + job.sourceResultFile;
+      if (job.resumeBilibili) job.stage.prompt += '\n字幕读取结果见 ' + job.sourceResultFile;
     } else job.stage.prompt += job.context;
     return true;
   }

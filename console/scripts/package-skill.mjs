@@ -14,6 +14,7 @@ const skillEntries = [
 ];
 // Ship only the guides and resources used by the workbench.
 const stageFiles = {
+  'main-chat': [],
   'select-course-topics': ['references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py'],
   'write-narration-storyboard': ['references/technical-review.md', 'references/narration.md'],
   'produce-course-video': ['references/timeline-and-reuse.md'],

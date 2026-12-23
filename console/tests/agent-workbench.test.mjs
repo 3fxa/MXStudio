@@ -1011,9 +1011,10 @@ test('native topic runs reference the installed Skill without copying its text',
   assert.equal(next.prompt, prepared.prompt.replace(prepared.runId,next.runId));
   assert.ok(next.prompt.includes(next.runId));
   assert.doesNotMatch(next.prompt, /3–5 分钟|30～50 字|推荐顺序/);
-  assert.ok(next.prompt.includes(skillPath));
+  assert.ok(next.opening().includes(path.join(root,'skills','main-chat','SKILL.md')));
+  assert.ok(!next.prompt.includes(skillPath));
   assert.equal(fs.readFileSync(skillPath,'utf8'),second);
-  assert.deepEqual(fs.readdirSync(path.join(next.runDir,'context')),[]);
+  assert.ok(!fs.existsSync(path.join(next.runDir,'context')));
   assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
 });
 

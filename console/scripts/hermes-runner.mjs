@@ -239,7 +239,7 @@ export async function runHermes(job, {prompt,model,progress}) {
     }
     if (!job.hermesSession) {
       job.hermesSession = await job.acp.start(model);
-      if (job.newSession && job.stage.opening) prompt = job.stage.opening() + '\n' + prompt;
+      if ((job.newSession || job.stage.firstUse) && job.stage.opening) prompt = job.stage.opening() + '\n' + prompt;
     }
     const text = await job.acp.turn(prompt);
     return {...job.hermesSession,text};
