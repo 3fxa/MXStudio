@@ -12,6 +12,7 @@ import { methodInstructions } from './input-methods.mjs';
 import { materialLinks, approvedReading, courseRequestForStage } from './course-input.mjs';
 import { courseSubtitleExcerpt } from './course-subtitle-excerpt.mjs';
 import { hasMotionSample, keyShotFlow, publishingStage, videoExportOnly } from './task-plan.mjs';
+import { prepareHermesContext } from './hermes-context.mjs';
 
 export function stopProcess(child, signal = 'SIGTERM') {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
@@ -387,6 +388,11 @@ export function prepareStage(task, store, repositoryRoot, methods = [], hermes =
       choice_details: { type: 'array', items: { type: 'string' } },
     },
   } : resultSchema;
+  if (hermes) {
+    const stage = {id,runId,workspace,runDir,schema,task};
+    const prepared = prepareHermesContext(stage,store,repositoryRoot,stageFeedback(task));
+    return {...stage,...prepared,prompt:'当前任务已更新，请调用 mxstudio 的 current_task 读取本轮目标与资料入口，完成后调用 submit_result 交付。'};
+  }
   const courseSubtitles = [];
   if ((usesTopicSkill(task) || usesNarrationSkill(task)) && !approvedReading(task)) {
     const candidate = selectedCandidate(task, 1);

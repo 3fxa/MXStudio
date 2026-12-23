@@ -84,7 +84,7 @@ for (const [kind,source] of [
   assert.equal(store.get(id).status,'complete');
   assert.deepEqual(store.get(id).next.choices,choices);
   const file = path.join(store.directory(id),summary.path);
-  assert.ok(prompt.includes(file));
+  assert.ok(prompt.includes(JSON.stringify(file).slice(1,-1)));
   assert.ok(topic.run_inputs.some(item => item.sha256 === summary.sha256));
   assert.equal(fs.readFileSync(file,'utf8'),'资料总结：' + source);
 });
@@ -127,7 +127,7 @@ test('grouped sources and separate texts reach topics as immutable snapshots', a
   assert.equal(inputs.length,3);
   for (const file of inputs) {
     assert.ok(next.run_inputs.some(i => i.sha256 === file.sha256));
-    assert.ok(prompt.includes(path.join(store.directory(id),file.path)));
+    assert.ok(prompt.includes(JSON.stringify(path.join(store.directory(id),file.path)).slice(1,-1)));
   }
 });
 
@@ -194,14 +194,14 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   const runner = new HostRunner({store,repositoryRoot});
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
   const task = store.start(store.create({course_material:'原始教材',request:'制作一分钟视频'}).task_id);
-  runner.executeHermes = async ({stage},{prompt}) => {
-    assert.match(prompt,/课程整理成大纲和逐字稿/);
-    assert.doesNotMatch(prompt,/原始教材|视频|工作台|左栏|previous_candidates|选题/);
-    const source = path.join(stage.runDir,'source.txt');
-    assert.ok(prompt.includes(source));
+  runner.executeHermes = async ({stage,nativeTools},{prompt}) => {
+    assert.match(prompt,/current_task/);
+    assert.doesNotMatch(prompt,/原始教材|视频|previous_candidates|JSON/);
+    const source = stage.context.source_file;
     assert.equal(fs.readFileSync(source,'utf8'),'原始教材');
     fs.writeFileSync(path.join(stage.workspace,'notes.md'),'正文');
-    return {model:'fixture',agentId:'reader',result:{kind:'candidate',summary:'资料',content:'# 大纲',choices:[],artifacts:['notes.md']}};
+    await nativeTools.call('submit_result',{kind:'candidate',summary:'资料',content:'# 大纲',choices:[],artifacts:['notes.md']});
+    return {model:'fixture',agentId:'reader'};
   };
   runner.launch(task,{hermes:{model:'fixture'}});
   await runner.jobs.get(task.task_id).done;
@@ -218,22 +218,31 @@ for (const blocked of [true,false]) test('Hermes decides whether login is necess
   runner.methods = [{...bilibiliMethod,read:async () => ({loginRequired:true})}];
   const task = store.start(store.create({course_material:video + '\n另有教材'}).task_id);
   let calls = 0;
-  runner.executeHermes = async ({stage},{prompt}) => {
-    const reply = result => ({model:'fixture',agentId:'reader',result});
-    if (++calls === 1) return reply(requestSubtitles);
-    assert.match(prompt,/字幕需要登录/);
-    if (blocked) return reply({...requestSubtitles,kind:'blocked',content:'需要登录'});
+  runner.executeHermes = async job => {
+    const {nativeTools} = job;
+    calls++;
+    const source = await nativeTools.call('read_source',{method:'bilibili_subtitles'});
+    assert.match(fs.readFileSync(source.source_result_file,'utf8'),/字幕需要登录/);
+    if (blocked) {
+      await nativeTools.call('submit_result',{...requestSubtitles,kind:'blocked',content:'需要登录'});
+      return {model:'fixture',agentId:'reader'};
+    }
     const name = 'book.md';
-    fs.writeFileSync(path.join(stage.workspace,name),calls === 3 ? ' ' : '教材原文');
-    return reply({kind:'candidate',summary:'资料',content:'教材大纲。视频未取得。',choices:[],
-      artifacts:calls === 2 ? [] : [name]});
+    const result = {kind:'candidate',summary:'资料',content:'教材大纲。视频未取得。',choices:[],artifacts:[]};
+    await assert.rejects(nativeTools.call('submit_result',result),/缺少资料正文/);
+    result.artifacts = [name];
+    fs.writeFileSync(path.join(job.stage.workspace,name),' ');
+    await assert.rejects(nativeTools.call('submit_result',result),/非空/);
+    fs.writeFileSync(path.join(job.stage.workspace,name),'教材原文');
+    await nativeTools.call('submit_result',result);
+    return {model:'fixture',agentId:'reader'};
   };
   runner.launch(task,{hermes:{model:'fixture'}});
   await runner.jobs.get(task.task_id).done;
   const saved = store.get(task.task_id);
   if (blocked) assert.equal(saved.error_code,'bilibili_login_required');
   else {
-    assert.equal(calls,4);
+    assert.equal(calls,1);
     assert.equal(saved.stage,2,saved.error);
   }
 });

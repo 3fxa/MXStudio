@@ -284,9 +284,13 @@ test('narration loads the currently selected reading and links on each run', t =
     run.course_material = 'https://example.org/' + name;
     run.candidates.push({stage:1,candidate_id:name,content:'大纲 '+name,artifacts:[{path:'summary.md',sha256}]});
     run.decisions = [{stage:1,candidate_id:name}];
-    const {prompt} = prepareStage(run, store, root, [], true);
-    for (const part of [run.course_material,'大纲 '+name,sha256]) assert.ok(prompt.includes(part),part);
-    assert.equal(prompt.includes(text), name !== 'large');
-    if (name !== 'alpha') assert.doesNotMatch(prompt,/alpha/);
+    const {prompt,contextFile} = prepareStage(run, store, root, [], true);
+    const context = JSON.parse(fs.readFileSync(contextFile,'utf8'));
+    assert.equal(fs.readFileSync(context.source_file,'utf8'),run.course_material);
+    assert.equal(context.approved.length,1);
+    assert.equal(context.approved[0].candidate_id,name);
+    assert.equal(fs.readFileSync(context.approved[0].content_file,'utf8'),'大纲 '+name);
+    assert.equal(fs.readFileSync(context.approved[0].files[0].path,'utf8'),text);
+    for (const part of [run.course_material,text,sha256]) assert.ok(!prompt.includes(part));
   }
 });
