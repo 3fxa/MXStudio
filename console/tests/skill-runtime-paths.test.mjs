@@ -257,26 +257,25 @@ if (params.sessionId!==sessionId) process.exit(2);
 if (method==='session/set_model') {selected=params.modelId==='registered'; return send({id,result:{}});}
 if (!selected || method!=='session/prompt') process.exit(3);
 const prompt = params.prompt[0].text;
-const repairJson = prompt.startsWith('请仅修复上轮回复');
-const first = prompt.includes('课程资料文件（只读）');
-if (!first && !repairJson && !prompt.includes('是否委派子 Agent')) process.exit(4);
-const revision = prompt.includes('请修订工作目录');
-const choices = first ? [] : ['缓存为什么有用','失效的原因','回源的成本'];
-if (!first && !repairJson && !prompt.includes('请修订上次选题')) choices.push('多出的一项');
-const artifacts = [];
-if (first) {
-  const source = prompt.split('课程资料文件（只读）：')[1].split('\\n')[0];
-  if (!fs.readFileSync(source,'utf8').includes('原文独有标记')) process.exit(5);
-  const file = 'notes.md';
-  fs.writeFileSync(file,'缓存减少重复请求。');
-  if (revision) artifacts.push(file);
-} else if (!repairJson && (prompt.includes('原文独有标记') || !prompt.includes('缓存原理') ||
-  !prompt.includes('"links":["https://example.org/course"]'))) process.exit(2);
+const status = prompt.includes('交付目录：');
+if (status) global.context = {
+  output_dir:prompt.split('交付目录：')[1].split('\\n')[0],
+  source_file:prompt.includes('整理资料') && 'project/source.txt',
+  outline:'project/transcript.md',
+};
+const {source_file,outline,output_dir} = global.context;
 const update = update=>send({method:'session/update',params:{sessionId,update}});
-update({sessionUpdate:'tool_call',kind:revision?'edit':'read'});
-const text = !first && !repairJson && prompt.includes('请修订上次选题') ? '{"content":"缓存原理中的"引号""}' :
-    JSON.stringify({kind:'candidate',summary:'已整理',content:'**内容名称**：缓存入门\\n**一句话介绍**：介绍缓存原理。\\n\\n## 内容大纲\\n1. **缓存原理**\\n   缓存可以减少重复请求。',choices,artifacts,
-    ...(first ? {} : {choice_details:choices.map(c=>c+'的说明')})});
+update({sessionUpdate:'tool_call',kind:status?'read':'edit'});
+if (source_file) {
+  if (!fs.readFileSync(source_file,'utf8').includes('原文独有标记')) process.exit(5);
+  fs.writeFileSync(output_dir+'/outline.md','缓存原理');
+  if (!status) fs.writeFileSync(output_dir+'/notes.md','缓存减少重复请求。');
+} else {
+  if (!fs.readFileSync(outline,'utf8').includes('缓存减少重复请求')) process.exit(6);
+  const titles = ['缓存为什么有用','失效的原因','回源的成本'];
+  fs.writeFileSync(output_dir+'/topics.json',JSON.stringify(titles.map(title=>({title,detail:title+'说明'}))));
+}
+const text = '已完成';
 update({sessionUpdate:'agent_message_chunk',content:{type:'text',text}});
 send({id,result:{stopReason:'end_turn'}});
 });
@@ -299,6 +298,6 @@ send({id,result:{stopReason:'end_turn'}});
   const events = task.events.filter(e=>e.run_id===task.candidates[0].run_id && e.client_event_id?.startsWith('hermes-tool-'));
   assert.deepEqual(events.map(e=>e.client_event_id),['hermes-tool-1','hermes-tool-2']);
   assert.notEqual(events[0].message,events[1].message);
-  assert.equal(task.events.filter(e=>e.client_event_id==='topic-revision').length,1);
-  assert.equal(task.events.filter(e=>e.client_event_id==='hermes-json-revision').length,1);
+  assert.equal(task.events.filter(e=>e.client_event_id==='delivery-repair-1').length,1);
+  assert.equal(task.events.filter(e=>e.client_event_id==='hermes-json-revision').length,0);
 });

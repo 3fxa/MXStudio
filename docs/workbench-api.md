@@ -1,5 +1,7 @@
 # 工作台 API
 
+Hermes 自动执行使用 ACP 续接会话，按需读取原始资料并直接交付文件。见 [Hermes 文件交接](hermes-handoff.md)。普通宿主的领取和提交接口保持兼容。
+
 供开发者和需要直接调用本机 HTTP 的 Codex 查阅。安装和命令行用法分别见[安装说明](install.md)与[Codex 接入](agent-integration.md)。
 
 ## 页面与任务状态
@@ -25,6 +27,7 @@
 | GET /api/tasks/{task_id} | 获取当前阶段、候选、确认、反馈、事件 |
 | POST /api/tasks/{task_id}/start | 启动或重试当前阶段。课程字幕扫码后可传原 `run_id` 防止重复启动，也可传 `skip_bilibili_login: true` 使用现有课程资料 |
 | POST /api/tasks/{task_id}/take-with-luna | 传当前 `run_id`，交由 Luna 接手尚未领取的阶段。须已选中自动执行。原会话已领取、重复接手或版本过期返回 409 |
+| POST /api/tasks/{task_id}/hermes-permission | 主会话任务详情返回临时的 permission 时，提交 run_id、permission_id 和布尔值 allow 允许或拒绝一次操作。过期或重复请求返回 409。 |
 | POST /api/tasks/{task_id}/bilibili/qr | 字幕获取返回 `bilibili_login_required` 后传 `run_id` 生成登录二维码 |
 | POST /api/tasks/{task_id}/bilibili/poll | 传 `run_id` 查询扫码进度，返回等待扫码、等待确认、过期或已登录状态 |
 | POST /api/tasks/{task_id}/bilibili/cancel | 传 `run_id` 取消本轮扫码 |

@@ -991,7 +991,7 @@ test('topics use original links, not links in production instructions or the gen
   assert.deepEqual(topicData({...task, course_material:''}).links, []);
 });
 
-test('topic runs reload the Skill and preserve the previous snapshot and dispatched prompt', t => {
+test('native topic runs reference the installed Skill without copying its text', t => {
   const root = temporary(t);
   const store = new TaskStore(path.join(root, 'tasks'));
   const task = store.start(store.create({request:'课程'}).task_id);
@@ -1007,11 +1007,14 @@ test('topic runs reload the Skill and preserve the previous snapshot and dispatc
 
   fs.writeFileSync(skillPath, second);
   const next = prepareStage({...task, run_id:randomUUID()}, store, root, [], true);
-  assert.ok(prepared.prompt.includes(first));
-  assert.equal(next.prompt, prepared.prompt.replace(first, second));
+  assert.ok(!prepared.prompt.includes(first));
+  assert.equal(next.prompt, prepared.prompt.replace(prepared.runId,next.runId));
+  assert.ok(next.prompt.includes(next.runId));
   assert.doesNotMatch(next.prompt, /3–5 分钟|30～50 字|推荐顺序/);
-  assert.equal(fs.readFileSync(path.join(next.runDir, 'topic-skill.md'), 'utf8'), second);
-  assert.equal(fs.readFileSync(path.join(prepared.runDir, 'topic-skill.md'), 'utf8'), first);
+  assert.ok(next.opening().includes(path.join(root,'skills','main-chat','SKILL.md')));
+  assert.ok(!next.prompt.includes(skillPath));
+  assert.equal(fs.readFileSync(skillPath,'utf8'),second);
+  assert.ok(!fs.existsSync(path.join(next.runDir,'context')));
   assert.equal(fs.readFileSync(path.join(prepared.runDir, 'prompt.txt'), 'utf8'), dispatched);
 });
 

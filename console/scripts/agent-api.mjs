@@ -102,9 +102,9 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
     const pending = task.events.findLast(event => ['advanced','approved','continued'].includes(event.type));
     if (task.plan && task.status === 'idle' && pending) advance(pending);
   }
-  async function stopRun(id, runId) {
+  async function stopRun(id, runId, keepMain = true) {
     bilibiliSession.cancel(id + '/' + runId);
-    await runner.stop(id);
+    await runner.stop(id, {keepMain});
   }
   function motionSource(task, format = task.formats[0], viewStage) {
     if (task.workflow !== workflow) return path.join(store.workspace(task.task_id),'motion');
@@ -291,7 +291,14 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
         }
         return true;
       }
-      if (!action && req.method === 'GET') { json(res, 200, { task }); return true; }
+      if (!action && req.method === 'GET') {
+        const job = runner.jobs?.get(id);
+        if (task.status === 'running' && job?.runId === task.run_id && job?.permission) {
+          const {id:permission_id,description} = job.permission;
+          json(res, 200, {task:{...task, permission:{permission_id,description}}});
+        } else json(res, 200, {task});
+        return true;
+      }
       if (['bilibili/qr', 'bilibili/poll', 'bilibili/cancel'].includes(action)) {
         requireThat(req.method === 'POST', '方法不支持', 405);
         const { run_id: runId } = await body(req);
@@ -352,7 +359,10 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
       requireThat(!locks.has(id), '任务正在更新，请稍后重试', 409);
       locks.add(id);
       try {
-        if (action === 'take-with-luna') {
+        if (action === 'hermes-permission') {
+          runner.answerPermission(store.get(id), data);
+          json(res, 200, {});
+        } else if (action === 'take-with-luna') {
           requireThat(hostModels.automatic_luna && hostModels.selected_model === lunaModel, '请先选择 Luna 自动执行', 409);
           runner.takeWithLuna(store.get(id), data.run_id);
           json(res, 200, {task:store.get(id)});
@@ -386,7 +396,7 @@ export function createAgentApi({ root, repositoryRoot, runnerFactory, bilibiliSe
           json(res, 200, { task: start(id, { skipLogin }) });
         } else if (action === 'cancel') {
           const cancelled = store.cancel(id, data);
-          await stopRun(id, cancelled.run_id);
+          await stopRun(id, cancelled.run_id, false);
           json(res, 200, { task: cancelled });
         } else if (action === 'motion') {
           const editor = await openMotion(task,data.format,data.view_stage); json(res, 200, { url: editor.url });

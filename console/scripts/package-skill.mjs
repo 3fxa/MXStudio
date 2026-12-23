@@ -14,6 +14,7 @@ const skillEntries = [
 ];
 // Ship only the guides and resources used by the workbench.
 const stageFiles = {
+  'main-chat': [],
   'select-course-topics': ['references/local-transcription.md', 'references/workbench-transcript.md', 'scripts/transcribe-course.py'],
   'write-narration-storyboard': ['references/technical-review.md', 'references/narration.md'],
   'produce-course-video': ['references/timeline-and-reuse.md'],
@@ -44,10 +45,10 @@ const runtimeEntries = [
   'docs/templates/handoff.md', 'docs/templates/issue-task.md', 'docs/templates/merge-request.md', 'docs/templates/agent-handoff.md',
   'docs/deliverables.md', 'docs/development.md', 'docs/workbench-api.md', 'docs/examples/brief.md', 'docs/examples/article.md', 'docs/examples/motion-request.json', 'docs/examples/sglang-request.json',
   'console/package.json','console/package-lock.json','console/README.md','console/THIRD_PARTY.md',
-  'docs/workflow.md', 'docs/agent-integration.md', 'docs/templates/style-profile.md',
+  'docs/workflow.md', 'docs/agent-integration.md', 'docs/hermes-handoff.md', 'docs/templates/style-profile.md',
   'vendor/motion-showreel/LICENSE',
   ...[
-    'package-skill.mjs','luna-runner.mjs','hermes-runner.mjs','material-reader.md',
+    'package-skill.mjs','luna-runner.mjs','hermes-runner.mjs','hermes-context.mjs',
     'storyboard.mjs','check-storyboard.mjs','storyboard-format.md','storyboard-cues.mjs','storyboard-timing.mjs','storyboard-logic.mjs',
     'storyboard-voice.mjs','storyboard-illustrations.js','storyboard-scene.js',
     'host-runner.mjs','stage-runner.mjs','topic-selection.mjs','agent-api.mjs','task-upload.mjs','agent-store.mjs','bilibili-fetch.mjs','bilibili-session.mjs','bilibili-subtitles.mjs','check.mjs','course-input.mjs','input-methods.mjs','course-subtitle-excerpt.mjs','materials.mjs',

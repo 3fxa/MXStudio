@@ -84,7 +84,7 @@ for (const [kind,source] of [
   assert.equal(store.get(id).status,'complete');
   assert.deepEqual(store.get(id).next.choices,choices);
   const file = path.join(store.directory(id),summary.path);
-  assert.ok(prompt.includes(file));
+  assert.ok(prompt.includes(JSON.stringify(file).slice(1,-1)));
   assert.ok(topic.run_inputs.some(item => item.sha256 === summary.sha256));
   assert.equal(fs.readFileSync(file,'utf8'),'资料总结：' + source);
 });
@@ -127,7 +127,7 @@ test('grouped sources and separate texts reach topics as immutable snapshots', a
   assert.equal(inputs.length,3);
   for (const file of inputs) {
     assert.ok(next.run_inputs.some(i => i.sha256 === file.sha256));
-    assert.ok(prompt.includes(path.join(store.directory(id),file.path)));
+    assert.ok(prompt.includes(JSON.stringify(path.join(store.directory(id),file.path)).slice(1,-1)));
   }
 });
 
@@ -195,13 +195,15 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
   const task = store.start(store.create({course_material:'原始教材',request:'制作一分钟视频'}).task_id);
   runner.executeHermes = async ({stage},{prompt}) => {
-    assert.match(prompt,/课程整理成大纲和逐字稿/);
-    assert.doesNotMatch(prompt,/原始教材|视频|工作台|左栏|previous_candidates|选题/);
-    const source = path.join(stage.runDir,'source.txt');
-    assert.ok(prompt.includes(source));
+    assert.doesNotMatch(prompt,/source\.txt|status\.json/);
+    assert.match(stage.opening(),/制作一分钟视频/);
+    assert.doesNotMatch(prompt,/原始教材|视频|previous_candidates|JSON/);
+    const source = path.join(stage.workspace,'project','source.txt');
     assert.equal(fs.readFileSync(source,'utf8'),'原始教材');
-    fs.writeFileSync(path.join(stage.workspace,'notes.md'),'正文');
-    return {model:'fixture',agentId:'reader',result:{kind:'candidate',summary:'资料',content:'# 大纲',choices:[],artifacts:['notes.md']}};
+    const dir = path.join(stage.workspace,stage.context.output_dir);
+    fs.writeFileSync(path.join(dir,'notes.md'),'正文');
+    fs.writeFileSync(path.join(dir,'outline.md'),'# 大纲');
+    return {model:'fixture',agentId:'reader'};
   };
   runner.launch(task,{hermes:{model:'fixture'}});
   await runner.jobs.get(task.task_id).done;
@@ -210,32 +212,40 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   assert.equal(saved.request,'制作一分钟视频');
 });
 
-for (const blocked of [true,false]) test('Hermes decides whether login is necessary: ' + blocked, async t => {
+for (const mixed of [true,false]) test('Hermes pauses for QR and resumes after login, mixed=' + mixed, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'mxstudio-structure-'));
   const store = new TaskStore(root);
   const runner = new HostRunner({store,repositoryRoot});
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
-  runner.methods = [{...bilibiliMethod,read:async () => ({loginRequired:true})}];
-  const task = store.start(store.create({course_material:video + '\n另有教材'}).task_id);
-  let calls = 0;
-  runner.executeHermes = async ({stage},{prompt}) => {
-    const reply = result => ({model:'fixture',agentId:'reader',result});
-    if (++calls === 1) return reply(requestSubtitles);
-    assert.match(prompt,/字幕需要登录/);
-    if (blocked) return reply({...requestSubtitles,kind:'blocked',content:'需要登录'});
-    const name = 'book.md';
-    fs.writeFileSync(path.join(stage.workspace,name),calls === 3 ? ' ' : '教材原文');
-    return reply({kind:'candidate',summary:'资料',content:'教材大纲。视频未取得。',choices:[],
-      artifacts:calls === 2 ? [] : [name]});
+  let reads = 0, calls = 0;
+  runner.methods = [{...bilibiliMethod,read:async () => ++reads === 1 ? {loginRequired:true} : {context:'已取得字幕',hasSubtitles:true}}];
+  const task = store.start(store.create({course_material:video + (mixed ? '\n另有教材' : '')}).task_id);
+  const id = task.task_id;
+  runner.executeHermes = async job => {
+    calls++;
+    const dir = path.join(job.stage.workspace,job.stage.context.output_dir);
+    if (!reads) {
+      job.saveSession('reader');
+      fs.writeFileSync(path.join(dir,'subtitles.txt'),'全部');
+    } else {
+      if (mixed) assert.equal(job.savedSession,'reader');
+      assert.equal(reads,2);
+      assert.match(fs.readFileSync(job.sourceResultFile,'utf8'),/已取得字幕/);
+      assert.doesNotMatch(job.stage.prompt,/可请求工作台/);
+      fs.writeFileSync(path.join(dir,'outline.md'),'教材大纲');
+      fs.writeFileSync(path.join(dir,'book.md'),'教材原文');
+    }
+    return {model:'fixture',agentId:'reader'};
   };
-  runner.launch(task,{hermes:{model:'fixture'}});
-  await runner.jobs.get(task.task_id).done;
-  const saved = store.get(task.task_id);
-  if (blocked) assert.equal(saved.error_code,'bilibili_login_required');
-  else {
-    assert.equal(calls,4);
-    assert.equal(saved.stage,2,saved.error);
-  }
+  const hermes = {model:'fixture'};
+  runner.launch(task,{hermes});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).error_code,'bilibili_login_required');
+  assert.equal(calls,Number(mixed));
+  runner.launch(store.start(id),{hermes,resumeBilibili:true});
+  await runner.jobs.get(id).done;
+  assert.equal(store.get(id).stage,2,store.get(id).error);
+  assert.equal(calls,Number(mixed)+1);
 });
 
 test('reader can select one part then fetch all remaining videos before a single topic handoff', async t => {

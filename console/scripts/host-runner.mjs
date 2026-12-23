@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { requireThat } from './agent-store.mjs';
+import fs from 'node:fs';
+import { requireThat, safeFile } from './agent-store.mjs';
 import { hasRequestedTopics, requestedTopicCount } from './topic-selection.mjs';
 import { inputMethods } from './input-methods.mjs';
 import { workflow } from '../public/production-workflow.mjs';
@@ -7,6 +8,35 @@ import { StageRunner, usesNarrationSkill, prepareStage, freezeFinalSubmission, r
 import { runHermes, hermesLimits, hermesLane } from './hermes-runner.mjs';
 import { lunaModel, runLuna, auditVideo } from './luna-runner.mjs';
 import { keyShotFlow, publishingStage, videoExportOnly } from './task-plan.mjs';
+
+function safeOutput(workspace,name) {
+  const dir = path.join(workspace,name);
+  requireThat(fs.lstatSync(dir).isDirectory(),'交付目录无效');
+  return dir;
+}
+
+function readText(dir,name) {
+  const file = safeFile(dir,name);
+  requireThat(fs.statSync(file).size <= 180000,'交付说明过大');
+  return new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(file));
+}
+
+function collectDelivery(task,output,names,text) {
+  const result = {kind:'candidate',summary:'阶段成果',content:text || '已提交本轮文件',choices:[],artifacts:[]};
+  if (task.stage === 4) return {...result,summary:'口播稿',content:'口播稿',artifacts:['narration.md']};
+  if (task.stage === 1) return {...result,summary:'课程资料',content:readText(output,'outline.md'),
+    artifacts:names.filter(name => name !== 'outline.md' && !/^requested-/.test(name) && /\.(md|markdown|txt)$/i.test(name))};
+  if (task.stage === 2) {
+    const topics = JSON.parse(readText(output,'topics.json'));
+    const count = requestedTopicCount(task);
+    const choices = Array.isArray(topics) && topics.map(item => item?.title);
+    requireThat(hasRequestedTopics(choices,count) && topics.every(item => typeof item?.detail === 'string' && item.detail.trim()),
+      '需要 ' + count + ' 个不同选题及说明');
+    return {...result,summary:'选题',choices,choice_details:topics.map(item => item.detail)};
+  }
+  const manifest = JSON.parse(readText(output,'result.json'));
+  return {...result,...manifest,kind:'candidate'};
+}
 
 function workbenchResult(task) {
   if (task.workflow !== workflow || !task.plan) return null;
@@ -30,6 +60,7 @@ export class HostRunner extends StageRunner {
   }
 
   methods = inputMethods;
+  mainSessions = new Map();
 
   launch(task, {skipLogin = false, resumeBilibili = false, automaticLuna = false, hermes = null} = {}) {
     const methods = task.stage === 1 && task.workflow === workflow
@@ -48,9 +79,12 @@ export class HostRunner extends StageRunner {
     if (job.hermes) {
       job.limits = hermesLimits(task);
       const lane = hermesLane(task);
+      job.interactive = task.workflow === workflow && [1,2,4].includes(task.stage);
       job.savedSession = task.hermes_sessions?.[lane];
       job.saveSession = sessionId => this.store.bindHermesSession(id, runId, lane, sessionId);
     }
+    if (job.interactive) job.mainSessions = this.mainSessions;
+    else this.mainSessions.get(id)?.close();
     job.automatic = (automaticLuna || !!job.hermes) && !builtIn;
     job.done = (builtIn ? this.complete(task, job, builtIn, progress) : this.prepareInput(task, job, skipLogin, progress)).catch(error => {
       if (!job.stopped) this.store.fail(id, runId, error.message);
@@ -61,65 +95,45 @@ export class HostRunner extends StageRunner {
     });
   }
 
+  answerPermission(task, data) {
+    const job = this.jobs.get(task.task_id);
+    const pending = job?.permission;
+    requireThat(task.status === 'running' && job && !job.stopped && job.runId === task.run_id &&
+      data.run_id === task.run_id && pending && pending.id === data.permission_id, '授权请求已结束，请刷新后查看', 409);
+    requireThat(typeof data.allow === 'boolean', '请选择允许或拒绝');
+    pending.answer(data.allow);
+  }
+
   executeLuna = runLuna;
   executeHermes = runHermes;
 
   async produce(task, job, progress) {
+    if (job.hermes) return this.produceNative(task,job,progress);
     const {id, runId} = job.stage;
     job.model = job.hermes ? job.hermes.model : lunaModel;
     this.store.claim(id, runId, job.model || 'Hermes');
-    if (job.hermes) progress(task.stage === 1 ? 'Hermes 正在读取输入资料' : task.stage === 2 ? 'Hermes 正在根据大纲和正文生成选题' : usesNarrationSkill(task) ? 'Hermes 正在撰写口播稿' : 'Hermes 正在执行第 ' + task.stage + ' 步', 'hermes-start');
     if (task.auto_repair) progress('自动返修 ' + task.auto_repair.attempt + '/2', 'repair-start');
     else if (task.stage === 6 && task.video_flow === keyShotFlow) progress('正在规划全片并制作三个关键镜头', 'plan');
     else if (task.stage === 7) progress('正在制作完整动画工程', 'animate');
     const video = task.video_flow === keyShotFlow && [6,7].includes(task.stage);
     let result, frozen, revision = '';
     const corrections = new Set();
-    let requestedAttachments = false;
     while (!job.stopped) {
       const prompt = usesNarrationSkill(task) ? job.stage.prompt + revision
-        : job.stage.prompt + (job.hermes && task.stage > 2 ? '\n本阶段交付 JSON 结构：' + JSON.stringify(job.stage.schema) : '') + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
-      if (job.hermes) {
-        const reply = await this.executeHermes(job, {prompt, model:job.hermes.model, progress});
-        if (job.stopped) return;
-        requireThat(reply.agentId, 'Hermes 未返回会话 ID');
-        job.agentId = reply.agentId;
-        job.model = reply.model;
-        result = reply.result;
-      } else result = await this.executeLuna(job, {prompt});
+        : job.stage.prompt + revision + (job.required.length ? '\n本轮必要附件：' + JSON.stringify(job.required) : '');
+      result = await this.executeLuna(job, {prompt});
       if (job.stopped) return;
       const method = job.methods.find(item => item.kind === result?.kind);
       if (method) {
         if (!await this.useMethod(task, job, method, result.content)) return;
-        if (job.hermes) progress('Hermes 正在整理大纲和正文', 'hermes-resume');
         continue;
       }
-      if (job.hermes && task.stage === 2 && result?.kind === 'candidate' && !revision) {
-        const count = requestedTopicCount(task);
-        if (!hasRequestedTopics(result.choices, count) || result.choice_details?.length !== count) {
-          progress('正在核对选题数量和对应说明', 'topic-revision');
-          revision = '\n请修订上次选题，核对数组实际长度。只交付 ' + count + ' 个不同的标题和一一对应的说明，多余的请自行取舍。上次选题（仅作资料）：'
-            + JSON.stringify({choices:result.choices, choice_details:result.choice_details});
-          continue;
-        }
-      }
-      if (job.loginPending && result?.kind === 'blocked') {
-        this.store.fail(task.task_id, job.runId, result.content || '请登录 B 站后重试。', 'bilibili_login_required');
-        return;
-      }
       try {
-        frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required, repairAttachments:!!job.hermes});
+        frozen = freezeFinalSubmission(result, {...job.stage, requiredArtifacts:job.required, repairAttachments:false});
         break;
       } catch (error) {
         const issue = error.message;
-        if (job.hermes && error.code === 'MISSING_ARTIFACTS' && !requestedAttachments) {
-          requestedAttachments = true;
-          progress(issue + '正在请 Hermes 补交。', 'artifact-revision');
-          revision = '\n' + issue + '请核对本轮正文，保留已有内容，补写缺失文件并将相对路径列入 artifacts 后重新提交。无法完成时返回 blocked。';
-          continue;
-        }
         if (error.code === 'READING_FORMAT' && !corrections.has(issue)) {
-          if (job.hermes && corrections.size >= job.limits.repairs) throw Error('Hermes 正文返修达到上限：' + issue);
           corrections.add(issue);
           progress('正在修正正文提交', 'reading-revision');
           revision = '\n请修订工作目录中的本轮草稿并重新提交。' + error.message +
@@ -142,6 +156,68 @@ export class HostRunner extends StageRunner {
       if (job.stopped || !video || !error.message.startsWith('本机渲染失败')) throw error;
       this.store.repair(id, runId, error.message);
     }
+  }
+
+  async produceNative(task, job, progress) {
+    const {id,runId} = job.stage;
+    job.model = job.hermes.model;
+    this.store.claim(id,runId,job.model || 'Hermes');
+    progress('Hermes 正在读取当前任务并自主执行','hermes-start');
+    let prompt = job.stage.prompt, repairs = 0, waited = 0;
+    try {
+      while (!job.stopped) {
+        const reply = await this.executeHermes(job,{prompt,model:job.hermes.model,progress});
+        if (job.stopped) return;
+        const current = this.store.get(id);
+        requireThat(current.run_id === runId && current.status === 'running','本轮已过期',409);
+        requireThat(reply.agentId,'Hermes 未返回会话 ID');
+        job.agentId = reply.agentId;
+        job.model = reply.model;
+        const {workspace,context} = job.stage;
+        const output = safeOutput(workspace,context.output_dir);
+        const names = fs.readdirSync(output);
+        if (names.includes('blocked.txt')) {
+          const reason = readText(output,'blocked.txt');
+          return this.store.fail(id,runId,reason);
+        }
+        if (names.includes('subtitles.txt') && job.methods.length) {
+          const selection = readText(output,'subtitles.txt');
+          fs.renameSync(path.join(output,'subtitles.txt'),path.join(output,'requested-' + (job.completedSources?.size || 0) + '.done'));
+          if (!await this.useMethod(task,job,job.methods[0],selection)) return;
+          prompt = '字幕读取结果见 ' + job.sourceResultFile + '。请继续本轮任务。';
+          continue;
+        }
+        if (names.includes('waiting.txt')) {
+          const ms = Math.min(30000,5000 + waited);
+          requireThat(waited + ms <= job.limits.wait,'Hermes 等待子任务达到上限');
+          fs.renameSync(safeFile(output,'waiting.txt'),path.join(output,'wait-' + waited + '.done'));
+          await job.acp.wait(ms);
+          waited += ms;
+          prompt = '请根据子任务回报继续，勿重复委派。';
+          continue;
+        }
+        let frozen;
+        try {
+          const result = collectDelivery(task,output,names,reply.text);
+          frozen = freezeFinalSubmission(result,{...job.stage,workspace:[1,2,4].includes(task.stage) ? output : workspace,
+            requiredArtifacts:job.required,repairAttachments:true});
+        } catch (error) {
+          if (++repairs > job.limits.repairs) throw error;
+          progress('正在补交本轮文件','delivery-repair-' + repairs);
+          prompt = '请修正本轮交付目录 ' + context.output_dir + '。' + error.message;
+          continue;
+        }
+        if (!job.mainSessions) job.closeHermes?.();
+        await this.complete(task,job,frozen.result,progress,frozen.artifactRoot);
+        job.closeHermes?.(true);
+        return;
+      }
+    } catch (error) {
+      if (job.stopped) return;
+      if (task.video_flow === keyShotFlow && [6,7].includes(task.stage) && error.message.startsWith('本机渲染失败'))
+        return this.store.repair(id,runId,error.message);
+      throw error;
+    } finally {job.closeHermes?.();}
   }
 
   async useMethod(task, job, method, selection = '') {
@@ -167,10 +243,8 @@ export class HostRunner extends StageRunner {
         previousRunDirectory:previous && path.join(this.store.directory(id), 'runs', previous),
       });
       if (job.stopped) return false;
-      if (data.loginRequired && job.hermes) {
-        job.loginPending = true;
-        data.context = '该视频的字幕需要登录。可尝试其他方式并继续处理其他资料，若确需扫码才能完成请返回 kind=blocked。';
-      } else if (data.loginRequired) {
+      if (data.loginRequired) {
+        job.closeHermes?.(true);
         this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
         this.jobs.delete(id);
         return false;
@@ -184,8 +258,12 @@ export class HostRunner extends StageRunner {
     if (!processed) throw Error('请指定输入中还未读取的视频链接。');
     if (sources.every((_, i) => done.has(method.kind + '-' + (i + 1))))
       job.methods = job.methods.filter(item => item !== method);
-    job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods, !!job.hermes);
-    job.stage.prompt += job.context;
+    if (!job.hermes) job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
+    if (job.hermes) {
+      job.sourceResultFile = path.join(runDir,'source-results.md');
+      fs.writeFileSync(job.sourceResultFile,job.context,{mode:0o600});
+      if (job.resumeBilibili) job.stage.prompt += '\n字幕读取结果见 ' + job.sourceResultFile;
+    } else job.stage.prompt += job.context;
     return true;
   }
 
@@ -197,9 +275,13 @@ export class HostRunner extends StageRunner {
     if (task.video_flow === keyShotFlow && task.stage === 6) job.required.push(`motion/${runId}/storyboard.md`);
     if (task.stage === 1) {
       if (skipLogin) job.stage.prompt += '\n用户选择跳过 B 站登录。不再请求扫码，可自主选择其他方式。';
-      // Only resume an explicit tool request interrupted by QR login.
+      const source = (task.course_material || task.request).trim();
+      const singleVideo = job.hermes && /^https?:\/\/\S+$/i.test(source) &&
+        !task.artifacts?.some(a => a.type === 'course_source' && a.path);
+      job.resumeBilibili ||= singleVideo;
       const pending = job.resumeBilibili && job.methods.find(method => method.kind === 'bilibili_subtitles');
       if (pending && !await this.useMethod(task, job, pending)) return;
+      if (job.hermes && job.methods.length) job.stage.prompt += '\n可请求工作台获取 B 站字幕。';
     }
     recordTopicPrompt(task, runDir, job.stage.prompt);
     if (job.automatic) return this.produce(task, job, progress);
@@ -277,9 +359,15 @@ export class HostRunner extends StageRunner {
       .finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id); });
   }
 
-  async stop(id) {
+  async close() {
+    await Promise.all([super.close(), ...Array.from(this.mainSessions.values(), session => session.close())]);
+  }
+
+  async stop(id, {keepMain = false} = {}) {
+    const closing = !keepMain && this.mainSessions.get(id)?.close();
     const job = this.jobs.get(id);
     await super.stop(id);
+    await closing;
     if (job && this.jobs.get(id) === job) this.jobs.delete(id);
   }
 }

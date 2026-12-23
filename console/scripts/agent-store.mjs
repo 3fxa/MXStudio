@@ -59,6 +59,58 @@ function refreshManualNext(task) {
   task.next = next;
 }
 
+export function syncMainProject(stage,directory,source,previous,imported) {
+  const {task,workspace} = stage;
+  const project = path.join(workspace,'project');
+  const owner = path.join(project,'.mxstudio-task');
+  if (!fs.existsSync(project)) fs.mkdirSync(project);
+  if (!fs.lstatSync(project).isDirectory()) throw Error('项目目录无效');
+  if (!fs.readdirSync(project).length) fs.writeFileSync(owner,task.task_id,{flag:'wx',mode:0o600});
+  if (!fs.existsSync(owner) || fs.readFileSync(safeFile(project,'.mxstudio-task'),'utf8') !== task.task_id)
+    throw Error('project 目录已有其他文件，请先保留原件并腾出目录');
+  function publish(name,value) {
+    const target = path.join(project,name);
+    if (!fs.lstatSync(project).isDirectory()) throw Error('项目目录无效');
+    if (fs.existsSync(target) && fs.statSync(safeFile(project,name)).size === Buffer.byteLength(value) &&
+        fs.readFileSync(target).equals(Buffer.from(value))) return;
+    const temp = path.join(stage.runDir,'project-' + name);
+    fs.writeFileSync(temp,value,{flag:'wx',mode:0o600});
+    fs.renameSync(temp,target);
+  }
+  function original(relative,hash) {
+    const bytes = fs.readFileSync(safeFile(directory,relative));
+    if (digest(bytes) !== hash) throw Error('已绑定资料发生变化，请重新确认');
+    return bytes;
+  }
+  const attachments = (task.artifacts || []).filter(a => a.source === 'user' && a.type === 'course_source' && a.path);
+  publish('source.txt',source);
+  publish('attachments.txt',attachments.map(a => {
+    original(a.path,a.sha256);
+    return path.join(directory,a.path);
+  }).join('\n'));
+  function refresh(candidate,step=task.stage) {
+    const read = file => original('candidates/' + candidate.candidate_id + '/' + file.sha256,file.sha256);
+    if (step === 1) {
+      const files = (candidate?.artifacts || []).filter(file=>/\.(md|markdown|txt)$/i.test(file.path));
+      const texts = files.map(file=>(files.length > 1 ? '## ' + file.path + '\n\n' : '') + read(file).toString('utf8'));
+      publish('outline.md',candidate?.content || '');
+      publish('transcript.md',texts.join('\n\n'));
+    } else if (step === 2) {
+      const topics = (candidate?.choices || []).map((title,i)=>({title,detail:candidate.choice_details?.[i]}));
+      publish('topics.json',JSON.stringify(topics));
+    } else {
+      const file = candidate?.artifacts?.find(item=>item.path === 'narration.md');
+      publish('narration.md',imported && !candidate ? readNarration(task,directory).bytes :
+        file ? read(file) : candidate?.content || '');
+    }
+  }
+  for (const step of [1,2,4]) {
+    const candidate = step < task.stage ? selectedCandidate(task,step) : step === task.stage && !imported ? previous : null;
+    refresh(candidate,step);
+  }
+  return refresh;
+}
+
 export function readApprovedNarration(task, directory) {
   const decision = stageSelection(task, 4);
   if (!decision) return null;
