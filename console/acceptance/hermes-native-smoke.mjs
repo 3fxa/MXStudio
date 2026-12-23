@@ -16,7 +16,7 @@ async function execute() {
   const task = store.start(id);
   runner.launch(task,{hermes:{}});
   const job = runner.jobs.get(id);
-  job.limits.timeout = 600000;
+  job.limits.timeout = Math.min(job.limits.timeout,600000);
   await job.done;
   const saved = store.get(id);
   assert.equal(saved.status,'complete',saved.error);

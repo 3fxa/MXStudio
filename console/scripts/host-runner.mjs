@@ -230,7 +230,7 @@ export class HostRunner extends StageRunner {
       if (job.stopped) return false;
       if (data.loginRequired && job.hermes) {
         job.loginPending = true;
-        data.context = '该视频的字幕需要登录。可尝试其他方式并继续处理其他资料，若确需扫码才能完成请返回 kind=blocked。';
+        data.context = '该视频的字幕需要登录。可尝试其他方式并继续处理其他资料，若确需扫码才能完成，请在交付目录写 blocked.txt 说明原因。';
       } else if (data.loginRequired) {
         this.store.fail(id, runId, '请登录 B 站后重试。', 'bilibili_login_required');
         this.jobs.delete(id);
@@ -245,12 +245,11 @@ export class HostRunner extends StageRunner {
     if (!processed) throw Error('请指定输入中还未读取的视频链接。');
     if (sources.every((_, i) => done.has(method.kind + '-' + (i + 1))))
       job.methods = job.methods.filter(item => item !== method);
-    job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods, !!job.hermes);
+    if (!job.hermes) job.stage = prepareStage(task, this.store, this.repositoryRoot, job.methods);
     if (job.hermes) {
       job.sourceResultFile = path.join(runDir,'context','source-results.md');
       fs.writeFileSync(job.sourceResultFile,job.context,{mode:0o600});
-      job.stage.context.source_result_file = job.sourceResultFile;
-      fs.writeFileSync(job.stage.contextFile,JSON.stringify(job.stage.context,null,2) + '\n',{mode:0o600});
+      job.stage.prompt += '\n字幕读取结果见 ' + job.sourceResultFile;
     } else job.stage.prompt += job.context;
     return true;
   }

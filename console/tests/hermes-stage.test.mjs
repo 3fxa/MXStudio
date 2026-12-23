@@ -6,6 +6,7 @@ import {runHermes} from '../scripts/hermes-runner.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {createAgentApi} from '../scripts/agent-api.mjs';
 import {TaskStore} from '../scripts/agent-store.mjs';
 import {HostRunner} from '../scripts/host-runner.mjs';
 import {prepareStage} from '../scripts/stage-runner.mjs';
@@ -46,8 +47,10 @@ test('full request and consecutive feedback survive session recovery',t=>{
   task.request = '第一行\n00:00.000 --> 00:01.000\n原句';
   task.feedback = ['保留例子','只改最后一句'].map((message,revision)=>({message,target_stage:4,revision}));
   const stage = prepareStage(task,store,repositoryRoot,[],true);
-  assert.equal(fs.readFileSync(stage.context.request_file,'utf8'),task.request);
-  assert.deepEqual(stage.context.feedback.map(item=>item.message),['保留例子','只改最后一句']);
+  assert.ok(stage.opening().includes(task.request));
+  assert.match(stage.opening(),/保留例子/);
+  assert.doesNotMatch(stage.prompt,/保留例子|status\.json/);
+  assert.ok(stage.prompt.endsWith('只改最后一句'));
   assert.ok(!stage.prompt.includes('原句'));
 });
 
@@ -55,16 +58,15 @@ test('stage transitions expose full approved source files without putting them i
   const original = '原文中的例子和适用条件需要完整保留。'.repeat(3000);
   const {store,runner,id,task} = setup(t,{course_material:original,goal:'topics',progression:'manual'});
   runner.executeHermes = async (job,{prompt}) => {
-    assert.ok(prompt.length < 200);
+    assert.doesNotMatch(prompt,/status\.json|current_task|submit_result/);
+    assert.ok(!fs.existsSync(path.join(job.stage.runDir,'context','status.json')));
     assert.ok(!prompt.includes(original.slice(0,30)));
     if (job.stage.task.stage === 1) {
       deliver(job,'full-source.md',original);
       deliver(job,'outline.md','课程大纲');
     } else {
-      const context = JSON.parse(fs.readFileSync(job.stage.contextFile,'utf8'));
-      const source = context.approved.find(item=>item.stage === 1).files[0];
-      assert.equal(path.basename(source.path),'full-source.md');
-      assert.equal(fs.readFileSync(source.path,'utf8'),original);
+      const source = prompt.split('本次采用的资料：')[1].split('\n')[0];
+      assert.equal(fs.readFileSync(source,'utf8'),original);
       const choices = Array.from({length:job.stage.task.topic_count},(_,index)=>'选题 ' + index);
       deliver(job,'topics.json',JSON.stringify(choices.map(title=>({title,detail:title+'的例子'}))));
     }
@@ -79,9 +81,47 @@ test('stage transitions expose full approved source files without putting them i
   assert.equal(saved.candidates.at(-1).stage,2,saved.error);
   store.continue(id,{run_id:saved.run_id,revision:saved.revision,choice:saved.next.choices[1]});
   const next = prepareStage(store.start(id),store,repositoryRoot,[],true);
-  const topic = next.context.inputs.find(item=>item.type === 'topic');
-  assert.equal(fs.readFileSync(topic.content_file,'utf8'),saved.next.choices[1]);
-  assert.equal(topic.detail,saved.next.choices[1]+'的例子');
+  assert.ok(next.prompt.includes(saved.next.choices[1]+'的例子'));
+  assert.ok(!next.prompt.includes(saved.next.choices[0]+'的例子'));
+});
+
+test('manual course automatically reaches cards and stops until a valid selection',async t=>{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'mx-chat-'));
+  const api = createAgentApi({root,repositoryRoot,automaticHermes:true});
+  t.after(async()=>{await api.close();fs.rmSync(root,{recursive:true,force:true});});
+  const {runner,store} = api;
+  const id = store.create({progression:'manual',goal:'topics',course_material:'缓存课程',request:'给我 3 个选题'}).task_id;
+  const stages = [];
+  runner.executeHermes = async (job,{prompt})=>{
+    const stage = job.stage.task.stage;
+    stages.push(stage);
+    if (stage === 1) {
+      job.saveSession('main');
+      deliver(job,'outline.md','课程大纲');
+      return deliver(job,'body.md','课程正文');
+    }
+    assert.equal(job.savedSession,'main');
+    assert.doesNotMatch(prompt,/status\.json|课程正文|给我 3 个选题/);
+    if (stage === 2) return deliver(job,'topics.json',JSON.stringify(['命中','淘汰','回源'].map(title=>({title,detail:title+'说明'}))));
+    assert.match(prompt,/淘汰说明/);
+    return deliver(job,'narration.md','缓存淘汰。');
+  };
+  const done = once(store,'attention',{signal:AbortSignal.timeout(5000)});
+  runner.launch(store.start(id),{hermes:{}});
+  await done;
+  await new Promise(resolve=>setImmediate(resolve));
+  const cards = store.get(id);
+  assert.equal(cards.status,'complete',cards.error);
+  assert.deepEqual(stages,[1,2]);
+  const input = {run_id:cards.run_id,revision:cards.revision};
+  assert.throws(()=>store.continue(id,input),/选题/);
+  assert.throws(()=>store.continue(id,{...input,choice:'旧选题'}),/选题/);
+  store.continue(id,{...input,choice:'淘汰'});
+  runner.launch(store.start(id),{hermes:{}});
+  await runner.jobs.get(id).done;
+  assert.deepEqual(stages,[1,2,4]);
+  assert.equal(store.get(id).status,'complete',store.get(id).error);
+  assert.deepEqual(store.get(id).hermes_sessions,{main:'main'});
 });
 
 test('native video handoff preserves bound narration and installed production interfaces', t => {
@@ -111,27 +151,27 @@ test('waiting for workers uses the original session and respects its budget',asy
   assert.match(store.get(id).error,/等待子任务/);
 });
 
-test('ACP loads the saved session without additional tools and accepts natural final text', async t => {
-  const {store,runner,id,task} = setup(t);
+for (const recover of [false,true]) test('ACP resumes without repeating the brief or recovers on load failure: '+recover, async t => {
+  const {store,runner,id,task} = setup(t,{progression:'manual',inputs:[{type:'topic',content:'缓存'}],request:'用两句讲清'});
   store.bindHermesSession(id,task.run_id,'main','saved-main');
   const updated = store.get(id);
   const spawn = childProcess.spawn;
-  function agent() {
+  function agent(recover) {
     const fs = require('node:fs');
     const path = require('node:path');
     const send = packet => console.log(JSON.stringify({jsonrpc:'2.0',...packet}));
     require('node:readline').createInterface({input:process.stdin}).on('line',async line => {
       const {method,id,params} = JSON.parse(line);
       if (method === 'initialize') return send({id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}});
-      if (method === 'session/new') process.exit(9);
+      if (method === 'session/new') return send({id,result:{sessionId:'replacement'}});
       if (method === 'session/load') {
         if (params.sessionId !== 'saved-main' || params.mcpServers.length !== 0) process.exit(8);
-        return send({id,result:{}});
+        return send(recover ? {id,error:{code:-1,message:'missing'}} : {id,result:{}});
       }
       if (method === 'session/prompt') {
-        const status = params.prompt[0].text.match(/[^\n]+status\.json/)[0].split('任务文件 ')[1];
-        const current = JSON.parse(fs.readFileSync(status,'utf8'));
-        fs.writeFileSync(path.join(current.workspace,current.output_dir,'narration.md'),'中文口播稿');
+        const text = params.prompt[0].text;
+        if (/status\.json/.test(text) || text.includes('用两句讲清') !== recover || !text.includes('选定题目：缓存')) process.exit(6);
+        fs.writeFileSync(path.join(text.match(/交付目录：(delivery-[a-f0-9-]+)/)[1],'narration.md'),'中文口播稿');
         send({method:'session/update',params:{sessionId:'saved-main',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'口播已交付，请查收。'}}}});
         return send({id,result:{stopReason:'end_turn'}});
       }
@@ -141,7 +181,7 @@ test('ACP loads the saved session without additional tools and accepts natural f
   t.mock.method(childProcess,'spawn',(cmd,args,opts) => {
     assert.equal(cmd,'hermes');
     assert.equal(opts.env.PYTHONUTF8,'1');
-    const child = spawn(process.execPath,['-e','('+agent+')()'],opts);
+    const child = spawn(process.execPath,['-e','('+agent+')('+recover+')'],opts);
     closed.push(once(child,'close'));
     return child;
   });
@@ -149,7 +189,7 @@ test('ACP loads the saved session without additional tools and accepts natural f
   await runner.jobs.get(id).done;
   await Promise.all(closed);
   assert.equal(store.get(id).status,'complete',store.get(id).error);
-  assert.equal(store.get(id).hermes_sessions.main,'saved-main');
+  assert.equal(store.get(id).hermes_sessions.main,recover ? 'replacement' : 'saved-main');
 });
 
 test('task sessions survive restart, stay separate and do not transfer to forks', async t => {

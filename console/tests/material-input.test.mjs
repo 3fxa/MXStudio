@@ -195,7 +195,8 @@ test('Hermes loads course input from a file without downstream goals or prior dr
   t.after(async () => {await runner.close(); fs.rmSync(root,{recursive:true,force:true});});
   const task = store.start(store.create({course_material:'原始教材',request:'制作一分钟视频'}).task_id);
   runner.executeHermes = async ({stage},{prompt}) => {
-    assert.match(prompt,/status\.json/);
+    assert.ok(prompt.includes(stage.context.source_file));
+    assert.match(stage.opening(),/制作一分钟视频/);
     assert.doesNotMatch(prompt,/原始教材|视频|previous_candidates|JSON/);
     const source = stage.context.source_file;
     assert.equal(fs.readFileSync(source,'utf8'),'原始教材');

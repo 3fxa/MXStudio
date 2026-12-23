@@ -204,6 +204,7 @@ function openSession(job, progress) {
     }
     if (!sessionId) {
       if (saved) progress('原会话无法恢复，使用当前任务资料新建会话','hermes-recover');
+      job.newSession = true;
       info = await rpc('session/new',params);
       sessionId = info?.sessionId;
       if (typeof sessionId !== 'string' || !sessionId.trim()) throw Error('Hermes 未返回会话 ID');
@@ -236,7 +237,10 @@ export async function runHermes(job, {prompt,model,progress}) {
         job.acp.close();
       };
     }
-    job.hermesSession ??= await job.acp.start(model);
+    if (!job.hermesSession) {
+      job.hermesSession = await job.acp.start(model);
+      if (job.newSession && job.stage.opening) prompt = job.stage.opening() + '\n' + prompt;
+    }
     const text = await job.acp.turn(prompt);
     return {...job.hermesSession,text};
   } catch (error) {

@@ -257,17 +257,21 @@ if (params.sessionId!==sessionId) process.exit(2);
 if (method==='session/set_model') {selected=params.modelId==='registered'; return send({id,result:{}});}
 if (!selected || method!=='session/prompt') process.exit(3);
 const prompt = params.prompt[0].text;
-const status = prompt.split('任务文件 ')[1]?.split('\\n')[0];
-if (status) global.context = JSON.parse(fs.readFileSync(status,'utf8'));
-const {stage,source_file,approved,output_dir} = global.context;
+const status = prompt.includes('交付目录：');
+if (status) global.context = {
+  output_dir:prompt.split('交付目录：')[1].split('\\n')[0],
+  source_file:prompt.split('课程原件：')[1]?.split('\\n')[0],
+  outline:prompt.split('本次采用的资料：')[1]?.split('\\n')[0],
+};
+const {source_file,outline,output_dir} = global.context;
 const update = update=>send({method:'session/update',params:{sessionId,update}});
 update({sessionUpdate:'tool_call',kind:status?'read':'edit'});
-if (stage===1) {
+if (source_file) {
   if (!fs.readFileSync(source_file,'utf8').includes('原文独有标记')) process.exit(5);
   fs.writeFileSync(output_dir+'/outline.md','缓存原理');
   if (!status) fs.writeFileSync(output_dir+'/notes.md','缓存减少重复请求。');
 } else {
-  if (!fs.readFileSync(approved[0].content_file,'utf8').includes('缓存原理')) process.exit(6);
+  if (!fs.readFileSync(outline,'utf8').includes('缓存减少重复请求')) process.exit(6);
   const titles = ['缓存为什么有用','失效的原因','回源的成本'];
   fs.writeFileSync(output_dir+'/topics.json',JSON.stringify(titles.map(title=>({title,detail:title+'说明'}))));
 }
